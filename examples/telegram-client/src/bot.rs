@@ -369,8 +369,9 @@ fn command_of(text: &str) -> Option<&str> {
 /// many chats as it is written in, so "which chat" can no longer be what keeps
 /// strangers out, and something has to be:
 ///
-/// * **The username allowlist**, when the user has set one. Then it is the whole
-///   answer: anybody on it, in any chat, including a group they add the bot to.
+/// * **The allowlist** (usernames and numeric user ids), when the user has set one.
+///   Then it is the whole answer: anybody on it, in any chat, including a group
+///   they add the bot to.
 /// * **The person who first talked to the bot**, when the allowlist is empty.
 ///   One Telegram account, learned once and remembered; every other account is
 ///   ignored wherever it writes. This is what version 0.2's "the bot binds to
@@ -386,15 +387,12 @@ fn command_of(text: &str) -> Option<&str> {
 /// channel post — names no account, so there is nothing to compare and it is
 /// refused.
 async fn admit(state: &SharedState, config: &SharedConfig, msg: &Message) -> bool {
-    let allowed = config.read().await.allowed_set();
+    let allowed = config.read().await.allowlist();
     if !allowed.is_empty() {
-        let username = msg
+        return msg
             .from
             .as_ref()
-            .and_then(|u| u.username.as_deref())
-            .unwrap_or("")
-            .to_lowercase();
-        return !username.is_empty() && allowed.contains(&username);
+            .is_some_and(|u| allowed.admits(u.id, u.username.as_deref()));
     }
 
     let Some(user_id) = msg.from.as_ref().map(|u| u.id) else {
@@ -1534,6 +1532,39 @@ mod tests {
             !admit(&state, &config, &said(10, 8, None, "hi")).await,
             "an account with no username cannot be on a list of usernames"
         );
+    }
+
+    /// **Numeric ids on the allowlist** (Trello HDEgczoG): an all-digit entry is a Telegram user
+    /// id and admits that account whatever its username is — or whether it has one — and it is
+    /// never read as a username. Entries of both kinds mix in one list.
+    /// Mutation (watched red): `admits` ignoring `ids`; the all-digit test dropped so `123` is
+    /// read as a username.
+    #[tokio::test]
+    async fn an_allowlist_admits_numeric_user_ids_too() {
+        let (state, config) = given(BotState::bound(Some(7), 0), "friend, 811091354, @42");
+
+        assert!(
+            admit(&state, &config, &said(10, 811091354, None, "hi")).await,
+            "an account with no username is admitted by its id"
+        );
+        assert!(
+            admit(&state, &config, &said(10, 811091354, Some("renamed"), "hi")).await,
+            "an id keeps admitting an account that changed its username"
+        );
+        assert!(
+            admit(&state, &config, &said(10, 42, None, "hi")).await,
+            "a pasted @ before an id"
+        );
+        assert!(admit(&state, &config, &said(10, 8, Some("friend"), "hi")).await);
+        assert!(
+            !admit(&state, &config, &said(10, 9, Some("811091354"), "hi")).await,
+            "an id on the list is not a username anybody can claim"
+        );
+        assert!(!admit(&state, &config, &said(10, 7, Some("owner"), "hi")).await);
+
+        let list = config.read().await.allowlist();
+        assert_eq!(list.ids, vec![811091354, 42]);
+        assert_eq!(list.usernames, vec!["friend".to_string()]);
     }
 
     /// Updating from 0.2 does not widen who can reach an Astra: until the owner
