@@ -369,8 +369,9 @@ fn command_of(text: &str) -> Option<&str> {
 /// many chats as it is written in, so "which chat" can no longer be what keeps
 /// strangers out, and something has to be:
 ///
-/// * **The username allowlist**, when the user has set one. Then it is the whole
-///   answer: anybody on it, in any chat, including a group they add the bot to.
+/// * **The allowlist** (usernames and numeric user ids), when the user has set one.
+///   Then it is the whole answer: anybody on it, in any chat, including a group
+///   they add the bot to.
 /// * **The person who first talked to the bot**, when the allowlist is empty.
 ///   One Telegram account, learned once and remembered; every other account is
 ///   ignored wherever it writes. This is what version 0.2's "the bot binds to
@@ -382,24 +383,35 @@ fn command_of(text: &str) -> Option<&str> {
 /// until one is learned that chat is what gates: the update does not hand the
 /// bot to whoever writes first.
 ///
-/// A message with no `from` — a service message, an anonymous group admin, a
-/// channel post — names no account, so there is nothing to compare and it is
-/// refused.
+/// A message with no `from` (a service message) names no account, so there is
+/// nothing to compare and it is refused. A message Telegram sends in somebody's
+/// stead — an anonymous group admin (`from` = GroupAnonymousBot), a post "on
+/// behalf of" a channel (`sender_chat`), any bot — names a shared service
+/// account rather than a person, so the owner gate never learns one and never
+/// matches one: otherwise the first anonymous admin to write would make every
+/// anonymous admin of every group the bot is in its owner. An allowlist entry is
+/// the user's own choice and is taken as written.
 async fn admit(state: &SharedState, config: &SharedConfig, msg: &Message) -> bool {
-    let allowed = config.read().await.allowed_set();
+    let allowed = config.read().await.allowlist();
     if !allowed.is_empty() {
-        let username = msg
+        return msg
             .from
             .as_ref()
-            .and_then(|u| u.username.as_deref())
-            .unwrap_or("")
-            .to_lowercase();
-        return !username.is_empty() && allowed.contains(&username);
+            .is_some_and(|u| allowed.admits(u.id, u.username.as_deref()));
     }
 
-    let Some(user_id) = msg.from.as_ref().map(|u| u.id) else {
+    let Some(from) = msg.from.as_ref() else {
         return false;
     };
+    if from.is_bot || msg.sender_chat.is_some() {
+        debug!(
+            "Ignoring {}: sent in somebody's stead (a bot, an anonymous admin or a channel), \
+             which the owner gate never answers",
+            msg.chat.id
+        );
+        return false;
+    }
+    let user_id = from.id;
     let (owner, bound_chat) = {
         let state = state.read().await;
         (state.owner_user_id, state.chat_id)
@@ -1534,6 +1546,70 @@ mod tests {
             !admit(&state, &config, &said(10, 8, None, "hi")).await,
             "an account with no username cannot be on a list of usernames"
         );
+    }
+
+    /// **Numeric ids on the allowlist** (Trello HDEgczoG): an all-digit entry is a Telegram user
+    /// id and admits that account whatever its username is — or whether it has one — and it is
+    /// never read as a username. Entries of both kinds mix in one list.
+    /// Mutation (watched red): `admits` ignoring `ids`; the all-digit test dropped so `123` is
+    /// read as a username.
+    #[tokio::test]
+    async fn an_allowlist_admits_numeric_user_ids_too() {
+        let (state, config) = given(BotState::bound(Some(7), 0), "friend, 811091354, @42");
+
+        assert!(
+            admit(&state, &config, &said(10, 811091354, None, "hi")).await,
+            "an account with no username is admitted by its id"
+        );
+        assert!(
+            admit(&state, &config, &said(10, 811091354, Some("renamed"), "hi")).await,
+            "an id keeps admitting an account that changed its username"
+        );
+        assert!(
+            admit(&state, &config, &said(10, 42, None, "hi")).await,
+            "a pasted @ before an id"
+        );
+        assert!(admit(&state, &config, &said(10, 8, Some("friend"), "hi")).await);
+        assert!(
+            !admit(&state, &config, &said(10, 9, Some("811091354"), "hi")).await,
+            "an id on the list is not a username anybody can claim"
+        );
+        assert!(!admit(&state, &config, &said(10, 7, Some("owner"), "hi")).await);
+
+        let list = config.read().await.allowlist();
+        assert_eq!(list.ids, vec![811091354, 42]);
+        assert_eq!(list.usernames, vec!["friend".to_string()]);
+    }
+
+    /// **The owner gate never learns, or matches, a message sent in somebody's stead** (review
+    /// of HDEgczoG, S3-3): an anonymous group admin writes as GroupAnonymousBot, with the group
+    /// as `sender_chat`; a channel post as Channel_Bot. Learned as the owner, that one service
+    /// account would admit every anonymous admin of every group the bot is in.
+    /// Mutation (watched red): the `is_bot || sender_chat` check dropped.
+    #[tokio::test]
+    async fn the_owner_gate_never_takes_an_anonymous_admin() {
+        let (state, config) = given(BotState::default(), "");
+        let anonymous: Message = serde_json::from_str(
+            "{\"message_id\":3,\"date\":1,\"chat\":{\"id\":-100200,\"type\":\"supergroup\"},\
+             \"from\":{\"id\":1087968824,\"is_bot\":true,\"first_name\":\"Group\",\
+             \"username\":\"GroupAnonymousBot\"},\
+             \"sender_chat\":{\"id\":-100200,\"type\":\"supergroup\"},\"text\":\"hi\"}",
+        )
+        .expect("the fixture parses as a Telegram message");
+        assert!(!admit(&state, &config, &anonymous).await);
+        assert_eq!(
+            state.read().await.owner_user_id,
+            None,
+            "a service account became the owner"
+        );
+
+        // The person who writes next is learned as usual; the anonymous admin still is not them.
+        assert!(admit(&state, &config, &said(10, 7, Some("owner"), "hi")).await);
+        assert!(!admit(&state, &config, &anonymous).await);
+
+        // Already learned by an older version: never matched.
+        let (state, config) = given(BotState::bound(Some(1087968824), 0), "");
+        assert!(!admit(&state, &config, &anonymous).await);
     }
 
     /// Updating from 0.2 does not widen who can reach an Astra: until the owner

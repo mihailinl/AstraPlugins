@@ -138,16 +138,48 @@ pub struct BotConfig {
 }
 
 impl BotConfig {
-    /// Parse allowed usernames into a set.
-    pub fn allowed_set(&self) -> Vec<String> {
-        if self.allowed_usernames.is_empty() {
-            return vec![];
+    /// The allowlist, read out of the one comma-separated setting. Each entry is a Telegram
+    /// **username** (any case, a pasted `@` is not a typo) or a numeric Telegram **user id**.
+    /// The two cannot be confused: a Telegram username has to start with a letter, so an entry
+    /// that is all digits can only be an id. An id is the steadier of the two — a username can
+    /// be changed, or dropped and taken by somebody else, and the id stays with the account.
+    pub fn allowlist(&self) -> Allowlist {
+        let mut list = Allowlist::default();
+        for entry in self.allowed_usernames.split(',') {
+            let entry = entry.trim().trim_start_matches('@');
+            if entry.is_empty() {
+                continue;
+            }
+            match entry.parse::<u64>() {
+                Ok(id) if entry.bytes().all(|b| b.is_ascii_digit()) => list.ids.push(id),
+                _ => list.usernames.push(entry.to_lowercase()),
+            }
         }
-        self.allowed_usernames
-            .split(',')
-            .map(|s| s.trim().trim_start_matches('@').to_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect()
+        list
+    }
+}
+
+/// Who may use the bot when the user has said so: [`BotConfig::allowlist`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Allowlist {
+    /// Lowercase, without `@`.
+    pub usernames: Vec<String>,
+    pub ids: Vec<u64>,
+}
+
+impl Allowlist {
+    pub fn is_empty(&self) -> bool {
+        self.usernames.is_empty() && self.ids.is_empty()
+    }
+
+    /// Whether this account is on the list — by its id, or by its username when it has one.
+    pub fn admits(&self, user_id: u64, username: Option<&str>) -> bool {
+        if self.ids.contains(&user_id) {
+            return true;
+        }
+        username
+            .map(str::to_lowercase)
+            .is_some_and(|name| !name.is_empty() && self.usernames.contains(&name))
     }
 }
 

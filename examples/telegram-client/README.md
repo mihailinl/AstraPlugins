@@ -174,9 +174,13 @@ either is logged.
 The bot answers in as many chats as it is written in, so *which chat* can no
 longer be what keeps strangers out. Exactly one of two gates is in force:
 
-- **Allowed Usernames, when you set it.** A comma-separated list of Telegram
-  usernames. Anybody on it can use the bot, in any chat, including a group they
-  add it to. This is the setting to use if more than one person should reach
+- **Allowed users, when you set it.** A comma-separated list of Telegram
+  usernames and numeric Telegram user ids, mixed as you like — an entry that is
+  all digits is an id, because a username has to start with a letter. Anybody on
+  it can use the bot, in any chat, including a group they add it to. An id is
+  the steadier choice: it stays with the account when the username changes or is
+  dropped (and then taken by somebody else); bots like @userinfobot show yours. A
+  group's id (negative, `-100…`) is not a user and matches nobody. This is the setting to use if more than one person should reach
   your Astra, or if you want to be explicit about who does.
 - **The person who first talked to the bot, when you leave it empty.** One
   Telegram account, learned from the first message and remembered in
@@ -188,8 +192,11 @@ So installing this version cannot widen who can reach your Astra, and updating
 from 0.2 does not either: an install that was bound to one chat keeps that chat
 as the gate until it has learned whose it is.
 
-A message with no sender — a service message, an anonymous group admin, a
-channel post — names no account to compare, and is ignored.
+A message with no sender (a service message) names no account to compare, and
+is ignored. Without an allowlist, a message Telegram sends in somebody's stead —
+an anonymous group admin, a post on behalf of a channel, any bot — is ignored
+too: it names a shared service account, not a person, so the bot never takes
+one as its owner.
 
 ## What it asks for, and why
 
@@ -213,7 +220,7 @@ beside the plugin binary in Astra's plugin directory.
 | Setting | Required | Meaning |
 |---|---|---|
 | Bot Token | yes | The token from @BotFather |
-| Allowed Usernames | no — read *Who can talk to it* above | Comma-separated Telegram usernames permitted to use the bot, in any chat. Empty means the one account that first talked to it |
+| Allowed users | no — read *Who can talk to it* above | Comma-separated Telegram usernames and/or numeric user ids permitted to use the bot, in any chat. Empty means the one account that first talked to it |
 | Allow `/screenshot` | no, **off by default** | Whether `/screenshot` works at all. Windows only. Read the section below before turning it on |
 
 ## Streaming, and when it stops streaming
@@ -247,7 +254,7 @@ waiting could change is tried once more, after the delay Telegram asked for.
 Everything else this bridge does is a conversation with an AI. This is a live
 picture of the desktop — whatever is on screen at the moment the command
 arrives, sent to Telegram's servers and to everyone who can see that chat.
-Anyone who may talk to the bot may run it, so fill in **Allowed Usernames**
+Anyone who may talk to the bot may run it, so fill in **Allowed users**
 first, or know that the one account the bot bound itself to is the whole of the
 protection; the two settings are meant to be read together.
 
