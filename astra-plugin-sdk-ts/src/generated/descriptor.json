@@ -375,7 +375,8 @@
                 "catalogueChanged",
                 "runActionConfirmation",
                 "runActionConfirmationEnded",
-                "conversationHoldChanged"
+                "conversationHoldChanged",
+                "voiceConversationMoved"
               ]
             }
           },
@@ -563,6 +564,10 @@
             "conversationHoldChanged": {
               "type": "ConversationHoldChangedEvent",
               "id": 50
+            },
+            "voiceConversationMoved": {
+              "type": "VoiceConversationMovedEvent",
+              "id": 51
             },
             "capabilityEpoch": {
               "type": "string",
@@ -817,6 +822,18 @@
               "id": 1
             },
             "text": {
+              "type": "string",
+              "id": 2
+            }
+          }
+        },
+        "VoiceConversationMovedEvent": {
+          "fields": {
+            "fromConversationId": {
+              "type": "string",
+              "id": 1
+            },
+            "toConversationId": {
               "type": "string",
               "id": 2
             }
@@ -5657,6 +5674,11 @@
               "oneof": [
                 "wakeWordLookback"
               ]
+            },
+            "_freshChatAfterMins": {
+              "oneof": [
+                "freshChatAfterMins"
+              ]
             }
           },
           "fields": {
@@ -5795,6 +5817,13 @@
             "wakeWordLookback": {
               "type": "bool",
               "id": 34,
+              "options": {
+                "proto3_optional": true
+              }
+            },
+            "freshChatAfterMins": {
+              "type": "uint32",
+              "id": 35,
               "options": {
                 "proto3_optional": true
               }
