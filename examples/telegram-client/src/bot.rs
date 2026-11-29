@@ -383,9 +383,14 @@ fn command_of(text: &str) -> Option<&str> {
 /// until one is learned that chat is what gates: the update does not hand the
 /// bot to whoever writes first.
 ///
-/// A message with no `from` — a service message, an anonymous group admin, a
-/// channel post — names no account, so there is nothing to compare and it is
-/// refused.
+/// A message with no `from` (a service message) names no account, so there is
+/// nothing to compare and it is refused. A message Telegram sends in somebody's
+/// stead — an anonymous group admin (`from` = GroupAnonymousBot), a post "on
+/// behalf of" a channel (`sender_chat`), any bot — names a shared service
+/// account rather than a person, so the owner gate never learns one and never
+/// matches one: otherwise the first anonymous admin to write would make every
+/// anonymous admin of every group the bot is in its owner. An allowlist entry is
+/// the user's own choice and is taken as written.
 async fn admit(state: &SharedState, config: &SharedConfig, msg: &Message) -> bool {
     let allowed = config.read().await.allowlist();
     if !allowed.is_empty() {
@@ -395,9 +400,18 @@ async fn admit(state: &SharedState, config: &SharedConfig, msg: &Message) -> boo
             .is_some_and(|u| allowed.admits(u.id, u.username.as_deref()));
     }
 
-    let Some(user_id) = msg.from.as_ref().map(|u| u.id) else {
+    let Some(from) = msg.from.as_ref() else {
         return false;
     };
+    if from.is_bot || msg.sender_chat.is_some() {
+        debug!(
+            "Ignoring {}: sent in somebody's stead (a bot, an anonymous admin or a channel), \
+             which the owner gate never answers",
+            msg.chat.id
+        );
+        return false;
+    }
+    let user_id = from.id;
     let (owner, bound_chat) = {
         let state = state.read().await;
         (state.owner_user_id, state.chat_id)
@@ -1565,6 +1579,37 @@ mod tests {
         let list = config.read().await.allowlist();
         assert_eq!(list.ids, vec![811091354, 42]);
         assert_eq!(list.usernames, vec!["friend".to_string()]);
+    }
+
+    /// **The owner gate never learns, or matches, a message sent in somebody's stead** (review
+    /// of HDEgczoG, S3-3): an anonymous group admin writes as GroupAnonymousBot, with the group
+    /// as `sender_chat`; a channel post as Channel_Bot. Learned as the owner, that one service
+    /// account would admit every anonymous admin of every group the bot is in.
+    /// Mutation (watched red): the `is_bot || sender_chat` check dropped.
+    #[tokio::test]
+    async fn the_owner_gate_never_takes_an_anonymous_admin() {
+        let (state, config) = given(BotState::default(), "");
+        let anonymous: Message = serde_json::from_str(
+            "{\"message_id\":3,\"date\":1,\"chat\":{\"id\":-100200,\"type\":\"supergroup\"},\
+             \"from\":{\"id\":1087968824,\"is_bot\":true,\"first_name\":\"Group\",\
+             \"username\":\"GroupAnonymousBot\"},\
+             \"sender_chat\":{\"id\":-100200,\"type\":\"supergroup\"},\"text\":\"hi\"}",
+        )
+        .expect("the fixture parses as a Telegram message");
+        assert!(!admit(&state, &config, &anonymous).await);
+        assert_eq!(
+            state.read().await.owner_user_id,
+            None,
+            "a service account became the owner"
+        );
+
+        // The person who writes next is learned as usual; the anonymous admin still is not them.
+        assert!(admit(&state, &config, &said(10, 7, Some("owner"), "hi")).await);
+        assert!(!admit(&state, &config, &anonymous).await);
+
+        // Already learned by an older version: never matched.
+        let (state, config) = given(BotState::bound(Some(1087968824), 0), "");
+        assert!(!admit(&state, &config, &anonymous).await);
     }
 
     /// Updating from 0.2 does not widen who can reach an Astra: until the owner

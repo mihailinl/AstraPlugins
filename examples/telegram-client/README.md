@@ -179,7 +179,8 @@ longer be what keeps strangers out. Exactly one of two gates is in force:
   all digits is an id, because a username has to start with a letter. Anybody on
   it can use the bot, in any chat, including a group they add it to. An id is
   the steadier choice: it stays with the account when the username changes or is
-  dropped (and then taken by somebody else); bots like @userinfobot show yours. This is the setting to use if more than one person should reach
+  dropped (and then taken by somebody else); bots like @userinfobot show yours. A
+  group's id (negative, `-100…`) is not a user and matches nobody. This is the setting to use if more than one person should reach
   your Astra, or if you want to be explicit about who does.
 - **The person who first talked to the bot, when you leave it empty.** One
   Telegram account, learned from the first message and remembered in
@@ -191,8 +192,11 @@ So installing this version cannot widen who can reach your Astra, and updating
 from 0.2 does not either: an install that was bound to one chat keeps that chat
 as the gate until it has learned whose it is.
 
-A message with no sender — a service message, an anonymous group admin, a
-channel post — names no account to compare, and is ignored.
+A message with no sender (a service message) names no account to compare, and
+is ignored. Without an allowlist, a message Telegram sends in somebody's stead —
+an anonymous group admin, a post on behalf of a channel, any bot — is ignored
+too: it names a shared service account, not a person, so the bot never takes
+one as its owner.
 
 ## What it asks for, and why
 

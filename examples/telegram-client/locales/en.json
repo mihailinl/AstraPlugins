@@ -16,7 +16,7 @@
   "bot.stopped": "⏹ Stopped.",
   "config.allow_screenshot.description": "Let /screenshot send a picture of this machine's screen into the Telegram chat. Windows only: on other systems the command says so and nothing else changes. Off by default: everything else the bot does is a conversation with an AI, and this is a live view of the desktop. Set Allowed Usernames before turning it on.",
   "config.allow_screenshot.title": "Allow /screenshot",
-  "config.allowed_usernames.description": "Who may use the bot, in any chat: Telegram usernames (without @) or numeric Telegram user ids, comma-separated, mixed as you like. An id keeps working when someone changes their username; bots like @userinfobot show yours. Leave it empty and the bot answers one account only: the first that talks to it, wherever they write — and nobody else, in any chat.",
+  "config.allowed_usernames.description": "Who may use the bot, in any chat: Telegram usernames (without @) or numeric Telegram user ids (not group ids), comma-separated, mixed as you like. An id keeps working when someone changes their username; bots like @userinfobot show yours. Leave it empty and the bot answers one account only: the first that talks to it, wherever they write — and nobody else, in any chat.",
   "config.allowed_usernames.title": "Allowed users",
   "config.bot_token.description": "Telegram Bot API token from @BotFather",
   "config.bot_token.title": "Bot Token",
