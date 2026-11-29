@@ -5886,6 +5886,21 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "oneof": [
                 "codingReasoningEffort"
               ]
+            },
+            "_proxyUrl": {
+              "oneof": [
+                "proxyUrl"
+              ]
+            },
+            "_proxyUsername": {
+              "oneof": [
+                "proxyUsername"
+              ]
+            },
+            "_proxyPassword": {
+              "oneof": [
+                "proxyPassword"
+              ]
             }
           },
           "fields": {
@@ -6070,6 +6085,27 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "codingReasoningEffort": {
               "type": "string",
               "id": 37,
+              "options": {
+                "proto3_optional": true
+              }
+            },
+            "proxyUrl": {
+              "type": "string",
+              "id": 38,
+              "options": {
+                "proto3_optional": true
+              }
+            },
+            "proxyUsername": {
+              "type": "string",
+              "id": 39,
+              "options": {
+                "proto3_optional": true
+              }
+            },
+            "proxyPassword": {
+              "type": "string",
+              "id": 40,
               "options": {
                 "proto3_optional": true
               }
