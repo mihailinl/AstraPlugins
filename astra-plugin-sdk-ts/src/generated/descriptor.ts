@@ -383,7 +383,8 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
                 "catalogueChanged",
                 "runActionConfirmation",
                 "runActionConfirmationEnded",
-                "conversationHoldChanged"
+                "conversationHoldChanged",
+                "voiceConversationMoved"
               ]
             }
           },
@@ -571,6 +572,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "conversationHoldChanged": {
               "type": "ConversationHoldChangedEvent",
               "id": 50
+            },
+            "voiceConversationMoved": {
+              "type": "VoiceConversationMovedEvent",
+              "id": 51
             },
             "capabilityEpoch": {
               "type": "string",
@@ -825,6 +830,18 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "id": 1
             },
             "text": {
+              "type": "string",
+              "id": 2
+            }
+          }
+        },
+        "VoiceConversationMovedEvent": {
+          "fields": {
+            "fromConversationId": {
+              "type": "string",
+              "id": 1
+            },
+            "toConversationId": {
               "type": "string",
               "id": 2
             }
@@ -5665,6 +5682,11 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "oneof": [
                 "wakeWordLookback"
               ]
+            },
+            "_freshChatAfterMins": {
+              "oneof": [
+                "freshChatAfterMins"
+              ]
             }
           },
           "fields": {
@@ -5803,6 +5825,13 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "wakeWordLookback": {
               "type": "bool",
               "id": 34,
+              "options": {
+                "proto3_optional": true
+              }
+            },
+            "freshChatAfterMins": {
+              "type": "uint32",
+              "id": 35,
               "options": {
                 "proto3_optional": true
               }

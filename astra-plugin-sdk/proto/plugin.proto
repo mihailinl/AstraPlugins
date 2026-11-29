@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: d664f5d2c98d79e4d38db8bfbc1815b5950d6990ce197f37d833485ce24f9a41
+// surface-sha256: e19886be737a1289f5677a85719d5f0c7ca90cfaba8257ec8ed4c4e3f12e4f48
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -438,6 +438,9 @@ message AstraEvent {
         // BORN held says so in the list read and raises no event. Delivered to
         // the main window only.
         ConversationHoldChangedEvent conversation_hold_changed = 50;
+        // Voice moved to a chat no window chose (the bound one went quiet, or was
+        // deleted). See `VoiceConversationMovedEvent`. Delivered to the main window only.
+        VoiceConversationMovedEvent voice_conversation_moved = 51;
     }
 
     // Which set of capabilities the daemon could serve when this event was
@@ -688,6 +691,15 @@ message SpeechRecognizedEvent {
 message VoiceDictatedEvent {
     string conversation_id = 1;
     string text = 2;
+}
+
+// Voice moved from `from_conversation_id` to `to_conversation_id`, a chat no window
+// chose: the one it was bound to had been quiet longer than
+// `voice.fresh_chat_after_mins` (a spoken question then starts a new chat), or it was
+// deleted. A window still showing the old chat opens the new one.
+message VoiceConversationMovedEvent {
+    string from_conversation_id = 1;
+    string to_conversation_id = 2;
 }
 
 message AuthStatusEvent {
@@ -3560,6 +3572,11 @@ message VoiceSettings {
     // default; off, only what follows the wake word is the request. Optional
     // for the reason echo_cancellation is; GetSettings always sets it.
     optional bool wake_word_lookback = 34;
+
+    // Minutes after which a spoken question starts a new chat instead of continuing
+    // the quiet one voice is bound to (`voice.fresh_chat_after_mins`); 0 = off.
+    // Optional: absent from an older client's UpdateSettings, which then keeps it.
+    optional uint32 fresh_chat_after_mins = 35;
     reserved 17;  // was tts_base_url (now hardcoded)
 }
 
