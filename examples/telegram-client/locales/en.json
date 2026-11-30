@@ -36,6 +36,12 @@
   "config.allowed_usernames.title": "Allowed users",
   "config.bot_token.description": "Telegram Bot API token from @BotFather",
   "config.bot_token.title": "Bot Token",
+  "config.proxy_password.description": "Only if the proxy asks for a login.",
+  "config.proxy_password.title": "Proxy password",
+  "config.proxy_url.description": "Reach Telegram through a proxy where it is blocked or slow: socks5h://host:port (the proxy also looks up Telegram's address), socks5://, http:// or https://. Leave empty to connect directly. MTProto proxies cannot be used: they work for the Telegram apps, and a bot talks to Telegram over HTTPS.",
+  "config.proxy_url.title": "Proxy",
+  "config.proxy_username.description": "Only if the proxy asks for a login.",
+  "config.proxy_username.title": "Proxy username",
   "listing.description": "Talk to Astra from Telegram — every chat its own conversation, the reply streamed back as it is written",
   "listing.name": "Telegram Bot"
 }

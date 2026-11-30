@@ -143,13 +143,28 @@ pub struct TelegramApi {
 }
 
 impl TelegramApi {
-    pub fn new(token: &str) -> Self {
-        Self {
-            bot: Bot::new(token),
-            http: reqwest::Client::new(),
+    /// The client for `token`, through `proxy` when one is set. One `reqwest::Client` serves
+    /// both halves — frankenstein's sends and this file's long poll — so no request can leave
+    /// by another route than the one the settings name.
+    pub fn new(token: &str, proxy: Option<reqwest::Proxy>) -> anyhow::Result<Self> {
+        // frankenstein's own defaults (`client_reqwest::default_client`); the long poll sets its
+        // own, longer, timeout per request.
+        let mut builder = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(500));
+        if let Some(proxy) = proxy {
+            builder = builder.proxy(proxy);
+        }
+        let http = builder.build()?;
+        Ok(Self {
+            bot: Bot::builder()
+                .api_url(format!("{}{token}", frankenstein::BASE_API_URL))
+                .client(http.clone())
+                .build(),
+            http,
             token: token.to_string(),
             draft_seq: AtomicI32::new(0),
-        }
+        })
     }
 
     /// A fresh id per reply. Telegram animates updates that share a `draft_id`
@@ -604,10 +619,42 @@ mod tests {
         assert_eq!(loose_i64(&serde_json::json!(null)), None);
     }
 
+    /// **Both halves go through the proxy**: the long poll (this file's `http`) and a send
+    /// (frankenstein's `bot`). A listener stands in for a SOCKS5 proxy and records the first
+    /// byte each connection opens with — `5`, the SOCKS version — and then drops it, so each
+    /// request fails there rather than ever reaching Telegram directly.
+    #[tokio::test]
+    async fn every_request_goes_through_the_proxy() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let greetings = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = greetings.clone();
+        let proxy = tokio::spawn(async move {
+            use tokio::io::AsyncReadExt;
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else { return };
+                let mut first = [0u8; 1];
+                if socket.read_exact(&mut first).await.is_ok() {
+                    seen.lock().unwrap().push(first[0]);
+                }
+            }
+        });
+        let url = format!("socks5h://127.0.0.1:{port}");
+        let settings = crate::proxy::ProxySettings { url: &url, username: "", password: "" };
+        let api = TelegramApi::new("test:token", settings.proxy().unwrap()).unwrap();
+
+        assert!(api.poll_updates(0, 0).await.is_err(), "the poll got past a proxy that answers nothing");
+        assert!(api.send(ChatKey::new(1, None), "hi").await.is_err(), "the send got past it too");
+        proxy.abort();
+
+        let greetings = greetings.lock().unwrap().clone();
+        assert_eq!(greetings, vec![5, 5], "one SOCKS5 greeting from the poll and one from the send");
+    }
+
     /// Zero is not a draft id, and a counter that runs long enough reaches it.
     #[test]
     fn a_draft_id_is_never_zero() {
-        let api = TelegramApi::new("test:token");
+        let api = TelegramApi::new("test:token", None).unwrap();
         assert_eq!(api.next_draft_id(), 1, "the first reply gets a usable id");
         assert_ne!(api.next_draft_id(), 1, "a second reply gets its own");
 

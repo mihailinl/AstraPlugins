@@ -251,6 +251,10 @@ beside the plugin binary in Astra's plugin directory.
 | Bot Token | yes | The token from @BotFather |
 | Allowed users | no — read *Who can talk to it* above | Comma-separated Telegram usernames and/or numeric user ids permitted to use the bot, in any chat. Empty means the one account that first talked to it |
 | Allow `/screenshot` | no, **off by default** | Whether `/screenshot` works at all. Windows only. Read the section below before turning it on |
+| Proxy | no (under *Advanced*) | Reach Telegram through a proxy where it is blocked or slow: `socks5h://host:port` (the proxy also resolves `api.telegram.org`), `socks5://`, `http://` or `https://`. Empty = direct |
+| Proxy username / password | no | Only when the proxy asks for a login. They sit beside the address, never inside it, so the password is masked like the token |
+
+**Every request goes through the proxy** — the long poll, every message, the screenshot upload: one HTTP client serves them all. **A proxy that cannot be read stops the bot** instead of connecting directly, and the plugin's log says why; whoever set a proxy did so because the direct route fails or must not be used. **MTProto proxies cannot be used**: they carry the Telegram apps' own protocol, and a bot talks to Telegram over HTTPS (the Bot API), which an MTProto proxy does not carry. An `mtproto://` or `tg://proxy` link is refused with that sentence.
 
 ## Streaming, and when it stops streaming
 

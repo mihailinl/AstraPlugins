@@ -1715,6 +1715,7 @@ mod tests {
                 bot_token: "test:token".into(),
                 allowed_usernames: allowed.to_string(),
                 allow_screenshot: false,
+                ..BotConfig::default()
             })),
         )
     }

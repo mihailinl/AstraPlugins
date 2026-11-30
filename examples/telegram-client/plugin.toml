@@ -1,7 +1,7 @@
 [plugin]
 id = "telegram-client"
 name = "Telegram Bot"
-version = "0.5.0"
+version = "0.6.0"
 description = "Talk to Astra from Telegram — every chat its own conversation, the reply streamed back as it is written"
 author = "Mihailin"
 license = "MIT"
@@ -38,6 +38,26 @@ schema = """
       "default": false,
       "title": "$config.allow_screenshot.title",
       "description": "$config.allow_screenshot.description"
+    },
+    "proxy_url": {
+      "type": "string",
+      "pattern": "^$|^(socks5h?|https?)://[^/@ ?#]+:[0-9]{1,5}/?$",
+      "x-astra-advanced": true,
+      "title": "$config.proxy_url.title",
+      "description": "$config.proxy_url.description"
+    },
+    "proxy_username": {
+      "type": "string",
+      "x-astra-advanced": true,
+      "title": "$config.proxy_username.title",
+      "description": "$config.proxy_username.description"
+    },
+    "proxy_password": {
+      "type": "string",
+      "format": "password",
+      "x-astra-advanced": true,
+      "title": "$config.proxy_password.title",
+      "description": "$config.proxy_password.description"
     }
   },
   "required": ["bot_token"]
