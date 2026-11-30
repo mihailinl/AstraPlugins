@@ -135,9 +135,26 @@ pub struct BotConfig {
     /// read.
     #[serde(default)]
     pub allow_screenshot: bool,
+    /// The proxy the bot reaches Telegram through: `scheme://host:port` (`socks5`, `socks5h`,
+    /// `http`, `https`), empty for a direct connection. Read by [`BotConfig::proxy`].
+    #[serde(default)]
+    pub proxy_url: String,
+    #[serde(default)]
+    pub proxy_username: String,
+    #[serde(default)]
+    pub proxy_password: String,
 }
 
 impl BotConfig {
+    /// The proxy settings, read together ([`crate::proxy`]).
+    pub fn proxy(&self) -> crate::proxy::ProxySettings<'_> {
+        crate::proxy::ProxySettings {
+            url: &self.proxy_url,
+            username: &self.proxy_username,
+            password: &self.proxy_password,
+        }
+    }
+
     /// The allowlist, read out of the one comma-separated setting. Each entry is a Telegram
     /// **username** (any case, a pasted `@` is not a typo) or a numeric Telegram **user id**.
     /// The two cannot be confused: a Telegram username has to start with a letter, so an entry

@@ -36,6 +36,12 @@
   "config.allowed_usernames.title": "Разрешённые пользователи",
   "config.bot_token.description": "Токен Telegram Bot API от @BotFather",
   "config.bot_token.title": "Токен бота",
+  "config.proxy_password.description": "Только если прокси просит логин.",
+  "config.proxy_password.title": "Пароль прокси",
+  "config.proxy_url.description": "Подключаться к Telegram через прокси, если он заблокирован или тормозит: socks5h://адрес:порт (прокси сам находит адрес Telegram), socks5://, http:// или https://. Оставь пустым для прямого подключения. MTProto-прокси не подойдут: они работают для приложений Telegram, а бот общается с Telegram по HTTPS.",
+  "config.proxy_url.title": "Прокси",
+  "config.proxy_username.description": "Только если прокси просит логин.",
+  "config.proxy_username.title": "Логин прокси",
   "listing.description": "Общайтесь с Astra из Telegram — у каждого чата свой диалог, ответ приходит по мере написания",
   "listing.name": "Telegram Bot"
 }

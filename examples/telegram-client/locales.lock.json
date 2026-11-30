@@ -38,6 +38,12 @@
       "config.allowed_usernames.title": "2c3059c25723",
       "config.bot_token.description": "acafe29294f1",
       "config.bot_token.title": "cf8c0ac670d1",
+      "config.proxy_password.description": "ef76509f05a5",
+      "config.proxy_password.title": "3978a115c658",
+      "config.proxy_url.description": "910dcf5f411b",
+      "config.proxy_url.title": "a68ee4167406",
+      "config.proxy_username.description": "ef76509f05a5",
+      "config.proxy_username.title": "4d4135dc3ab0",
       "listing.description": "1895fa1836c2",
       "listing.name": "cec2be6f871d"
     }

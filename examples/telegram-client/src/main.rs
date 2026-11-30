@@ -1,4 +1,5 @@
 mod bot;
+mod proxy;
 mod screen;
 mod state;
 mod telegram;
@@ -8,7 +9,7 @@ use std::sync::Arc;
 
 use astra_plugin_sdk::prelude::*;
 use tokio::sync::{Mutex, RwLock, watch};
-use tracing::info;
+use tracing::{error, info};
 
 use state::BotState;
 use telegram::TelegramApi;
@@ -50,7 +51,23 @@ impl TelegramBotPlugin {
         // Stop previous instance if running
         self.stop_bot().await;
 
-        let tg = Arc::new(TelegramApi::new(&cfg.bot_token));
+        // A proxy that cannot be read stops the bot rather than letting it connect directly:
+        // whoever set one did so because the direct route fails or must not be used.
+        let proxy = match cfg.proxy().proxy() {
+            Ok(proxy) => proxy,
+            Err(e) => {
+                error!("Not starting the bot: {e}");
+                return;
+            }
+        };
+        let via = if proxy.is_some() { " through the proxy" } else { "" };
+        let tg = match TelegramApi::new(&cfg.bot_token, proxy) {
+            Ok(tg) => Arc::new(tg),
+            Err(e) => {
+                error!("Not starting the bot: its HTTP client could not be built: {e:#}");
+                return;
+            }
+        };
         *self.telegram.lock().await = Some(tg.clone());
 
         let (tx, rx) = watch::channel(false);
@@ -66,7 +83,7 @@ impl TelegramBotPlugin {
         *self.polling_handle.lock().await = Some(handle);
 
         info!(
-            "Telegram bot started ({} chat(s) remembered)",
+            "Telegram bot started{via} ({} chat(s) remembered)",
             self.state.read().await.conversations.len()
         );
     }
