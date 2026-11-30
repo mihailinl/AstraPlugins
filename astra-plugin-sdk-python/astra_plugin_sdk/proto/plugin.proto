@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: d482ce970cb06ecc865a3ddf8b8a7e11e31070ad91c9eb08f9fd4a6717b8a321
+// surface-sha256: f8a36411edc6bc0316f14c38307bcdabed671219d9a4c06733c4d5cc42b93497
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -1705,6 +1705,10 @@ message ToolCallResultEvt {
     string call_id = 1;
     string output = 2;
     string status = 3;  // "completed" | "denied" | "timed_out"
+
+    // A handoff (`start_work`) that started no run — the daemon refused it and
+    // `output` says why. Drawn as an ordinary tool row, never as a task card.
+    bool started_no_run = 4;
 }
 
 message AssistantCompleteEvt {

@@ -2394,6 +2394,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "status": {
               "type": "string",
               "id": 3
+            },
+            "startedNoRun": {
+              "type": "bool",
+              "id": 4
             }
           }
         },
