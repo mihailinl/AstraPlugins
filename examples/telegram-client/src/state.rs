@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use crate::types::ChatKey;
+use crate::types::{Allowlist, ChatKey, Entry};
 
 /// Persistent state — who the bot belongs to, and which Astra conversation each
 /// Telegram chat is talking into.
@@ -61,6 +61,81 @@ pub struct BotState {
     /// topic called "New chat" for good.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub awaiting_title: BTreeSet<String>,
+
+    /// People a manager let in from Telegram with `/allow`: **guests**. A guest may talk to
+    /// Astra in any chat, like an entry in *Allowed users*, and may not manage the list or take
+    /// `/screenshot` ([`crate::bot`]'s `may_manage`).
+    ///
+    /// Each guest remembers who let them in, and counts only while that person can still
+    /// manage: take somebody out of *Allowed users* and the guests they added go with them.
+    ///
+    /// Kept here, beside the owner, and not in the plugin's settings, because a plugin can read
+    /// its settings and cannot write them (`PluginHostService` has `GetPluginSelfConfig` and no
+    /// setter). `/who` is where they are seen.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    guests: Vec<Guest>,
+
+    /// The state file could not be read, so who owned this bot is unknown. Until *Allowed
+    /// users* is set (or `state.json` is deleted on purpose), nobody is learned as the owner:
+    /// a broken file must not hand the bot, and the right to let others in, to whoever writes
+    /// next.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owner_lost: bool,
+}
+
+/// One person let in with `/allow`, and who let them in.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Guest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u64>,
+    /// Lowercase, without `@`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    /// The manager's Telegram user id.
+    pub added_by: u64,
+    /// The manager's username then, for a manager *Allowed users* names by username.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_by_name: Option<String>,
+}
+
+impl Guest {
+    pub fn new(entry: Entry, added_by: u64, added_by_name: Option<&str>) -> Self {
+        let (id, username) = match entry {
+            Entry::Id(id) => (Some(id), None),
+            Entry::Username(name) => (None, Some(name)),
+        };
+        Self {
+            id,
+            username,
+            added_by,
+            added_by_name: added_by_name.map(str::to_lowercase),
+        }
+    }
+
+    fn entry(&self) -> Option<Entry> {
+        self.id
+            .map(Entry::Id)
+            .or_else(|| self.username.clone().map(Entry::Username))
+    }
+}
+
+/// Whether this account manages the bot: the people *Allowed users* names when it is set, the
+/// owner when it is empty. The one rule, for a message's sender and for a guest's sponsor alike.
+pub fn manages(settings: &Allowlist, owner: Option<u64>, id: u64, username: Option<&str>) -> bool {
+    if settings.is_empty() {
+        owner == Some(id)
+    } else {
+        settings.admits(id, username)
+    }
+}
+
+/// What a change to the guest list came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    Done,
+    Unchanged,
+    /// Changed for now, and not written to disk: it will not survive a restart.
+    NotSaved,
 }
 
 fn is_zero(id: &i64) -> bool {
@@ -91,8 +166,21 @@ impl BotState {
             Ok(data) => match serde_json::from_str::<BotState>(&data) {
                 Ok(state) => state,
                 Err(e) => {
-                    warn!("Failed to parse state file: {e}");
-                    BotState::default()
+                    // Kept for whoever looks, and never read again; and the bot stops
+                    // learning an owner until it is told who may use it (`owner_lost`).
+                    let broken = path.with_extension("json.broken");
+                    warn!(
+                        "Failed to parse state file ({e}); kept it as {} — no owner is learned \
+                         until Allowed users is set or the file is deleted",
+                        broken.display()
+                    );
+                    let _ = std::fs::rename(path, &broken);
+                    let state = BotState {
+                        owner_lost: true,
+                        ..BotState::default()
+                    };
+                    state.save(path);
+                    state
                 }
             },
             Err(_) => {
@@ -123,11 +211,24 @@ impl BotState {
     }
 
     /// Save state to disk.
-    pub fn save(&self, path: &std::path::Path) {
+    ///
+    /// Written beside the file and renamed over it, so a full disk or a crash mid-write leaves
+    /// the last good file rather than an empty one — an empty file is a bot that has forgotten
+    /// its owner. `false` when nothing was written.
+    pub fn save(&self, path: &std::path::Path) -> bool {
         let data = serde_json::to_string_pretty(self).unwrap_or_default();
-        if let Err(e) = std::fs::write(path, data) {
+        // A name of its own per write: two saves at once (the tests run in parallel) must not
+        // rename each other's half-written file.
+        static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let next = path.with_extension(format!("json.{}.{n}.next", std::process::id()));
+        let written = std::fs::write(&next, data).and_then(|()| std::fs::rename(&next, path));
+        if let Err(e) = written {
             warn!("Failed to save state: {e}");
+            let _ = std::fs::remove_file(&next);
+            return false;
         }
+        true
     }
 
     /// The Astra conversation this chat is talking into, if it has one.
@@ -168,6 +269,58 @@ impl BotState {
         }
     }
 
+    /// The guests that count now: those whose sponsor still manages the bot.
+    pub fn guests(&self, settings: &Allowlist) -> Allowlist {
+        let mut list = Allowlist::default();
+        for guest in &self.guests {
+            let sponsor = guest.added_by_name.as_deref();
+            if manages(settings, self.owner_user_id, guest.added_by, sponsor)
+                && let Some(entry) = guest.entry()
+            {
+                list.insert(entry);
+            }
+        }
+        list
+    }
+
+    /// Forget the guests whose sponsor no longer manages the bot, and persist it.
+    pub fn prune_guests(&mut self, settings: &Allowlist) {
+        let owner = self.owner_user_id;
+        let before = self.guests.len();
+        self.guests
+            .retain(|g| manages(settings, owner, g.added_by, g.added_by_name.as_deref()));
+        if self.guests.len() != before {
+            self.save(&Self::state_file_path());
+        }
+    }
+
+    /// Let one more person in, and persist it.
+    pub fn allow(&mut self, guest: Guest) -> Change {
+        if self.guests.iter().any(|g| g.entry() == guest.entry()) {
+            return Change::Unchanged;
+        }
+        self.guests.push(guest);
+        self.saved()
+    }
+
+    /// Take one person off the guest list, and persist it.
+    pub fn deny(&mut self, entry: &Entry) -> Change {
+        let before = self.guests.len();
+        self.guests.retain(|g| g.entry().as_ref() != Some(entry));
+        if self.guests.len() == before {
+            return Change::Unchanged;
+        }
+        self.saved()
+    }
+
+    fn saved(&self) -> Change {
+        if self.save(&Self::state_file_path()) {
+            Change::Done
+        } else {
+            Change::NotSaved
+        }
+    }
+
     /// Remember the person this bot answers, and persist it.
     pub fn set_owner(&mut self, user_id: u64) {
         if self.owner_user_id == Some(user_id) {
@@ -192,6 +345,8 @@ impl BotState {
             conversation_id: None,
             conversations: BTreeMap::new(),
             awaiting_title: BTreeSet::new(),
+            guests: Vec::new(),
+            owner_lost: false,
         }
     }
 }
