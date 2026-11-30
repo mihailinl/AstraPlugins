@@ -40,7 +40,7 @@ export const RESERVED_FIELD_NAMES: Readonly<Record<string, readonly string[]>> =
 export const PROTO_SOURCE = "proto/plugin.proto";
 
 /** SHA-256 of that proto file, so a drifted descriptor is detectable in CI. */
-export const PROTO_SHA256 = "d9d9f0269137114fe0925747895f95d765cc299b22dd31bc1014cf3a44d50043";
+export const PROTO_SHA256 = "a1e154d0f9b435a8bd8425901d913e0fbe7fc4d3b6a7683e50dd3acc76b2bcad";
 
 /** The protobuf package every Astra service lives in. */
 export const PROTO_PACKAGE = "astra";
