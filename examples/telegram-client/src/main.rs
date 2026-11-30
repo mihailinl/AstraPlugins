@@ -43,13 +43,14 @@ impl Default for TelegramBotPlugin {
 impl TelegramBotPlugin {
     async fn start_bot(&self, host: SharedHost) {
         let cfg = self.config.read().await.clone();
+        // The previous instance stops FIRST, whatever happens next: a bot whose token was just
+        // cleared, or whose proxy can no longer be read, must not go on running on the settings
+        // it was started with.
+        self.stop_bot().await;
         if cfg.bot_token.is_empty() {
             info!("Bot token not configured, not starting");
             return;
         }
-
-        // Stop previous instance if running
-        self.stop_bot().await;
 
         // A proxy that cannot be read stops the bot rather than letting it connect directly:
         // whoever set one did so because the direct route fails or must not be used.
@@ -60,7 +61,11 @@ impl TelegramBotPlugin {
                 return;
             }
         };
-        let via = if proxy.is_some() { " through the proxy" } else { "" };
+        let via = if proxy.is_some() {
+            " through the proxy"
+        } else {
+            ""
+        };
         let tg = match TelegramApi::new(&cfg.bot_token, proxy) {
             Ok(tg) => Arc::new(tg),
             Err(e) => {
@@ -92,12 +97,13 @@ impl TelegramBotPlugin {
         if let Some(tx) = self.shutdown_tx.lock().await.take() {
             let _ = tx.send(true);
         }
+        // Logged only when a bot was running: `start_bot` stops before every start.
         if let Some(handle) = self.polling_handle.lock().await.take() {
             handle.abort();
             let _ = handle.await;
+            info!("Telegram bot stopped");
         }
         *self.telegram.lock().await = None;
-        info!("Telegram bot stopped");
     }
 }
 
@@ -132,13 +138,13 @@ impl PluginCapability for TelegramBotPlugin {
 
     /// Typed: the SDK parsed `BotConfig` and told the user if it did not fit.
     async fn on_config(&self, _ctx: &PluginContext, new_config: BotConfig) {
-        let token_changed = self.config.read().await.bot_token != new_config.bot_token;
+        // The token AND the proxy decide how the bot connects: a proxy set, changed or cleared
+        // while it runs must take effect now, or it would go on reaching Telegram directly while
+        // the settings say it goes through the proxy.
+        let reconnect = self.config.read().await.connects_differently(&new_config);
         *self.config.write().await = new_config;
-        if token_changed
-            && let Some(host) = HOST.lock().await.clone()
-        {
-            info!("Bot token changed, restarting bot");
-            self.stop_bot().await;
+        if reconnect && let Some(host) = HOST.lock().await.clone() {
+            info!("Bot token or proxy changed, restarting bot");
             self.start_bot(host).await;
         }
     }

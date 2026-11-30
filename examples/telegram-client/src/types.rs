@@ -146,6 +146,16 @@ pub struct BotConfig {
 }
 
 impl BotConfig {
+    /// Whether `other` connects to Telegram differently: another token, or another proxy. Every
+    /// setting [`crate::telegram::TelegramApi::new`] is built from is here, so none can change
+    /// under a running bot without restarting it.
+    pub fn connects_differently(&self, other: &BotConfig) -> bool {
+        self.bot_token != other.bot_token
+            || self.proxy_url != other.proxy_url
+            || self.proxy_username != other.proxy_username
+            || self.proxy_password != other.proxy_password
+    }
+
     /// The proxy settings, read together ([`crate::proxy`]).
     pub fn proxy(&self) -> crate::proxy::ProxySettings<'_> {
         crate::proxy::ProxySettings {
@@ -286,6 +296,25 @@ pub type SharedI18n = Arc<astra_plugin_sdk::I18n>;
 
 #[cfg(test)]
 mod tests {
+
+    /// The token and every proxy field restart the bot; the allowlist and `/screenshot` are read
+    /// per message and need no restart.
+    #[test]
+    fn a_proxy_change_reconnects_the_bot() {
+        let base = BotConfig { bot_token: "t".into(), ..BotConfig::default() };
+        let with = |f: fn(&mut BotConfig)| {
+            let mut c = base.clone();
+            f(&mut c);
+            c
+        };
+        assert!(!base.connects_differently(&base.clone()));
+        assert!(base.connects_differently(&with(|c| c.bot_token = "u".into())));
+        assert!(base.connects_differently(&with(|c| c.proxy_url = "socks5h://h:1080".into())));
+        assert!(base.connects_differently(&with(|c| c.proxy_username = "u".into())));
+        assert!(base.connects_differently(&with(|c| c.proxy_password = "p".into())));
+        assert!(!base.connects_differently(&with(|c| c.allowed_usernames = "a".into())));
+        assert!(!base.connects_differently(&with(|c| c.allow_screenshot = true)));
+    }
     use super::*;
 
     /// What a person types after `/allow`, read the way the settings field reads an entry, and
