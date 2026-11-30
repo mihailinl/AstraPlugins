@@ -10,6 +10,7 @@ use tokio::sync::{mpsc, watch};
 use tokio_stream::StreamExt;
 use tracing::{debug, info, warn};
 
+use crate::state::{Change, Guest, manages};
 use crate::telegram::{Incoming, MAX_MESSAGE_LENGTH, Refusal, TelegramApi};
 use crate::types::{
     Allowlist, ChatKey, Entry, NEW_CONVERSATION, PLUGIN_THREAD, SharedConfig, SharedHost,
@@ -396,18 +397,21 @@ fn command_of(text: &str) -> Option<&str> {
 /// anonymous admin of every group the bot is in its owner. An allowlist entry is
 /// the user's own choice and is taken as written.
 async fn admit(state: &SharedState, config: &SharedConfig, msg: &Message) -> bool {
-    // A guest the owner let in with `/allow` is in whichever gate is in force — and is
-    // checked first, so a guest writing before the owner is learned never becomes the owner.
-    let guests = state.read().await.guests();
-    if msg
+    let allowed = config.read().await.allowlist();
+
+    // A guest let in with `/allow` is in whichever gate is in force — checked first, so a guest
+    // writing before the owner is learned never becomes the owner, and only for a person: an
+    // anonymous admin or a channel is a shared account, and `/allow @GroupAnonymousBot` would
+    // otherwise let in every anonymous admin of every group the bot is in.
+    let guests = state.read().await.guests(&allowed);
+    let person = msg
         .from
         .as_ref()
-        .is_some_and(|u| guests.admits(u.id, u.username.as_deref()))
-    {
+        .filter(|u| !u.is_bot && msg.sender_chat.is_none());
+    if person.is_some_and(|u| guests.admits(u.id, u.username.as_deref())) {
         return true;
     }
 
-    let allowed = config.read().await.allowlist();
     if !allowed.is_empty() {
         return msg
             .from
@@ -427,12 +431,20 @@ async fn admit(state: &SharedState, config: &SharedConfig, msg: &Message) -> boo
         return false;
     }
     let user_id = from.id;
-    let (owner, bound_chat) = {
+    let (owner, bound_chat, owner_lost) = {
         let state = state.read().await;
-        (state.owner_user_id, state.chat_id)
+        (state.owner_user_id, state.chat_id, state.owner_lost)
     };
     match owner {
         Some(owner) => owner == user_id,
+        None if owner_lost => {
+            warn!(
+                "Ignoring {}: the state file was unreadable, so this bot's owner is unknown — \
+                 set Allowed users in the plugin's settings",
+                msg.chat.id
+            );
+            false
+        }
         None => {
             if bound_chat != 0 && msg.chat.id != bound_chat {
                 debug!(
@@ -465,11 +477,9 @@ async fn may_manage(state: &SharedState, config: &SharedConfig, msg: &Message) -
     if from.is_bot || msg.sender_chat.is_some() {
         return false;
     }
-    let allowed = config.read().await.allowlist();
-    if !allowed.is_empty() {
-        return allowed.admits(from.id, from.username.as_deref());
-    }
-    state.read().await.owner_user_id == Some(from.id)
+    let settings = config.read().await.allowlist();
+    let owner = state.read().await.owner_user_id;
+    manages(&settings, owner, from.id, from.username.as_deref())
 }
 
 /// Who a `/allow` or `/deny` is about: the argument (`/allow 12345`, `/allow @name`), or, with
@@ -529,7 +539,14 @@ async fn manage(
         return i18n.t("bot.owner_only");
     }
     let settings = config.read().await.allowlist();
+    // Guests whose sponsor left *Allowed users* stopped counting then; this is where they leave
+    // the file too.
+    state.write().await.prune_guests(&settings);
     if command == "who" {
+        // The list names people by id: not for everybody in a group to read.
+        if msg.chat.type_field != ChatType::Private {
+            return i18n.t("bot.who_private");
+        }
         return who(state, &settings, i18n).await;
     }
     let Some(target) = target_of(text, msg) else {
@@ -541,33 +558,44 @@ async fn manage(
     };
     let who = [("who", target.label.as_str())];
     let in_settings = target.entries.iter().any(|e| settings.contains(e));
-    if command == "allow" {
+    let change = if command == "allow" {
         if in_settings {
             return i18n.ta("bot.allow_in_settings", &who);
         }
-        let entry = target.entries[0].clone();
-        if state.write().await.allow(entry) {
-            info!("Let {} in from Telegram", target.label);
-            i18n.ta("bot.allowed", &who)
-        } else {
-            i18n.ta("bot.allow_already", &who)
-        }
+        // `may_manage` refused a message with no sender.
+        let Some(by) = msg.from.as_ref() else {
+            return i18n.t("bot.owner_only");
+        };
+        let guest = Guest::new(target.entries[0].clone(), by.id, by.username.as_deref());
+        state.write().await.allow(guest)
     } else {
-        let mut state = state.write().await;
         // Every entry, not the first that matches: a guest let in by name and by id is gone
         // only when both are.
-        let mut removed = false;
+        let mut state = state.write().await;
+        let mut change = Change::Unchanged;
         for entry in &target.entries {
-            removed |= state.deny(entry);
+            match state.deny(entry) {
+                Change::Unchanged => {}
+                Change::NotSaved => change = Change::NotSaved,
+                Change::Done if change == Change::Unchanged => change = Change::Done,
+                Change::Done => {}
+            }
         }
-        if removed {
+        change
+    };
+    match (command, change) {
+        (_, Change::NotSaved) => i18n.ta("bot.not_saved", &who),
+        ("allow", Change::Done) => {
+            info!("Let {} in from Telegram", target.label);
+            i18n.ta("bot.allowed", &who)
+        }
+        ("allow", Change::Unchanged) => i18n.ta("bot.allow_already", &who),
+        (_, Change::Done) => {
             info!("Took {} off the guest list from Telegram", target.label);
             i18n.ta("bot.denied", &who)
-        } else if in_settings {
-            i18n.ta("bot.deny_in_settings", &who)
-        } else {
-            i18n.ta("bot.deny_unknown", &who)
         }
+        _ if in_settings => i18n.ta("bot.deny_in_settings", &who),
+        _ => i18n.ta("bot.deny_unknown", &who),
     }
 }
 
@@ -575,7 +603,7 @@ async fn manage(
 async fn who(state: &SharedState, settings: &Allowlist, i18n: &SharedI18n) -> String {
     let (owner, guests) = {
         let state = state.read().await;
-        (state.owner_user_id, state.guests())
+        (state.owner_user_id, state.guests(settings))
     };
     let list = |list: &Allowlist| {
         list.entries()
@@ -684,7 +712,8 @@ async fn handle_message(
         return;
     }
 
-    forward(chat, telegram, state, host, i18n, stop_rx, drafts, text).await;
+    let guest = !may_manage(state, config, msg).await;
+    forward(chat, telegram, state, host, i18n, stop_rx, drafts, text, guest).await;
 }
 
 /// `/new` — a new conversation in a **new Telegram chat of its own**.
@@ -954,6 +983,7 @@ async fn forward(
     stop_rx: &watch::Receiver<i32>,
     drafts: &mut Drafts,
     text: &str,
+    guest: bool,
 ) {
     // The id every frame of this reply is drawn under, and the clean slate for
     // stopping it: a press that arrived while the last reply was finishing is
@@ -982,7 +1012,7 @@ async fn forward(
         name_topic(chat, telegram, state, text).await;
     }
 
-    let reply = match open_reply(host, state, chat, text).await {
+    let reply = match open_reply(host, state, chat, text, guest).await {
         Ok(reply) => reply,
         Err(e) => {
             warn!("SendChatMessage failed for {chat}: {e:#}");
@@ -1038,6 +1068,7 @@ async fn open_reply(
     state: &SharedState,
     chat: ChatKey,
     text: &str,
+    guest: bool,
 ) -> Result<Reply> {
     let remembered = state.read().await.conversation_of(chat);
 
@@ -1062,6 +1093,12 @@ async fn open_reply(
             stream,
             remember: true,
         }),
+        // The shared thread is the managers' conversation: a guest writing into it would read
+        // and write theirs, so a guest is refused instead.
+        Err(e) if refuses_to_open_one(&e) && guest => Err(e.context(
+            "this Astra cannot open a conversation of its own for a guest, and the plugin's \
+             shared thread is the owner's",
+        )),
         Err(e) if refuses_to_open_one(&e) => {
             warn!(
                 "This Astra will not open a conversation for a plugin ({e:#}) — \
@@ -1933,7 +1970,7 @@ mod tests {
             i18n.ta("bot.denied", &[("who", "@friend_one (42)")])
         );
         assert!(!admit(&state, &config, &friend).await, "after /deny");
-        assert!(state.read().await.guests().is_empty());
+        assert!(state.read().await.guests(&Allowlist::default()).is_empty());
     }
 
     /// A reply is the way to let somebody in from a group, by their id — and the forum topic's
@@ -1947,7 +1984,13 @@ mod tests {
             manage("allow", "/allow", &state, &config, &i18n, &allow).await,
             i18n.ta("bot.allowed", &[("who", "Friend (314)")])
         );
-        assert!(state.read().await.guests().contains(&Entry::Id(314)));
+        assert!(
+            state
+                .read()
+                .await
+                .guests(&Allowlist::default())
+                .contains(&Entry::Id(314))
+        );
 
         let in_topic = envelope(
             "{\"message_id\":3,\"date\":1,\"message_thread_id\":57,\
@@ -1962,7 +2005,13 @@ mod tests {
             manage("allow", "/allow", &state, &config, &i18n, &in_topic).await,
             i18n.t("bot.allow_usage")
         );
-        assert!(!state.read().await.guests().contains(&Entry::Id(999)));
+        assert!(
+            !state
+                .read()
+                .await
+                .guests(&Allowlist::default())
+                .contains(&Entry::Id(999))
+        );
 
         for typo in ["/allow two words", "/allow @a", "/allow @no-dashes"] {
             assert_eq!(
@@ -2019,24 +2068,81 @@ mod tests {
         );
     }
 
-    /// A guest who writes before the bot has learned its owner is answered and is NOT made the
-    /// owner; nor is a message sent in somebody's stead ever a manager.
+    /// A guest counts only while whoever let them in can still manage: out of *Allowed users*,
+    /// and their guests are out too.
     #[tokio::test]
-    async fn a_guest_never_becomes_the_owner_and_a_stand_in_never_manages() {
-        let mut fresh = BotState::bound(None, 0);
-        fresh.allow(Entry::Id(42));
-        let (state, config) = given(fresh, "");
-        assert!(admit(&state, &config, &said(10, 42, None, "hi")).await);
-        assert_eq!(state.read().await.owner_user_id, None);
-        assert!(!may_manage(&state, &config, &said(10, 42, None, "/who")).await);
+    async fn a_guest_goes_when_the_person_who_let_them_in_goes() {
+        let (state, config) = given(BotState::bound(None, 0), "admin_one");
+        let i18n = i18n();
+        let admin = said(10, 5, Some("admin_one"), "/allow 88");
+        assert_eq!(
+            manage("allow", "/allow 88", &state, &config, &i18n, &admin).await,
+            i18n.ta("bot.allowed", &[("who", "88")])
+        );
+        assert!(admit(&state, &config, &said(10, 88, None, "hi")).await);
 
-        let (state, config) = given(BotState::bound(Some(1_087_968_824), 0), "");
+        config.write().await.allowed_usernames = "somebody_else".into();
+        assert!(
+            !admit(&state, &config, &said(10, 88, None, "hi")).await,
+            "sponsor removed"
+        );
+        assert_eq!(
+            state.read().await.owner_user_id,
+            None,
+            "and not learned as the owner"
+        );
+    }
+
+    /// A guest is a person: an anonymous admin or a channel post never matches a guest entry,
+    /// even one a manager typed (`/allow @GroupAnonymousBot`), nor ever manages.
+    #[tokio::test]
+    async fn a_stand_in_is_never_a_guest_and_never_manages() {
+        let (state, config) = given(BotState::bound(Some(7), 0), "");
+        let i18n = i18n();
+        let text = "/allow @GroupAnonymousBot";
+        manage(
+            "allow",
+            text,
+            &state,
+            &config,
+            &i18n,
+            &said(10, 7, None, text),
+        )
+        .await;
         let anonymous = envelope(
             "{\"message_id\":1,\"date\":1,\"chat\":{\"id\":-100500,\"type\":\"supergroup\"},\
              \"from\":{\"id\":1087968824,\"is_bot\":true,\"first_name\":\"Group\",\
              \"username\":\"GroupAnonymousBot\"},\
-             \"sender_chat\":{\"id\":-100500,\"type\":\"supergroup\"},\"text\":\"/allow 5\"}",
+             \"sender_chat\":{\"id\":-100500,\"type\":\"supergroup\"},\"text\":\"/who\"}",
         );
+        assert!(!admit(&state, &config, &anonymous).await);
         assert!(!may_manage(&state, &config, &anonymous).await);
+    }
+
+    /// `/who` names people by id, so a group gets a pointer to the private chat instead.
+    #[tokio::test]
+    async fn who_answers_only_in_a_private_chat() {
+        let (state, config) = given(BotState::bound(Some(7), 0), "");
+        let i18n = i18n();
+        let in_group = replying(7, "/who", 42, None);
+        assert_eq!(
+            manage("who", "/who", &state, &config, &i18n, &in_group).await,
+            i18n.t("bot.who_private")
+        );
+    }
+
+    /// An unreadable state file forgets the owner; the next stranger must not be learned as one.
+    #[tokio::test]
+    async fn a_lost_owner_is_not_relearned_from_a_stranger() {
+        let mut lost = BotState::bound(None, 0);
+        lost.owner_lost = true;
+        let (state, config) = given(lost, "");
+        assert!(!admit(&state, &config, &said(10, 666, None, "hi")).await);
+        assert_eq!(state.read().await.owner_user_id, None);
+        config.write().await.allowed_usernames = "666".into();
+        assert!(
+            admit(&state, &config, &said(10, 666, None, "hi")).await,
+            "the settings decide"
+        );
     }
 }

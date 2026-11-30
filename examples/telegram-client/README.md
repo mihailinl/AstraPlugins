@@ -197,12 +197,25 @@ else may talk to it without opening Astra:
 - `/deny` the same way, to take it back;
 - `/who` — the owner, the people from the settings, and everyone let in here.
 
-The people let in this way are **guests**: they talk to Astra in any chat, each
-chat with its own conversation, and that is all — `/allow`, `/deny`, `/who` and
-`/screenshot` answer them "only the bot's owner can do that". They are kept in
-the plugin's `state.json` beside the owner (a plugin cannot write its own
-settings), so the settings page does not list them; `/who` does. Somebody in
-*Allowed users* is changed only there, and `/deny` says so.
+The people let in this way are **guests**. A guest's messages reach Astra the way
+yours do — with your Astra's tools and your approval settings — so whatever Astra
+may do for you without asking (read files, run commands, look at the screen), it
+may do for them; let in only people you would hand your keyboard to. What a guest
+cannot do is manage: `/allow`, `/deny`, `/who` and the direct `/screenshot`
+answer them "only the bot's owner can do that". A guest counts only while whoever
+let them in can still manage, so taking somebody out of *Allowed users* takes
+their guests out too. Guests are kept in the plugin's `state.json` beside the
+owner (a plugin cannot write its own settings), so the settings page does not
+list them; `/who` does, in a private chat with the bot (it names people by id).
+Somebody in *Allowed users* is changed only there, and `/deny` says so. On an
+Astra too old to open a conversation for the plugin, guests are refused rather
+than put into the plugin's one shared thread, which is the owner's.
+
+If `state.json` ever cannot be read, it is kept as `state.json.broken` and the bot
+stops learning an owner: it answers only *Allowed users* until you set it (or
+delete the file on purpose to let the next person who writes become the owner
+again). It is written beside itself and renamed into place, so a full disk or a
+crash leaves the last good file.
 
 So installing this version cannot widen who can reach your Astra, and updating
 from 0.2 does not either: an install that was bound to one chat keeps that chat
