@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: e19886be737a1289f5677a85719d5f0c7ca90cfaba8257ec8ed4c4e3f12e4f48
+// surface-sha256: d482ce970cb06ecc865a3ddf8b8a7e11e31070ad91c9eb08f9fd4a6717b8a321
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -818,7 +818,7 @@ message PluginStatusChangedEvent {
 // `request_id` correlates the optional ack reply (ClientControlService).
 message ClientControlRequestEvent {
     string request_id = 1;
-    string kind = 2;  // "hide_overlay" | "restore_overlay" | "show_main_window" | "navigate"
+    string kind = 2;  // "hide_overlay" | "restore_overlay" | "show_main_window" | "navigate" | "show_island_panel"
     bool ack_required = 3;
     uint32 timeout_ms = 4;
 
@@ -827,6 +827,8 @@ message ClientControlRequestEvent {
 
     // "navigate" only: the place to open, as an astra:// link
     // ("astra://tab/voice", "astra://settings/updates", "astra://plugin/<id>[/<contribution>]").
+    // "show_island_panel" only: JSON {"tab":"widgets"|"clipboard"|"shelf","anchor_x":i32,"anchor_y":i32},
+    // the island's bottom-centre in physical screen pixels.
     optional string target = 6;
 }
 
