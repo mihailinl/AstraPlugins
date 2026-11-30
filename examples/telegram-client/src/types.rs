@@ -145,17 +145,59 @@ impl BotConfig {
     /// be changed, or dropped and taken by somebody else, and the id stays with the account.
     pub fn allowlist(&self) -> Allowlist {
         let mut list = Allowlist::default();
-        for entry in self.allowed_usernames.split(',') {
-            let entry = entry.trim().trim_start_matches('@');
-            if entry.is_empty() {
-                continue;
-            }
-            match entry.parse::<u64>() {
-                Ok(id) if entry.bytes().all(|b| b.is_ascii_digit()) => list.ids.push(id),
-                _ => list.usernames.push(entry.to_lowercase()),
-            }
+        for entry in self.allowed_usernames.split(',').filter_map(Entry::parse) {
+            list.insert(entry);
         }
         list
+    }
+}
+
+/// One person on an allowlist, as it was written: a numeric Telegram user id, or a username
+/// (lowercase, without `@`). The settings field and `/allow` read an entry the same way.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Entry {
+    Id(u64),
+    Username(String),
+}
+
+impl Entry {
+    /// An entry out of what a person typed — `12345`, `@Name`, `name`. `None` for nothing, or
+    /// for something that is neither an id nor a possible username (spaces, punctuation), so a
+    /// typo is refused rather than stored as a name nobody can have.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim().trim_start_matches('@');
+        if text.is_empty() {
+            return None;
+        }
+        if text.bytes().all(|b| b.is_ascii_digit()) {
+            return text.parse().ok().map(Entry::Id);
+        }
+        // What the settings field has always taken: anything else is a username.
+        Some(Entry::Username(text.to_lowercase()))
+    }
+
+    /// An entry out of a `/allow` or `/deny` argument: [`Entry::parse`], refusing what cannot
+    /// be a Telegram username (letters, digits and `_`, starting with a letter, 4-32 long — a
+    /// typo or a second word must not be stored as a name nobody can have).
+    pub fn typed(text: &str) -> Option<Self> {
+        match Self::parse(text)? {
+            Entry::Username(name) => {
+                let mut chars = name.chars();
+                let starts = chars.next().is_some_and(|c| c.is_ascii_alphabetic());
+                let rest = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                (starts && rest && (4..=32).contains(&name.len())).then_some(Entry::Username(name))
+            }
+            id => Some(id),
+        }
+    }
+}
+
+impl fmt::Display for Entry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Entry::Id(id) => write!(f, "{id}"),
+            Entry::Username(name) => write!(f, "@{name}"),
+        }
     }
 }
 
@@ -170,6 +212,35 @@ pub struct Allowlist {
 impl Allowlist {
     pub fn is_empty(&self) -> bool {
         self.usernames.is_empty() && self.ids.is_empty()
+    }
+
+    /// Whether this exact entry is on the list.
+    pub fn contains(&self, entry: &Entry) -> bool {
+        match entry {
+            Entry::Id(id) => self.ids.contains(id),
+            Entry::Username(name) => self.usernames.contains(name),
+        }
+    }
+
+    /// Put an entry on the list; `false` when it was already there.
+    pub fn insert(&mut self, entry: Entry) -> bool {
+        if self.contains(&entry) {
+            return false;
+        }
+        match entry {
+            Entry::Id(id) => self.ids.push(id),
+            Entry::Username(name) => self.usernames.push(name),
+        }
+        true
+    }
+
+    /// Every entry, ids first, each in the order it was added.
+    pub fn entries(&self) -> impl Iterator<Item = Entry> + '_ {
+        self.ids
+            .iter()
+            .copied()
+            .map(Entry::Id)
+            .chain(self.usernames.iter().cloned().map(Entry::Username))
     }
 
     /// Whether this account is on the list — by its id, or by its username when it has one.
@@ -195,3 +266,35 @@ pub type SharedHost = Arc<dyn Host>;
 pub type SharedState = Arc<RwLock<BotState>>;
 pub type SharedConfig = Arc<RwLock<BotConfig>>;
 pub type SharedI18n = Arc<astra_plugin_sdk::I18n>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a person types after `/allow`, read the way the settings field reads an entry, and
+    /// refused when it cannot be a Telegram account.
+    #[test]
+    fn a_typed_entry_is_an_id_or_a_possible_username() {
+        assert_eq!(Entry::typed("12345"), Some(Entry::Id(12345)));
+        assert_eq!(
+            Entry::typed(" @Some_Name "),
+            Some(Entry::Username("some_name".into()))
+        );
+        for refused in [
+            "",
+            "@",
+            "abc",
+            "1abc_def",
+            "name-with-dash",
+            "имя_человека",
+            "a b",
+        ] {
+            assert_eq!(Entry::typed(refused), None, "{refused:?}");
+        }
+        // The settings field keeps reading what it always read.
+        assert_eq!(
+            Entry::parse("name-with-dash"),
+            Some(Entry::Username("name-with-dash".into()))
+        );
+    }
+}

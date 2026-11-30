@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use crate::types::ChatKey;
+use crate::types::{Allowlist, ChatKey, Entry};
 
 /// Persistent state — who the bot belongs to, and which Astra conversation each
 /// Telegram chat is talking into.
@@ -61,6 +61,19 @@ pub struct BotState {
     /// topic called "New chat" for good.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub awaiting_title: BTreeSet<String>,
+
+    /// People the owner let in from Telegram with `/allow`, by numeric id or username: **guests**.
+    /// A guest may talk to Astra in any chat, like an entry in *Allowed users*, and may do
+    /// nothing else — not `/allow`, `/deny` or `/who`, and not `/screenshot`
+    /// ([`crate::bot`]'s `may_manage`).
+    ///
+    /// Kept here, beside the owner, and not in the plugin's settings, because a plugin can read
+    /// its settings and cannot write them (`PluginHostService` has `GetPluginSelfConfig` and no
+    /// setter). `/who` is where they are seen.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    guest_ids: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    guest_usernames: Vec<String>,
 }
 
 fn is_zero(id: &i64) -> bool {
@@ -168,6 +181,45 @@ impl BotState {
         }
     }
 
+    /// The people let in with `/allow`.
+    pub fn guests(&self) -> Allowlist {
+        Allowlist {
+            usernames: self.guest_usernames.clone(),
+            ids: self.guest_ids.clone(),
+        }
+    }
+
+    /// Let one more person in, and persist it; `false` when they were already a guest.
+    pub fn allow(&mut self, entry: Entry) -> bool {
+        let mut guests = self.guests();
+        if !guests.insert(entry) {
+            return false;
+        }
+        self.set_guests(guests);
+        true
+    }
+
+    /// Take one person off the guest list, and persist it; `false` when they were not on it.
+    pub fn deny(&mut self, entry: &Entry) -> bool {
+        let mut guests = self.guests();
+        let before = guests.ids.len() + guests.usernames.len();
+        match entry {
+            Entry::Id(id) => guests.ids.retain(|g| g != id),
+            Entry::Username(name) => guests.usernames.retain(|g| g != name),
+        }
+        if guests.ids.len() + guests.usernames.len() == before {
+            return false;
+        }
+        self.set_guests(guests);
+        true
+    }
+
+    fn set_guests(&mut self, guests: Allowlist) {
+        self.guest_ids = guests.ids;
+        self.guest_usernames = guests.usernames;
+        self.save(&Self::state_file_path());
+    }
+
     /// Remember the person this bot answers, and persist it.
     pub fn set_owner(&mut self, user_id: u64) {
         if self.owner_user_id == Some(user_id) {
@@ -192,6 +244,8 @@ impl BotState {
             conversation_id: None,
             conversations: BTreeMap::new(),
             awaiting_title: BTreeSet::new(),
+            guest_ids: Vec::new(),
+            guest_usernames: Vec::new(),
         }
     }
 }
