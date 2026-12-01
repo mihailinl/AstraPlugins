@@ -687,12 +687,31 @@ take for the call's own status (such as `{"status":"withheld"}`): a model
 that reads a left-out result as a failure tells the person their work
 failed.
 
+**The game agent is Astra's game companion, and a GI builds on it.** Astra
+has a game mode for ANY game in the person's Games list, with or without an
+integration: her persona, the person's own role and instructions for that
+game, a "no spoilers" ask, the campaign's notes, a screenshot on request and
+the handoff. A GI's game agent is that same companion, with the GI's tools,
+facts and knowledge added on top; it is never a second companion beside it.
+So a GI does not ship a memory, a screenshot or a persona of its own (see
+"Skill" in `manifest.md` §2.6 and the authors' guide, astra-bepinex
+`docs/WRITE-AN-INTEGRATION.md`, "What Astra already gives the game agent").
+The person's profile and the notes belong to the game, not to the GI: they
+are the same with the GI installed, uninstalled or replaced by another.
+
 What the game agent is offered, and nothing else:
 - this GI's tools, under every rule above (`low`, `game` and `high`, the
   `acts` switch, alone, the turn limit);
 - `game_<entryhash8>-knowledge`, when the GI ships a knowledge base (below);
-- `ask_astra`, the handoff to the ordinary assistant: "write it in my
-  notes", "open the wiki in the browser". It takes **no argument**: the
+- the campaign's notes: `campaign_note_save(text)` and
+  `campaign_notes_search(query)`, and the newest notes in its prompt. They
+  are kept per game on the person's machine, read and deleted by the person
+  on the game's page, and read by every Game turn of that game (with the GI
+  or without it) and by no other turn. The notes are never long-term memory;
+- `take_screenshot`, when the person asks about their screen. In a Game turn
+  it never asks the person first, whatever the turn has read;
+- `ask_astra`, the handoff to the ordinary assistant: "remind me in an
+  hour", "open the wiki in the browser". It takes **no argument**: the
   daemon hands over the person's own last message, verbatim, and nothing
   the model wrote. The handoff turn starts with that message and no history
   of Game turns, so no game data, game tool result or knowledge passage goes
@@ -705,8 +724,19 @@ What the game agent is offered, and nothing else:
   memory), whatever the user's auto-approve setting. A daemon canary pins what the handoff
   carries and this rule.
 
-No built-in tool that reaches the computer is on the game agent's wire. Its
-prompt is short and about the game, with the GI's skill. Each of its turns
+**Built-in phrases and commands come first.** Before the game agent, the
+person's own message is matched against Astra's built-in phrases and their
+saved commands, as in an ordinary chat: "next track" costs no model call and
+no handoff. A per-game switch, "Built-in phrases and commands in the game
+mode" (on by default), turns this off for the game; the game agent then
+answers every message. Only the person's own turn is matched: a turn a
+`talk` opened never is.
+
+No other built-in tool is on the game agent's wire: none that reaches the
+computer. Its prompt is short and about the game: Astra's persona, then the
+game agent's rules, the GI's skill, and last the person's own instructions
+for the game and the campaign's notes, so the person's role is what holds
+where a skill would say otherwise. Each of its turns
 carries a "Game" badge in the chat, so the person sees who answered. A Game
 turn's reply is shown with no remote image loaded and no link followed
 without the person's click: a passage or a reply cannot send data out by
