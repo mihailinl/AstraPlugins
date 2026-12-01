@@ -174,6 +174,7 @@ pub fn firehose_events() -> Vec<proto::FirehoseEventMsg> {
                 call_id: "call-1".into(),
                 output: "Rolled 2d20: [7, 20] = 27".into(),
                 status: "completed".into(),
+                started_no_run: false,
             }),
         ),
         evt(
