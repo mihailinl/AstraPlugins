@@ -17,6 +17,7 @@ interface ModalBaseProps {
     hideClose?: boolean;
     clearBehind?: boolean;
     className?: string;
+    origin?: Element | null;
 }
 type ModalAccessibleName = {
     title: Exclude<React.ReactNode, null | undefined | boolean>;
@@ -26,5 +27,5 @@ type ModalAccessibleName = {
     ariaLabel: string;
 };
 export type ModalProps = ModalBaseProps & ModalAccessibleName;
-export declare function Modal({ open, onClose, onExitComplete, title, ariaLabel, children, footer, footerLayout, size, width, restoreFocus, closeOnBackdrop, closeOnEsc, closeLabel, hideClose, clearBehind, className, }: ModalProps): import("react").ReactPortal | null;
+export declare function Modal({ open, onClose, onExitComplete, title, ariaLabel, children, footer, footerLayout, size, width, restoreFocus, closeOnBackdrop, closeOnEsc, closeLabel, hideClose, clearBehind, className, origin, }: ModalProps): import("react").ReactPortal | null;
 export {};
