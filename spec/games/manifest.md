@@ -240,6 +240,13 @@ restricted profile and its own schema).
   right now. It is a path, like `params` and `data`. The values are names
   from an `enum`, numbers and booleans, never text (the AI profile,
   `link-v1.md` §6). Absent means the GI sends no context.
+- **`skill`** names a Markdown file put into the game agent's prompt: what
+  the game tells it and how to use each tool, in the game's terms. The game
+  agent is Astra's game companion with the GI on top (`link-v1.md` §5 "The
+  game agent"), so a skill does not give Astra a persona, a name or a role
+  (the person sets theirs for the game, and it is read after the skill), does
+  not tell her to remember or to keep notes (the campaign notes are Astra's
+  own) and does not describe the screen (she takes a screenshot when asked).
 - **An event's `name`** is one word of `link-v1.md` §5's closed list
   ("Event words"): `session_started`, `session_ended`, `player_hurt`,
   `player_fell`, `player_died`, `player_revived`, `goal_reached`,
