@@ -1,7 +1,7 @@
 [plugin]
 id = "telegram-client"
 name = "Telegram Bot"
-version = "0.6.0"
+version = "0.6.1"
 description = "Talk to Astra from Telegram — every chat its own conversation, the reply streamed back as it is written"
 author = "Mihailin"
 license = "MIT"
