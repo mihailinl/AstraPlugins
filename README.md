@@ -296,6 +296,9 @@ astra-plugin publish             # opens the panel's submission page, prefilled
 `owner/repo` and a tag, and you submit it in the panel, signed in. The registry
 reads your GitHub Release, verifies every asset from scratch, and lists it at
 once, marked as not reviewed by Astra moderators until one reviews that version.
+An agent can do the binding and the submission for you with an agent key you
+create on the Minice site — those two steps and nothing else; see
+[Give an agent access](docs/en/5-publish/get-listed.md#give-an-agent-access).
 After that, a new tag is the whole release — the registry detects it by itself,
 and the panel shows its state. Astra then installs from **your** GitHub Release,
 with the digest pinned by the index.

@@ -37,6 +37,12 @@
 //! [`run_binding`] and [`crate::binding::rewrite`] for exactly what it keeps
 //! and what it removes (FLOW-49), and what it refuses (FLOW-50).
 //!
+//! `--agent-key` is the same file with the token minted by the CLI instead of
+//! pasted from the panel: an agent key (contract ID-78) exchanges for a short
+//! access token, the plugins service mints for the `origin` repository, and
+//! [`run_binding`] writes the line exactly as it would a pasted token. See
+//! [`crate::agent_key`] for how the key is held.
+//!
 //! It does not also rewrite the release workflow. That half resolves a pin
 //! over the network, and a binding is required to use none: it must not fail
 //! because GitHub is unreachable, and it must not quietly move a workflow pin
@@ -128,11 +134,14 @@ pub struct InitCiOptions<'a> {
     /// Write the binding line for this token into the root owner file, and do
     /// nothing else. No network.
     pub binding: Option<&'a str>,
+    /// Mint the token with the agent key (ASTRA_AGENT_KEY, else stdin), then
+    /// do what `binding` does with it.
+    pub agent_key: bool,
 }
 
 /// Where the author docs say what a binding token is and is not (contract
 /// ID-14): public, one account's consent, and no authentication of any release.
-/// `init-ci --binding` prints it. `the_binding_docs_anchor_exists` holds the
+/// `init-ci --binding` prints it. `the_printed_docs_anchors_exist` holds the
 /// anchor to a heading that exists in `docs/en`, so a renamed heading is a red
 /// test rather than a dead link printed to every author who binds.
 pub const BINDING_DOCS_URL: &str = "https://github.com/mihailinl/AstraPlugins/blob/master/docs/en/5-publish/get-listed.md#bind-your-repository";
@@ -203,10 +212,54 @@ pub fn run_binding(path: &str, token: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn run(opts: InitCiOptions<'_>) -> Result<()> {
-    if let Some(token) = opts.binding {
-        return run_binding(opts.path, token);
+/// `init-ci`'s three jobs, one per invocation. Returns the mint's answer,
+/// less its token, when `--agent-key` minted, for `--json`.
+pub fn run(opts: InitCiOptions<'_>) -> Result<Option<serde_json::Map<String, serde_json::Value>>> {
+    if opts.agent_key {
+        return run_agent_binding(opts.path).map(Some);
     }
+    if let Some(token) = opts.binding {
+        run_binding(opts.path, token)?;
+        return Ok(None);
+    }
+    write_workflow(opts)?;
+    Ok(None)
+}
+
+/// `init-ci --agent-key`: mint the token with the agent key, then exactly
+/// `--binding <token>`.
+///
+/// Everything that can refuse without the network refuses first — the key's
+/// shape, the overrides, the git root, the `origin` remote — because a mint
+/// is not idempotent: each one is a token on the author's account, and one
+/// minted for a run that then fails here is one they did not need.
+fn run_agent_binding(path: &str) -> Result<serde_json::Map<String, serde_json::Value>> {
+    let key = crate::agent_key::load(true)?.expect("load(true) yields a key or refuses");
+    let endpoints = crate::agent_key::Endpoints::from_env()?;
+    let dir = Path::new(path)
+        .canonicalize()
+        .with_context(|| format!("Invalid path: {path}"))?;
+    if repo_root(&dir).is_none() {
+        anyhow::bail!(
+            "{} is not inside a git repository. The binding line belongs at the root of the \
+             repository you release from, and the key mints it for that repository's `origin`.",
+            dir.display()
+        );
+    }
+    let repo = crate::commands::publish::detect_repo(
+        &dir,
+        "git remote add origin https://github.com/you/your-plugin",
+    )?;
+    let session = crate::agent_key::exchange(&endpoints, &key)?;
+    let minted = session.mint(&repo)?;
+    hprintln!("  Minted a binding token for {repo} with the agent key.");
+    run_binding(path, &minted.token)?;
+    Ok(minted.rest)
+}
+
+/// Write or upgrade the release workflow: `init-ci` without `--binding` or
+/// `--agent-key`.
+fn write_workflow(opts: InitCiOptions<'_>) -> Result<()> {
     let plugin_dir = Path::new(opts.path)
         .canonicalize()
         .with_context(|| format!("Invalid path: {}", opts.path))?;
@@ -975,22 +1028,26 @@ mod tests {
     /// A heading renamed in docs/en would otherwise leave every author who
     /// binds with a link to the top of a long page and no sentence about it.
     #[test]
-    fn the_binding_docs_anchor_exists() {
-        let (page, anchor) = BINDING_DOCS_URL
-            .strip_prefix("https://github.com/mihailinl/AstraPlugins/blob/master/docs/en/")
-            .and_then(|r| r.split_once('#'))
-            .expect("BINDING_DOCS_URL points into docs/en on master, with an anchor");
-        let text = docs_en(page);
-        let anchors: Vec<String> = text
-            .lines()
-            .filter_map(|l| l.strip_prefix("## ").or_else(|| l.strip_prefix("### ")))
-            .map(slug)
-            .collect();
-        assert!(
-            anchors.iter().any(|a| a == anchor),
-            "docs/en/{page} has no heading whose anchor is #{anchor}; `init-ci --binding` prints \
-             that link. Headings there: {anchors:?}"
-        );
+    fn the_printed_docs_anchors_exist() {
+        // `init-ci --binding` prints the first; the agent key's refusals print
+        // the second.
+        for url in [BINDING_DOCS_URL, crate::agent_key::KEYS_DOCS_URL] {
+            let (page, anchor) = url
+                .strip_prefix("https://github.com/mihailinl/AstraPlugins/blob/master/docs/en/")
+                .and_then(|r| r.split_once('#'))
+                .expect("the URL points into docs/en on master, with an anchor");
+            let text = docs_en(page);
+            let anchors: Vec<String> = text
+                .lines()
+                .filter_map(|l| l.strip_prefix("## ").or_else(|| l.strip_prefix("### ")))
+                .map(slug)
+                .collect();
+            assert!(
+                anchors.iter().any(|a| a == anchor),
+                "docs/en/{page} has no heading whose anchor is #{anchor}, and the CLI prints that \
+                 link. Headings there: {anchors:?}"
+            );
+        }
     }
 
     /// ID-16 as 0.14.0 words it, and as MIG-14's notices and the panel's mint
@@ -1168,6 +1225,7 @@ mod tests {
                 linux_packages: None,
                 offline: true,
                 binding: None,
+                agent_key: false,
             })
             .unwrap();
 

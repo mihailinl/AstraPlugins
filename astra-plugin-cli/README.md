@@ -245,6 +245,13 @@ a page you open in a browser you are already signed in to, rather than a token
 this program would have to be trusted with. The binding token is public text in
 a file, not a credential either.
 
+**The one exception is an agent key, and only when you hand it one.** With
+`ASTRA_AGENT_KEY` set (or `--agent-key` and the key on stdin), `publish`
+submits the repository and tag itself and `init-ci --agent-key` mints the
+binding token — the two things a key can do. The key is held in memory for one
+run and written nowhere; see
+[Give an agent access](../docs/en/5-publish/get-listed.md#give-an-agent-access).
+
 A new release of a plugin already listed needs nothing from this command: the
 registry detects the tag by itself, and the panel shows its state.
 

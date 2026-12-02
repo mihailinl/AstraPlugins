@@ -58,6 +58,8 @@ CLI には今も `login` がなく、資格情報を保存せず、どのサー�
 トークンはファイル内の公開テキストであり、パネルは `publish` が作者自身の
 ブラウザで開くページです。
 
+**2026-12-01 追記、エージェントキー(契約 6.46.0、ID-78)。** このバージョンから、最後の一文には例外が一つあります。それはユーザーが CLI にエージェントキーを渡したとき — `ASTRA_AGENT_KEY`、または stdin でキーを渡す `--agent-key` — だけです。そのとき、そしてそのときだけ、CLI は二つのサービスを呼び出します。minice-id でキーを最長 5 分のアクセストークンと交換し、プラグインサービスでキーにできる二つのことのどちらか — バインディングの発行(`init-ci --agent-key`)かリリースの提出(`publish --agent-key`) — を行います。それでも何も保存しません。キーファイルも、トークンのキャッシュも、ログインもありません。両方の呼び出しとキーの扱いは `src/agent_key.rs` にあり、C26 は HTTP クライアントをこの一つのファイルに限っています。キーがなければ、上の記述はすべてそのまま正しいままです。
+
 ## astra-plugin new
 
 `astra-plugin create` とも綴られます。
@@ -295,6 +297,7 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 | `--linux-packages <LINUX_PACKAGES>` | linux-packages 入力を設定します。例: "libasound2-dev pkg-config"。省略した場合、既存ファイルの値が保持されます |
 | `--offline` | ネットワークに一切触れません: ファイルにすでにあるピンを保持します |
 | `--binding <TOKEN>` | リポジトリのルートの `.well-known/astra-plugin-owner` の 1 行目に `astra-binding: <TOKEN>` を書き込み、大文字小文字を問わず以前のバインディング行をすべて削除し、それ以外は何もしません。TOKEN はパネルが発行したものです。ネットワークは使いません |
+| `--agent-key` | エージェントキーで `origin` リポジトリのバインディングトークンを発行し、`--binding` と同じようにその行を書きます。値は取りません: キーは ASTRA_AGENT_KEY から、なければ標準入力の 1 行から読みます。minice-id とプラグインサービスを呼び出します(ASTRA_ID_URL、ASTRA_PLUGINS_URL で上書き) |
 
 ## astra-plugin version
 
@@ -346,6 +349,7 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | `--repo <REPO>` | `owner/name` としてのソースリポジトリ。デフォルト: `origin` リモート |
 | `--tag <TAG>` | リリースタグ。デフォルト: プラグインのタグプレフィックスにそのバージョンを加えたもの |
 | `--print-url` | URL を出力し、ブラウザを開きません |
+| `--agent-key` | パネルを開く代わりに、エージェントキーでリリースを提出します。値は取りません: キーは ASTRA_AGENT_KEY から(これだけでもこの動作になります)、なければ標準入力の 1 行から読みます。minice-id とプラグインサービスを呼び出します(ASTRA_ID_URL、ASTRA_PLUGINS_URL で上書き)。--dry-run が優先され、ネットワークは使いません |
 
 ## astra-plugin keygen
 

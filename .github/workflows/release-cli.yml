@@ -113,9 +113,10 @@ name: astra-plugin CLI release
 # musl's costs are real and they are all irrelevant here: its allocator is
 # slower under threaded churn (this is a CLI that runs for a second), and a
 # static binary cannot dlopen NSS, so `getaddrinfo` sees only /etc/hosts and DNS
-# (this CLI's only network client is gRPC to an IP literal — 127.0.0.1:32000,
-# read from `<config>/daemon.port`). Verified locally: the musl build links
-# static-pie with no dynamic dependency, and runs.
+# (this CLI's network clients are gRPC to an IP literal — 127.0.0.1:32000,
+# read from `<config>/daemon.port` — and, with an agent key only, two HTTPS
+# calls to public hosts that DNS resolves). Verified locally: the musl build
+# links static-pie with no dynamic dependency, and runs, TLS included.
 #
 # NOTE there is no bare `linux-x64` asset, on purpose. `astra-plugin build
 # --target linux-x64` already means "a plugin bundle for Astra's glibc runtime",
@@ -420,6 +421,13 @@ jobs:
       # produce different object code run to run.
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
+      # `ring` (rustls's crypto, for the agent key's two HTTPS calls) compiles
+      # C, and for the musl target cc-rs looks for `x86_64-linux-musl-gcc`,
+      # which no runner has: the build dies in ring's build script. Its C
+      # needs no libc headers, so the host gcc compiles it for musl; verified
+      # locally, and the static-pie assertion below still guards the result.
+      # Read only for that one target, so the other legs ignore it.
+      CC_x86_64_unknown_linux_musl: gcc
     steps:
       - uses: actions/checkout@v4
         with:

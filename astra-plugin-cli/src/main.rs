@@ -21,6 +21,17 @@
 //! credential, and calls no service: the token is public text in a file, and
 //! the panel is a page `publish` opens in the author's own browser.
 //!
+//! **Amended 2026-12-01, the agent key (contract 6.46.0, ID-78).** From this
+//! version the last sentence holds with one exception, and only when the user
+//! hands the CLI an agent key — `ASTRA_AGENT_KEY`, or `--agent-key` with the
+//! key on stdin. Then, and only then, it calls two services: minice-id, to
+//! exchange the key for an access token of at most five minutes, and the
+//! plugins service, to do one of the two things a key can do — mint a binding
+//! (`init-ci --agent-key`) or submit a release (`publish --agent-key`). It
+//! still stores nothing: no key file, no token cache, no login. Both calls and
+//! the key's handling are `src/agent_key.rs`, and C26 now holds the HTTP client to
+//! that one file. Without a key, everything above is still exactly true.
+//!
 //! # `--json` and exit codes
 //!
 //! Every subcommand takes `--json` and prints exactly one document. Exit codes
@@ -32,6 +43,7 @@
 //! so every `tracing` event this CLI and its dependencies emitted went nowhere.
 //! `main` installs one.
 
+mod agent_key;
 mod binding;
 mod bundle;
 mod commands;
@@ -317,6 +329,14 @@ enum Commands {
         /// panel minted. No network.
         #[arg(long, value_name = "TOKEN", conflicts_with_all = ["workflow_ref", "linux_packages", "offline"])]
         binding: Option<String>,
+
+        /// Mint the binding token with an agent key, for the `origin`
+        /// repository, and write its line as `--binding` would. Takes no value:
+        /// the key comes from ASTRA_AGENT_KEY, else one line of stdin. Calls
+        /// minice-id and the plugins service (ASTRA_ID_URL, ASTRA_PLUGINS_URL
+        /// override them).
+        #[arg(long, conflicts_with_all = ["workflow_ref", "linux_packages", "offline", "binding"])]
+        agent_key: bool,
     },
 
     /// Set the version in plugin.toml and every other manifest at once
@@ -340,7 +360,8 @@ enum Commands {
     /// attested bundles off your GitHub Release and verifies every one of them
     /// from scratch, so a submission carries only your repository and a tag.
     /// You submit it in the panel, signed in to the Minice account the
-    /// repository is bound to.
+    /// repository is bound to — or, with an agent key, the CLI submits it for
+    /// you and holds the key only for the run.
     Publish {
         /// Path to plugin directory (default: current directory)
         #[arg(default_value = ".")]
@@ -368,6 +389,14 @@ enum Commands {
         /// Print the URL and do not open a browser.
         #[arg(long)]
         print_url: bool,
+
+        /// Submit the release with an agent key instead of opening the panel.
+        /// Takes no value: the key comes from ASTRA_AGENT_KEY (which alone also
+        /// selects this), else one line of stdin. Calls minice-id and the
+        /// plugins service (ASTRA_ID_URL, ASTRA_PLUGINS_URL override them).
+        /// --dry-run still wins: no network.
+        #[arg(long, conflicts_with_all = ["print_url", "notify"])]
+        agent_key: bool,
     },
 
     /// Generate the OPTIONAL Ed25519 keypair `astra-plugin sign` uses.
@@ -490,11 +519,32 @@ async fn main() -> ExitCode {
 /// `--json` exists — a trace line on stdout corrupts the document.
 fn init_tracing() {
     use tracing_subscriber::EnvFilter;
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
+        .finish()
+        .with(tracing_subscriber::filter::filter_fn(|meta| {
+            !hides_secrets(meta.target(), *meta.level())
+        }))
         .try_init();
+}
+
+/// The HTTP stack's DEBUG and TRACE events, which no `RUST_LOG` turns on.
+///
+/// `ureq_proto` at TRACE prints every byte it writes and reads, 16 to a row,
+/// ASCII beside the hex — the agent key in the exchange's form body, the
+/// access token in the `Authorization` header. ID-78 forbids the key in a log,
+/// and a `RUST_LOG=trace` a user pastes into a bug report is a log. A
+/// directive in `RUST_LOG` cannot re-enable them: this filter sits beside the
+/// env filter, and both must say yes.
+fn hides_secrets(target: &str, level: tracing::Level) -> bool {
+    let wire = ["ureq", "ureq_proto", "rustls"]
+        .iter()
+        .any(|c| target == *c || target.starts_with(&format!("{c}::")));
+    wire && level > tracing::Level::INFO
 }
 
 async fn dispatch(cli: Cli) -> Result<Verdict> {
@@ -655,19 +705,24 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
             linux_packages,
             offline,
             binding,
+            agent_key,
         } => {
-            commands::init_ci::run(commands::init_ci::InitCiOptions {
+            let minted = commands::init_ci::run(commands::init_ci::InitCiOptions {
                 path: &path,
                 workflow_ref: workflow_ref.as_deref(),
                 linux_packages: linux_packages.as_deref(),
                 offline,
                 binding: binding.as_deref(),
+                agent_key,
             })?;
-            output::emit(
-                "init-ci",
-                &Verdict::Pass,
-                serde_json::json!({ "path": path, "binding": binding.is_some() }),
-            );
+            let mut doc = serde_json::json!({
+                "path": path,
+                "binding": binding.is_some() || minted.is_some(),
+            });
+            if let Some(minted) = minted {
+                doc["minted"] = serde_json::Value::Object(minted);
+            }
+            output::emit("init-ci", &Verdict::Pass, doc);
             Ok(Verdict::Pass)
         }
         Commands::Version {
@@ -694,20 +749,29 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
             repo,
             tag,
             print_url,
+            agent_key,
         } => {
-            let url = commands::publish::run(commands::publish::PublishOptions {
+            let done = commands::publish::run(commands::publish::PublishOptions {
                 path: &path,
                 repo: repo.as_deref(),
                 tag: tag.as_deref(),
                 dry_run,
                 notify,
                 print_url,
+                agent_key,
             })?;
-            output::emit(
-                "publish",
-                &Verdict::Pass,
-                serde_json::json!({ "path": path, "dry_run": dry_run, "url": url }),
-            );
+            let mut doc = serde_json::json!({ "path": path, "dry_run": dry_run, "url": done.url });
+            if let Some(answer) = done.submission {
+                // The service's answer, member for member, beside the three
+                // keys every document carries and the ones above — which win.
+                let obj = doc.as_object_mut().expect("a json! object");
+                for (k, v) in answer {
+                    if !matches!(k.as_str(), "command" | "ok" | "exit_code" | "path" | "dry_run" | "url") {
+                        obj.entry(k).or_insert(v);
+                    }
+                }
+            }
+            output::emit("publish", &Verdict::Pass, doc);
             Ok(Verdict::Pass)
         }
         Commands::Keygen { force } => {

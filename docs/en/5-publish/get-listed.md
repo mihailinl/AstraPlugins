@@ -240,8 +240,9 @@ It opens the panel's **submission page** in your browser, with your repository
 and tag filled in. **It uploads nothing and holds no credential** — there is no
 `astra-plugin login`, no token in your shell history, no keyring to integrate
 with. The page fills itself in from the link and submits nothing: you submit it,
-signed in to the Minice account your repository is bound to. `--print-url`
-prints the link instead:
+signed in to the Minice account your repository is bound to. (The one
+exception is an agent key you hand it, below.) `--print-url` prints the link
+instead:
 
 <!-- doctest: output from="astra-plugin publish . --print-url --repo you/dice-roller --tag v0.1.0" unrun="needs a plugin project in a bound git repository; the flags themselves are checked by the cli block above" -->
 ```
@@ -421,6 +422,64 @@ against the binding line at its tagged commit and the listing's identity
 record, so a repository whose line changed, or that moved to another owner,
 waits for a person rather than publishing — which is what makes a stolen token
 or a transferred repository an event somebody sees.
+
+## Give an agent access
+
+An agent — Claude, or any program you run for yourself — can do two of these
+steps for you with an **agent key**, and only these two:
+
+- **mint a binding** and write its line, as `init-ci --binding` does with a
+  token you minted in the panel;
+- **submit a release**, as you would by pressing «Submit» on the panel's page.
+
+Only for the repositories in the key's scope. A key cannot yank, stop or
+withdraw a release, appeal, ask for a removal, or read anything: the plugins
+service answers `not_owner` to all of that, and to a repository outside the
+scope.
+
+**A release still comes from your CI.** The key only submits a repository and
+a tag. The registry reads the bundles your CI built and attested for that tag,
+exactly as it does for a submission you make yourself; a key cannot put a
+bundle into a release, and a new tag of a listed plugin needs no submission at
+all (§4).
+
+**1 · Create a key** on the Minice site's key list, signed in to the account
+the repository is bound to, and choose the repositories it covers. It starts
+with `mak_`.
+
+**2 · Give it to the agent in its environment**, as `ASTRA_AGENT_KEY`. Then:
+
+<!-- doctest: cli -->
+```bash
+astra-plugin init-ci --agent-key
+astra-plugin publish --agent-key
+```
+
+`init-ci --agent-key` mints a binding token for the repository `origin` names
+and writes its line exactly as `--binding` does; commit it and tag, as in
+*Bind your repository* above. `publish --agent-key` makes the same checks as
+`publish`, then submits the repository and the tag and prints the
+submission's id and state; it never opens a browser. With `ASTRA_AGENT_KEY`
+set, `publish` alone does the same, and `--dry-run` never uses the key.
+
+`--agent-key` takes no value. The key is read from `ASTRA_AGENT_KEY`, or else
+from one line on standard input. The CLI holds it in memory for one run,
+exchanges it for an access token that lasts at most five minutes, and writes
+neither anywhere — no file, no cache, no log, `RUST_LOG=trace` included.
+
+**Never commit the key or pass it on a command line.** A command line lands
+in your shell history and is visible to every process on the machine; a
+committed key is public. Keep it out of issues, chat logs and CI logs too. A
+key that leaked is revoked, not hidden.
+
+**Revoke a key** on the site's key list: one key, or all of them. Changing
+your password, or «sign out everywhere», ends every key as well.
+
+**When the answer is a code.** A refused exchange prints minice-id's error and
+its description; `429` means too many exchanges this minute — wait and retry.
+`not_owner` from the plugins service means the key's scope does not cover this
+repository, or a key cannot do what was asked. `ASTRA_ID_URL` and
+`ASTRA_PLUGINS_URL` point the CLI at another contour; both must be `https://`.
 
 ## What a listing does not mean
 

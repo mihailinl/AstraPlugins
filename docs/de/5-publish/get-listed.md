@@ -270,8 +270,9 @@ Repository und Tag schon ausgefüllt. **Es lädt nichts hoch und hält keine
 Zugangsdaten** — es gibt kein `astra-plugin login`, kein Token in deiner
 Shell-Historie, keinen Schlüsselbund, mit dem integriert werden müsste. Die
 Seite füllt sich aus dem Link aus und reicht nichts ein: Das tust du, angemeldet
-bei dem Minice-Konto, an das dein Repository gebunden ist. `--print-url` gibt
-den Link stattdessen aus:
+bei dem Minice-Konto, an das dein Repository gebunden ist. (Die einzige
+Ausnahme ist ein Agentenschlüssel, den du ihr gibst, siehe unten.) `--print-url`
+gibt den Link stattdessen aus:
 
 <!-- doctest: output from="astra-plugin publish . --print-url --repo you/dice-roller --tag v0.1.0" unrun="needs a plugin project in a bound git repository; the flags themselves are checked by the cli block above" -->
 ```
@@ -463,6 +464,72 @@ des Listings gelesen, also wartet ein Repository, dessen Zeile sich geändert
 hat oder das an einen anderen Besitzer gegangen ist, auf eine Person, statt zu
 veröffentlichen — und genau das macht ein gestohlenes Token oder ein
 übertragenes Repository zu einem Ereignis, das jemand sieht.
+
+## Einem Agenten Zugang geben
+
+Ein Agent — Claude oder ein beliebiges Programm, das du für dich laufen lässt —
+kann mit einem **Agentenschlüssel** zwei dieser Schritte für dich erledigen,
+und nur diese zwei:
+
+- **eine Bindung ausstellen** und ihre Zeile schreiben, wie es
+  `init-ci --binding` mit einem Token tut, das du im Panel ausgestellt hast;
+- **ein Release einreichen**, wie du es mit «Einreichen» auf der Seite des
+  Panels tun würdest.
+
+Nur für die Repositorys im Geltungsbereich des Schlüssels. Ein Schlüssel kann
+kein Release zurückziehen, stoppen oder entfernen, keinen Einspruch einlegen,
+keine Entfernung beantragen und nichts lesen: Der Plugin-Dienst antwortet auf
+all das mit `not_owner` — und ebenso auf ein Repository außerhalb des
+Geltungsbereichs.
+
+**Ein Release kommt weiterhin aus deinem CI.** Der Schlüssel reicht nur ein
+Repository und einen Tag ein. Die Registry liest die Bundles, die dein CI für
+diesen Tag gebaut und attestiert hat, genau wie bei einer Einreichung, die du
+selbst machst; ein Schlüssel kann kein Bundle in ein Release legen, und ein
+neuer Tag eines gelisteten Plugins braucht überhaupt keine Einreichung (§4).
+
+**1 · Erstelle einen Schlüssel** in der Schlüsselliste der Minice-Website,
+angemeldet bei dem Konto, an das das Repository gebunden ist, und wähle die
+Repositorys, die er abdeckt. Er beginnt mit `mak_`.
+
+**2 · Gib ihn dem Agenten über seine Umgebung**, als `ASTRA_AGENT_KEY`. Dann:
+
+<!-- doctest: cli -->
+```bash
+astra-plugin init-ci --agent-key
+astra-plugin publish --agent-key
+```
+
+`init-ci --agent-key` stellt ein Bindungs-Token für das Repository aus, das
+`origin` nennt, und schreibt seine Zeile genau wie `--binding`; committe sie
+und tagge, wie oben unter *Binde dein Repository*. `publish --agent-key` macht
+dieselben Prüfungen wie `publish`, reicht dann Repository und Tag ein und gibt
+die ID und den Zustand der Einreichung aus; einen Browser öffnet es nie. Ist
+`ASTRA_AGENT_KEY` gesetzt, tut `publish` allein dasselbe, und `--dry-run`
+benutzt den Schlüssel nie.
+
+`--agent-key` nimmt keinen Wert. Der Schlüssel wird aus `ASTRA_AGENT_KEY`
+gelesen, sonst aus einer Zeile der Standardeingabe. Die CLI hält ihn für einen
+Lauf im Speicher, tauscht ihn gegen ein Zugriffstoken, das höchstens fünf
+Minuten gilt, und schreibt keines von beiden irgendwohin — keine Datei, kein
+Cache, kein Log, auch nicht mit `RUST_LOG=trace`.
+
+**Committe den Schlüssel nie und übergib ihn nie auf der Kommandozeile.** Eine
+Kommandozeile landet in deiner Shell-Historie und ist für jeden Prozess auf dem
+Rechner sichtbar; ein committeter Schlüssel ist öffentlich. Halte ihn auch aus
+Issues, Chat-Logs und CI-Logs heraus. Ein Schlüssel, der durchgesickert ist,
+wird widerrufen, nicht versteckt.
+
+**Widerrufe einen Schlüssel** in der Schlüsselliste der Website: einen oder
+alle. Ein Passwortwechsel oder «überall abmelden» beendet ebenfalls jeden
+Schlüssel.
+
+**Wenn die Antwort ein Code ist.** Ein abgelehnter Tausch gibt den Fehler von
+minice-id und seine Beschreibung aus; `429` heißt, zu viele Tausche in dieser
+Minute — warte und versuche es erneut. `not_owner` vom Plugin-Dienst heißt,
+dass der Geltungsbereich des Schlüssels dieses Repository nicht abdeckt oder
+ein Schlüssel das Verlangte nicht kann. `ASTRA_ID_URL` und `ASTRA_PLUGINS_URL`
+richten die CLI auf eine andere Umgebung; beide müssen `https://` sein.
 
 ## Was ein Listing nicht bedeutet
 

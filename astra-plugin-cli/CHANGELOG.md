@@ -30,6 +30,29 @@ reads to find out how to get the tool.
 
 ## [Unreleased]
 
+### Added
+
+- **Agent keys (contract 6.46.0, ID-78).** An author creates a key (`mak_…`)
+  on the Minice site and hands it to an agent; with it the CLI does the two
+  things a key may do. `init-ci --agent-key` mints a binding token for the
+  `origin` repository and writes its line exactly as `init-ci --binding` does.
+  `publish --agent-key` — or `publish` with `ASTRA_AGENT_KEY` set — makes the
+  same checks as before, then submits `repo@tag` itself instead of opening the
+  panel's page, and prints the submission's id and state (`--json` carries the
+  service's answer). `--dry-run` still wins and touches no network.
+  `--agent-key` takes no value: the key comes from `ASTRA_AGENT_KEY`, else one
+  line of stdin, is shape-checked before any call, and is held in memory for
+  the run only — no file, no cache, no log. The HTTP stack's DEBUG/TRACE
+  events are dropped whatever `RUST_LOG` says, because `ureq_proto` traces raw
+  request bytes. `ASTRA_ID_URL` and `ASTRA_PLUGINS_URL` override the two
+  services (`https://`, or `http://` to the loopback). A refusal from either
+  service is exit 1, with its code; `not_owner` says the key's scope does not
+  cover the repository or a key cannot do this. New dependency: `ureq` 3 with
+  rustls and webpki roots (no OpenSSL, so the musl and Windows builds are
+  unchanged). C26 is narrowed rather than dropped: the HTTP client, the
+  service addresses and the one credential variable are allowed in
+  `src/agent_key.rs` and nowhere else.
+
 ### Fixed
 
 - **The scaffold's UI page label is a `$key` too** (`ui.main.label`, seeded in
