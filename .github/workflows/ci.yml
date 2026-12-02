@@ -4160,6 +4160,12 @@ jobs:
       - name: C22, C27, C31, C35 and the manifest-crate check read a tree from another repository through its own checkout, never one that encloses it
         run: python3 tools/test_checkouts.py
 
+      # C26 — the scans that keep the agent key's file the CLI's only HTTP and
+      # only environment reads (tools/test_c26_agent_key.py): `pick(name)` and
+      # `use ureq as h;` each got past the first version of the rule.
+      - name: C26 sees the variable behind `pick(name)` and the client behind an alias
+        run: python3 tools/test_c26_agent_key.py
+
       # C24 — every documented `plugin-release/v1` SHA is that tag's commit.
       #
       # The bug: `init-ci` teaches an author to check their build by reading

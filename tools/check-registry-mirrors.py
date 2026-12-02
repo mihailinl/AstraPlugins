@@ -1355,7 +1355,11 @@ AGENT_KEY_ENV = "ASTRA_AGENT_KEY"
 #: musl binary and a Windows one, and neither has one to link.
 SYSTEM_TLS = {"native-tls", "openssl", "openssl-sys", "schannel", "security-framework"}
 
-UREQ_USE = re.compile(r"\bureq::")
+#: The client named as a path (`ureq::get`) or imported under any name
+#: (`use ureq as h;`, `use {ureq, x};`, `extern crate ureq as h;`). A bare word
+#: would also match the log filter's `"ureq"` string in main.rs, which names
+#: nothing; `ureq_proto` is a different word.
+UREQ_USE = re.compile(r"\bureq::|\b(?:use|crate)\s+(?:::)?\{?\s*ureq\b")
 
 #: An environment variable whose name looks like a credential.
 CREDENTIAL_ENV = re.compile(r"TOKEN|GH_|GITHUB_TOKEN|ACTIONS_ID_TOKEN|MINICE|_KEY\b|SECRET|PASSWORD")
@@ -1367,6 +1371,11 @@ STR_CONST = re.compile(r'const\s+([A-Z_][A-Z0-9_]*)\s*:\s*&str\s*=\s*"([^"]*)"')
 #: fourth variable is somebody's business to justify, but finding zero means
 #: the scan broke, and a scan that finds nothing agrees with every rule here.
 FLOOR_ENV_READS = 3
+
+#: `pick("NAME", …)` / `pick(CONST, …)` in agent_key.rs: the closure that
+#: reads the two URL overrides through one `env::var(name)`.
+PICK_CALL = re.compile(r"\bpick\(\s*(\"[^\"]*\"|[A-Za-z_][A-Za-z0-9_]*)\s*,")
+PICK_PARAM = "name"
 
 SPAWN = re.compile(r'Command::new\(\s*"([^"]+)"')
 
@@ -1422,6 +1431,36 @@ def cli_sources() -> list[tuple[str, str]]:
             f"broken, and a broken scan agrees with every clause below."
         )
     return out
+
+
+def env_reads(sources: list[tuple[str, str]], consts: dict[str, str]):
+    """Every `env::var(X)` as ([(file, line, name)], [unresolved description]).
+
+    `X` is a string literal, a `const` of this tree, or — in agent_key.rs only —
+    the parameter `name` of the `pick` closure, which stands for the first
+    argument of every `pick(` call in that file. Any other identifier cannot be
+    named by a regex, so it is reported rather than waved through: a later
+    `pick("GITHUB_TOKEN", …)` or `env::var(some_variable)` must not pass.
+    """
+    reads: list[tuple[str, int, str]] = []
+    unresolved: list[str] = []
+    for rel, text in sources:
+        picks = [
+            t[1:-1] if t.startswith('"') else consts.get(t, t)
+            for t in PICK_CALL.findall(text)
+        ]
+        for n, line in enumerate(text.splitlines(), 1):
+            for m in ENV_READ.finditer(line):
+                tok = m.group(1)
+                if tok.startswith('"'):
+                    reads.append((rel, n, tok[1:-1]))
+                elif tok in consts:
+                    reads.append((rel, n, consts[tok]))
+                elif rel == AGENT_KEY_RS and tok == PICK_PARAM and picks:
+                    reads.extend((rel, n, p) for p in picks)
+                else:
+                    unresolved.append(f"{rel}:{n}: env::var({tok})")
+    return reads, unresolved
 
 
 def lock_packages() -> dict[str, list[str]]:
@@ -1530,13 +1569,16 @@ def rule_C26(fails: Fails) -> None:
         consts.update(dict(STR_CONST.findall(text)))
 
     # ── leg 2: no credential-shaped environment variable is read ────────────
-    read_names: list[tuple[str, int, str]] = []
-    for rel, text in sources:
-        for n, line in enumerate(text.splitlines(), 1):
-            for m in ENV_READ.finditer(line):
-                tok = m.group(1)
-                name = tok[1:-1] if tok.startswith('"') else consts.get(tok, tok)
-                read_names.append((rel, n, name))
+    read_names, unresolved = env_reads(sources, consts)
+    fails.check(
+        not unresolved,
+        "C26 every environment read names its variable where the scan can see it",
+        "\n".join(unresolved)
+        + f"\nThe scan reads the variable's name from a string literal, a `const` or the"
+        + f"\n`{PICK_PARAM}` parameter of `pick` in {AGENT_KEY_RS}. Pass a literal or a"
+        + "\n`const NAME: &str = \"…\";` to env::var, or add the new indirection to"
+        + "\n`env_reads` so the names behind it are read too.",
+    )
     credentials = [
         f"{rel}:{n}: {name}" for rel, n, name in read_names
         if CREDENTIAL_ENV.search(name)
