@@ -125,6 +125,11 @@ A hand-built bundle is refused however good it is.
 5. `astra-plugin publish` — prints, and offers to open, the panel's submission page
    with the repository and tag filled in. You submit it there, signed in to the account
    the repository is bound to. It uploads nothing and holds no credential.
+   If the author gave you an agent key (`ASTRA_AGENT_KEY` in your environment),
+   `astra-plugin publish --agent-key` submits the tag itself and `astra-plugin init-ci
+   --agent-key` mints and writes the binding line, for the repositories the key covers
+   and nothing else. Never print the key, write it to a file, or put it on a command
+   line. Without a key, hand the author the page `publish` prints.
 
 Full story: [`docs/en/publishing.md`](docs/en/publishing.md),
 [`docs/en/5-publish/`](docs/en/5-publish/release-with-ci.md).
