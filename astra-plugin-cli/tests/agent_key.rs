@@ -340,10 +340,11 @@ fn a_rate_limited_exchange_says_wait() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// One retry of the exchange after a dropped connection; none of a
-/// submission, which is not idempotent.
+/// A connection dropped after the request went out is not repeated, for the
+/// exchange or a submission: the server may have acted. (A refused connection,
+/// which certainly did not, is retried once: `never_sent`'s unit test.)
 #[test]
-fn the_exchange_is_retried_once_and_a_submission_never() {
+fn nothing_is_retried_after_a_drop() {
     let fake = Fake::start(vec![
         ("/agent/v1/token", vec![(0, String::new()), token_ok()]),
         (
@@ -359,9 +360,22 @@ fn the_exchange_is_retried_once_and_a_submission_never() {
     );
     assert_eq!(
         fake.calls_to("/agent/v1/token").len(),
-        2,
-        "exchange retried once"
+        1,
+        "exchange not repeated after a drop"
     );
+    assert_eq!(fake.calls_to("/panel/submissions").len(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let fake = Fake::start(vec![
+        ("/agent/v1/token", vec![token_ok()]),
+        (
+            "/panel/submissions",
+            vec![(0, String::new()), submitted_ok()],
+        ),
+    ]);
+    let dir = plugin_repo("retry2");
+    let (code, _, err) = publish(&fake, &dir, &[]);
+    assert_eq!(code, 2, "{err}");
     assert_eq!(
         fake.calls_to("/panel/submissions").len(),
         1,
