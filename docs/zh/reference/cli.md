@@ -51,6 +51,8 @@ Astra Plugin Development CLI
 保证：这个 CLI 仍然没有 `login`，不保存任何凭证，也不调用任何服务 —— 令牌是
 文件里的公开文本，面板是 `publish` 在作者自己的浏览器里打开的一个页面。
 
+**2026-12-01 修订，代理密钥(合约 6.46.0，ID-78)。** 从这个版本起，最后一句有一个例外，而且只在用户用 `--agent-key` 要求、密钥放在 `ASTRA_AGENT_KEY` 或通过 stdin 传入时成立。这时，也只有这时，CLI 会调用两个服务：在 minice-id 用密钥换取最多五分钟有效的访问 token，再在插件服务做密钥能做的两件事之一 —— 签发绑定(`init-ci --agent-key`)或提交发布(`publish --agent-key`)。它仍然不保存任何东西：没有密钥文件，没有 token 缓存，没有登录。两次调用和密钥的处理都在 `src/agent_key.rs`，C26 现在把 HTTP 客户端限制在这一个文件里。没有密钥时，上面说的一切依然完全成立。
+
 ## astra-plugin new
 
 也可以写作 `astra-plugin create`。
@@ -284,6 +286,7 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 | `--linux-packages <LINUX_PACKAGES>` | 设置 linux-packages 输入，例如 "libasound2-dev pkg-config"。省略时，保留已有文件中的值 |
 | `--offline` | 完全不联网：保留文件中已有的固定值 |
 | `--binding <TOKEN>` | 把 `astra-binding: <TOKEN>` 写成仓库根目录 `.well-known/astra-plugin-owner` 的第一行，删除之前所有大小写形式的绑定行，除此之外什么都不做。TOKEN 是面板铸造的那个。不联网 |
+| `--agent-key` | 用代理密钥为 `origin` 仓库签发绑定 token，并像 `--binding` 那样写入它的那一行。不接受值：密钥来自 ASTRA_AGENT_KEY，否则来自标准输入的一行。会调用 minice-id 和插件服务(ASTRA_ID_URL、ASTRA_PLUGINS_URL 可覆盖) |
 
 ## astra-plugin version
 
@@ -333,6 +336,7 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | `--repo <REPO>` | 以 `owner/name` 形式给出的源码仓库。默认：`origin` 远程仓库 |
 | `--tag <TAG>` | 发布标签。默认：插件的标签前缀加上它的版本号 |
 | `--print-url` | 打印出 URL，不打开浏览器 |
+| `--agent-key` | 用代理密钥提交发布，而不是打开面板。不接受值：密钥来自 ASTRA_AGENT_KEY，否则来自标准输入的一行；只设置这个变量永远不会提交。会调用 minice-id 和插件服务(ASTRA_ID_URL、ASTRA_PLUGINS_URL 可覆盖)。--dry-run 仍然优先：不联网 |
 
 ## astra-plugin keygen
 

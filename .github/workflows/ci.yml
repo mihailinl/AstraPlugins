@@ -4244,6 +4244,11 @@ jobs:
       # lockfile is also the stricter reading — it cannot exclude dev- and
       # build-dependencies, and an HTTP client vendored for a test fixture is
       # still one somebody will reach for.
+      #
+      # Amended for the agent key (contract ID-78): with a key the user hands
+      # it, and only then, the CLI exchanges it at minice-id and makes one
+      # mint or one submission. The rule now holds that to one client (ureq,
+      # rustls), one file (src/agent_key.rs), one variable (ASTRA_AGENT_KEY).
       - name: C26 the CLI holds no credential and calls no service
         run: python3 tools/check-registry-mirrors.py --rules C26
 

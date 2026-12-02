@@ -7,7 +7,8 @@
 # POST the author makes in the panel, signed in to their own Minice account
 # (contract FLOW-77). Nothing in this CLI fetches it, posts to it or holds a
 # credential for it, and C26 is the check that says so: `minice.ai` may appear
-# in the CLI's sources in this file and nowhere else.
+# in the CLI's sources in this file and, for the agent key's two calls
+# (contract ID-78), in src/agent_key.rs, and nowhere else.
 #
 # PINNED AT
 #   astra-registry@564f2a5860b83afb6ec92f3d71c38d03ec24d224

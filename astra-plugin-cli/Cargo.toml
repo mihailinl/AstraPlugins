@@ -170,3 +170,11 @@ which = "8"
 # dependencies emit went nowhere.
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# The agent key's two calls (src/agent_key.rs, contract ID-78): the token
+# exchange at minice-id and one POST to the plugins service. Nothing else in
+# this crate speaks HTTP, and C26 holds it to that file. Blocking, because the
+# two calls run one after the other inside a command that is already done
+# with everything else. rustls with webpki roots, never native-tls: the
+# release builds a musl binary and a Windows one, and neither may depend on a
+# system OpenSSL. `json` for the two request bodies and their answers.
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }

@@ -262,7 +262,8 @@ etiqueta ya rellenados. **No sube nada y no guarda ninguna credencial** — no h
 `astra-plugin login`, ni token en tu historial de shell, ni llavero con el que
 integrarse. La página se rellena a partir del enlace y no envía nada: lo envías
 tú, con la sesión iniciada en la cuenta de Minice a la que está vinculado tu
-repositorio. `--print-url` imprime el enlace en su lugar:
+repositorio. (La única excepción es una clave de agente que le des, más abajo.)
+`--print-url` imprime el enlace en su lugar:
 
 <!-- doctest: output from="astra-plugin publish . --print-url --repo you/dice-roller --tag v0.1.0" unrun="needs a plugin project in a bound git repository; the flags themselves are checked by the cli block above" -->
 ```
@@ -449,6 +450,73 @@ se lee contra la línea de vinculación de su commit etiquetado y el registro de
 identidad del listado, así que un repositorio cuya línea cambió, o que pasó a
 otro dueño, espera a una persona en lugar de publicarse — que es lo que hace de
 un token robado o de un repositorio transferido un suceso que alguien ve.
+
+## Dar acceso a un agente
+
+Un agente — Claude, o cualquier programa que ejecutes para ti — puede hacer por
+ti dos de estos pasos con una **clave de agente**, y solo estos dos:
+
+- **emitir una vinculación** y escribir su línea, como hace
+  `init-ci --binding` con un token que emitiste en el panel;
+- **enviar un release**, como harías al pulsar «Enviar» en la página del
+  panel.
+
+Solo para los repositorios dentro del alcance de la clave. Una clave no puede
+retirar, detener ni anular un release, apelar, pedir una eliminación ni leer
+nada: el servicio de plugins responde `not_owner` a todo eso, y a un
+repositorio fuera del alcance.
+
+**Un release sigue saliendo de tu CI.** La clave solo envía un repositorio y
+una etiqueta. El registro lee los bundles que tu CI construyó y atestó para esa
+etiqueta, exactamente igual que con un envío que haces tú; una clave no puede
+meter un bundle en un release, y una etiqueta nueva de un plugin ya listado no
+necesita ningún envío (§4).
+
+**1 · Crea una clave** en la lista de claves del sitio de Minice, con la sesión
+iniciada en la cuenta a la que está vinculado el repositorio, y elige los
+repositorios que cubre. Empieza por `mak_`.
+
+**2 · Dásela al agente en su entorno**, como `ASTRA_AGENT_KEY`. Después:
+
+<!-- doctest: cli -->
+```bash
+astra-plugin init-ci --agent-key
+astra-plugin publish --agent-key
+```
+
+`init-ci --agent-key` emite un token de vinculación para el repositorio que
+nombra `origin` y escribe su línea exactamente como `--binding`; haz commit de
+ella y etiqueta, como en *Vincula tu repositorio* más arriba.
+`publish --agent-key` hace las mismas comprobaciones que `publish`, luego envía
+el repositorio y la etiqueta e imprime el id y el estado del envío; nunca abre
+un navegador. Solo `--agent-key` hace esto: con `ASTRA_AGENT_KEY` definida y
+nada más, `publish` sigue abriendo la página del panel. `--dry-run` nunca usa
+la clave.
+
+`--agent-key` no admite valor. La clave se lee de `ASTRA_AGENT_KEY` o, si no,
+de una línea de la entrada estándar. La CLI la guarda en memoria durante una
+ejecución, la intercambia por un token de acceso que dura como mucho cinco
+minutos y no escribe ninguno de los dos en ninguna parte — ni archivo, ni
+caché, ni log, tampoco con `RUST_LOG=trace`.
+
+**Nunca hagas commit de la clave ni la pases en una línea de comandos.** Una
+línea de comandos acaba en el historial de tu shell y la ve cualquier proceso
+de la máquina; una clave en un commit es pública. Mantenla también fuera de
+issues, logs de chat y logs de CI. Una clave filtrada se revoca, no se esconde.
+
+**Revoca una clave** en la lista de claves del sitio: una, o todas. Cambiar la
+contraseña, o «cerrar sesión en todas partes», también termina todas las
+claves. Cuando una clave termina — revocada, caducada, por un cambio de
+contraseña o por «cerrar sesión en todas partes» —, el servicio también retira
+todo envío todavía vivo que hizo la clave y revoca los tokens de vinculación
+que emitió y que aún no están vinculados.
+
+**Cuando la respuesta es un código.** Un intercambio rechazado imprime el error
+de minice-id y su descripción; `429` significa demasiados intercambios en este
+minuto — espera y reintenta. `not_owner` del servicio de plugins significa que
+el alcance de la clave no cubre este repositorio, o que una clave no puede
+hacer lo que se pidió. `ASTRA_ID_URL` y `ASTRA_PLUGINS_URL` apuntan la CLI a
+otro entorno; ambas deben ser `https://`.
 
 ## Lo que un listado no significa
 

@@ -75,17 +75,22 @@ C25 — the plugins service is called from one place: the reusable workflow's
     refusal or outage fails an author's release run — is tested by running
     the job's own script, in tools/test_author_wake.py.
 
-C26 — the CLI holds no credential and calls no service.
+C26 — the CLI holds no credential and calls no service, but with an agent key.
 
     The one piece of this system that runs on the author's own machine, where
-    the GitHub token, the npm token and the login keychain all live. It
-    publishes by opening a browser at a form; it authenticates as nobody. Five
-    legs: no HTTP client or credential store in the lockfile and no second
-    path to `hyper`; no credential-shaped environment variable read outside
-    `#[cfg(test)]`; `minice.ai` and `/plugins/v1` only in `src/panel.yaml`;
-    no `Command::new` of `curl`, `wget` or `gh`, and `git ls-remote` spawned
-    from one file; and an inventory of every remaining URL literal, which the
-    first four legs are what make safe to call printed text.
+    the GitHub token, the npm token and the login keychain all live. Without
+    an agent key it publishes by opening a browser at a form and
+    authenticates as nobody. With one (contract ID-78) it makes two calls —
+    the key's exchange at minice-id, then one mint or one submission — and
+    `src/agent_key.rs` is where both live. Five legs: no HTTP client or
+    credential store in the lockfile but `ureq`, no TLS stack that needs a
+    system OpenSSL, `ureq` named in agent_key.rs alone, and no second path to
+    `hyper`; no credential-shaped environment variable read outside
+    `#[cfg(test)]` but `ASTRA_AGENT_KEY`, in agent_key.rs; `minice.ai` and
+    `/plugins/v1` only in `src/panel.yaml` and agent_key.rs; no `Command::new`
+    of `curl`, `wget` or `gh`, and `git ls-remote` spawned from one file; and
+    an inventory of every remaining URL literal outside agent_key.rs, which
+    the first four legs are what make safe to call printed text.
 
 C27 — `spec/reserved-ids.yaml` is astra-registry's reserved-id policy, still.
 
@@ -1338,8 +1343,22 @@ HTTP_CRATES = {
 #: something else pulls it in is the day an HTTP client arrived by accident.
 HYPER_VIA = {"tonic", "hyper-util", "hyper-timeout"}
 
+#: The agent key's file (contract ID-78): the one place the CLI may speak HTTP,
+#: name a service's address or read a credential, and the one client it may
+#: use to do it. Everything this rule says about the rest of the CLI still holds
+#: for the rest of the CLI.
+AGENT_KEY_RS = "src/agent_key.rs"
+AGENT_KEY_CLIENT = "ureq"
+AGENT_KEY_ENV = "ASTRA_AGENT_KEY"
+
+#: A TLS stack that links the system's OpenSSL. The release builds a static
+#: musl binary and a Windows one, and neither has one to link.
+SYSTEM_TLS = {"native-tls", "openssl", "openssl-sys", "schannel", "security-framework"}
+
+UREQ_USE = re.compile(r"\bureq::")
+
 #: An environment variable whose name looks like a credential.
-CREDENTIAL_ENV = re.compile(r"TOKEN|GH_|GITHUB_TOKEN|ACTIONS_ID_TOKEN|MINICE")
+CREDENTIAL_ENV = re.compile(r"TOKEN|GH_|GITHUB_TOKEN|ACTIONS_ID_TOKEN|MINICE|_KEY\b|SECRET|PASSWORD")
 
 ENV_READ = re.compile(r"env::var(?:_os)?\(\s*(\"[^\"]*\"|[A-Za-z_][A-Za-z0-9_]*)\s*\)")
 STR_CONST = re.compile(r'const\s+([A-Z_][A-Z0-9_]*)\s*:\s*&str\s*=\s*"([^"]*)"')
@@ -1436,7 +1455,16 @@ def lock_packages() -> dict[str, list[str]]:
 
 
 def rule_C26(fails: Fails) -> None:
-    """The CLI holds no credential and calls no service.
+    """The CLI holds no credential and calls no service, but with an agent key.
+
+    AMENDED for contract ID-78 (CLI after 0.5.2): an author may hand the CLI
+    an agent key, and with it — and only with it — the CLI exchanges the key
+    at minice-id and makes one mint or one submission at the plugins service.
+    The rule did not go; it narrowed to a named exception. One client
+    (`ureq`, rustls), one file that names it, one credential variable read in
+    that file, the two service addresses as that file's defaults. A second
+    HTTP client, a `ureq::` anywhere else, a second credential variable or an
+    address of the service in any other file is red exactly as before.
 
     ROLL-34's Check, and the reason it is a Check rather than a sentence: the
     CLI is the one piece of this system that runs on the author's own machine,
@@ -1457,10 +1485,11 @@ def rule_C26(fails: Fails) -> None:
     """
     # ── leg 1: no HTTP client is linked in, and hyper arrives only via tonic ─
     graph = lock_packages()
-    present = sorted(HTTP_CRATES & set(graph))
+    present = sorted((HTTP_CRATES - {AGENT_KEY_CLIENT}) & set(graph))
     fails.check(
         not present,
-        f"C26 no HTTP client or credential store in {CARGO_LOCK.relative_to(ROOT)}",
+        f"C26 no HTTP client or credential store in {CARGO_LOCK.relative_to(ROOT)} "
+        f"but {AGENT_KEY_CLIENT}",
         f"found {present}\nThe CLI speaks gRPC to a plugin on the loopback and "
         f"nothing else. An HTTP\nclient in this tree is either a call to a "
         f"service or the ability to make one.\nRead `rule_C26`'s docstring: this "
@@ -1475,7 +1504,27 @@ def rule_C26(fails: Fails) -> None:
         f"that arrived without anybody deciding to\nadd one.",
     )
 
+    system_tls = sorted(SYSTEM_TLS & set(graph))
+    fails.check(
+        not system_tls,
+        f"C26 no TLS stack that links a system OpenSSL in {CARGO_LOCK.relative_to(ROOT)}",
+        f"found {system_tls}\nThe release builds a static musl binary and a Windows one. "
+        f"{AGENT_KEY_CLIENT} uses\nrustls with webpki roots; keep its `native-tls` feature off.",
+    )
+
     sources = cli_sources()
+    named = sorted(
+        f"{rel}:{n}"
+        for rel, text in sources if rel != AGENT_KEY_RS
+        for n, line in enumerate(text.splitlines(), 1) if UREQ_USE.search(line)
+    )
+    fails.check(
+        not named,
+        f"C26 `{AGENT_KEY_CLIENT}::` is named in {AGENT_KEY_RS} and nowhere else",
+        "\n".join(named)
+        + f"\nThe agent key's two calls are the CLI's only HTTP. A second caller of the"
+        + "\nclient is a second service the CLI talks to, which is this rule's whole question.",
+    )
     consts = {}
     for _, text in sources:
         consts.update(dict(STR_CONST.findall(text)))
@@ -1491,10 +1540,12 @@ def rule_C26(fails: Fails) -> None:
     credentials = [
         f"{rel}:{n}: {name}" for rel, n, name in read_names
         if CREDENTIAL_ENV.search(name)
+        and not (rel == AGENT_KEY_RS and name == AGENT_KEY_ENV)
     ]
     fails.check(
         not credentials,
-        "C26 the CLI reads no credential-shaped environment variable",
+        f"C26 the CLI reads no credential-shaped environment variable but "
+        f"{AGENT_KEY_ENV}, in {AGENT_KEY_RS}",
         "\n".join(credentials)
         + "\nA CLI that reads GITHUB_TOKEN is a CLI that can act as the author,"
         + "\nand `publish` deliberately cannot: it opens a form in a browser.",
@@ -1523,13 +1574,15 @@ def rule_C26(fails: Fails) -> None:
             continue
     service: list[str] = []
     for rel, text in service_subjects:
+        if rel == AGENT_KEY_RS:
+            continue  # the agent key's two default base URLs (ID-78)
         for n, line in enumerate(text.splitlines(), 1):
             for lit in ("minice.ai", "/plugins/v1"):
                 if lit in line:
                     service.append(f"{rel}:{n}: {lit}")
     fails.check(
         not service,
-        f"C26 `minice.ai` and `/plugins/v1` appear only in {PANEL}",
+        f"C26 `minice.ai` and `/plugins/v1` appear only in {PANEL} and {AGENT_KEY_RS}",
         "\n".join(service)
         + f"\nThe only address of the service the CLI may carry is the panel URL"
         + f"\nAP-8 puts in {PANEL} — a link it prints for a human to open, not an"
@@ -1575,6 +1628,8 @@ def rule_C26(fails: Fails) -> None:
     hosts: dict[str, list[str]] = {}
     reachable: list[str] = []
     for rel, text in sources:
+        if rel == AGENT_KEY_RS:
+            continue  # fetched, on purpose: legs 1 to 3 are what bound it
         for n, line in enumerate(text.splitlines(), 1):
             for host in URL_LITERAL.findall(line):
                 host = host.rstrip(".")  # a URL at the end of an English sentence

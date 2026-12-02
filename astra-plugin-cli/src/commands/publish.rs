@@ -28,6 +28,16 @@
 //! binding line at `HEAD` is told so first, because the registry refuses its
 //! first listing `B_UNBOUND`.
 //!
+//! # The agent key (contract ID-78)
+//!
+//! `--agent-key` swaps the last step: after the same checks and the same
+//! warnings, instead of opening the page the CLI exchanges the key and submits
+//! `repo@tag` itself — the POST the author's «Submit» would have made. It never
+//! opens a browser. `--dry-run` still wins and touches no network. Only the
+//! flag does this: `ASTRA_AGENT_KEY` is where the key comes from, and an author
+//! who exported one for an agent still gets the page from a plain `publish`.
+//! What a key may do, and how it is held, is [`crate::agent_key`].
+//!
 //! `--notify` is kept for this one minor release (FLOW-47): it says detection
 //! is automatic and opens the same page. The next minor removes it.
 //!
@@ -59,14 +69,26 @@ pub struct PublishOptions<'a> {
     pub notify: bool,
     /// Print the URL and do not try to open a browser.
     pub print_url: bool,
+    /// `--agent-key`: submit with the agent key rather than open the page.
+    pub agent_key: bool,
 }
 
-/// Returns the submission URL when there is one, so `--json` can carry it.
+/// What `publish` did, for `--json`.
+#[derive(Debug, Default)]
+pub struct Published {
+    /// The panel's submission page, when the page was the outcome.
+    pub url: Option<String>,
+    /// The plugins service's answer, when an agent key submitted.
+    pub submission: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+/// Returns the submission URL when there is one, so `--json` can carry it,
+/// and the service's answer when an agent key submitted.
 ///
 /// `--print-url` exists for scripts, and under `--json` the human line it
 /// prints is suppressed — the URL has to reach the document instead, or the two
 /// flags together produce nothing at all.
-pub fn run(opts: PublishOptions<'_>) -> Result<Option<String>> {
+pub fn run(opts: PublishOptions<'_>) -> Result<Published> {
     let dir = Path::new(opts.path)
         .canonicalize()
         .with_context(|| format!("Invalid path: {}", opts.path))?;
@@ -93,8 +115,16 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Option<String>> {
 
     if opts.dry_run {
         dry_run(&dir, &manifest, &tag)?;
-        return Ok(None);
+        return Ok(Published::default());
     }
+
+    // Read and shape-checked before anything else is resolved, so a bad key is
+    // refused before any network and before the repository question.
+    let key = if opts.agent_key {
+        Some(crate::agent_key::load()?)
+    } else {
+        None
+    };
 
     // The repository is one of the two facts the registry cannot read out of
     // the bundle (the other is the tag), so it is the one thing worth being
@@ -103,11 +133,47 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Option<String>> {
         Some(r) => normalise_repo(r).ok_or_else(|| {
             anyhow::anyhow!("--repo must be `owner/name`, e.g. `you/{id}` — not a URL")
         })?,
-        None => detect_repo(&dir)?,
+        None => detect_repo(&dir, "astra-plugin publish --repo you/your-plugin")?,
     };
 
     let url = crate::panel::submission_url(&repo, &tag).map_err(|e| anyhow::anyhow!("{e}"))?;
     let bound = bound_at_head(&dir);
+
+    if let Some(key) = key {
+        hprintln!("{id} {version} — submission for {repo}@{tag}, with an agent key\n");
+        warn_if_tag_is_missing(&dir, &tag);
+        if bound.is_none() {
+            hprintln!(
+                "  Not bound: the owner file at HEAD carries no binding line, and the registry refuses\n\
+                 \x20 a first listing without one (B_UNBOUND). `astra-plugin init-ci --agent-key` mints\n\
+                 \x20 one and writes it; commit it, and tag again:\n\
+                 \x20   {docs}\n",
+                docs = crate::commands::init_ci::BINDING_DOCS_URL
+            );
+        }
+        let endpoints = crate::agent_key::Endpoints::from_env()?;
+        let session = crate::agent_key::exchange(&endpoints, &key)?;
+        let answer = session.submit(&repo, &tag)?;
+        let submission = answer
+            .get("submission")
+            .and_then(serde_json::Value::as_object)
+            .unwrap_or(&answer);
+        let field = |k: &str| match submission.get(k) {
+            Some(serde_json::Value::String(s)) => s.clone(),
+            Some(v) if !v.is_null() => v.to_string(),
+            _ => "?".to_string(),
+        };
+        hprintln!(
+            "  Submitted: {repo}@{tag} — submission {}, state {}.",
+            field("id"),
+            field("state")
+        );
+        hprintln!(
+            "  The registry now reads the release your CI attested; its state and every reason\n\
+             \x20 attached to it are in the panel, and the account's notices say when it moves."
+        );
+        return Ok(Published { url: None, submission: Some(answer) });
+    }
 
     hprintln!("{id} {version} — submission for {repo}@{tag}, in the panel\n");
     warn_if_tag_is_missing(&dir, &tag);
@@ -138,14 +204,13 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Option<String>> {
     }
     hprintln!("{url}\n");
 
-    if opts.print_url {
-        return Ok(Some(url));
+    if !opts.print_url {
+        match open_in_browser(&url) {
+            Ok(()) => hprintln!("Opened in your browser. Check the prefilled fields before you submit."),
+            Err(e) => hprintln!("Could not open a browser ({e}). Copy the URL above."),
+        }
     }
-    match open_in_browser(&url) {
-        Ok(()) => hprintln!("Opened in your browser. Check the prefilled fields before you submit."),
-        Err(e) => hprintln!("Could not open a browser ({e}). Copy the URL above."),
-    }
-    Ok(Some(url))
+    Ok(Published { url: Some(url), submission: None })
 }
 
 /// Everything the registry checks that can be checked here, and a plain list of
@@ -272,7 +337,8 @@ pub fn bound_at_head(dir: &Path) -> Option<String> {
 // ── the repository ──────────────────────────────────────────────────────────
 
 /// `owner/name` out of a git remote, or an explanation of what to pass instead.
-fn detect_repo(dir: &Path) -> Result<String> {
+/// `pass_it` is the command line that names the repository explicitly.
+pub fn detect_repo(dir: &Path, pass_it: &str) -> Result<String> {
     let root = repo_root(dir).unwrap_or_else(|| dir.to_path_buf());
     let out = Command::new("git")
         .arg("-C")
@@ -289,7 +355,7 @@ fn detect_repo(dir: &Path) -> Result<String> {
     }
     anyhow::bail!(
         "Could not work out which GitHub repository this is{}.\n\
-         Pass it: astra-plugin publish --repo you/your-plugin\n\
+         Pass it: {pass_it}\n\
          \n\
          It has to be a GitHub repository with the release on it: the registry lists a plugin \
          by its repository identity, and every installed copy is pinned to it.",
@@ -554,6 +620,7 @@ mod tests {
             dry_run: true,
             notify: false,
             print_url: true,
+            agent_key: false,
         });
         let _ = std::fs::remove_dir_all(&dir);
         let err = got.expect_err("the reserved keys refuse this manifest; publish must stop");

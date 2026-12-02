@@ -58,6 +58,8 @@ diese CLI hat weiterhin kein `login`, speichert keine Zugangsdaten und ruft
 keinen Dienst auf: Das Token ist öffentlicher Text in einer Datei, und das
 Panel ist eine Seite, die `publish` im eigenen Browser des Autors öffnet.
 
+**Ergänzt 2026-12-01, der Agentenschlüssel (Vertrag 6.46.0, ID-78).** Ab dieser Version gilt der letzte Satz mit einer Ausnahme, und nur, wenn der Nutzer es mit `--agent-key` verlangt, den Schlüssel in `ASTRA_AGENT_KEY` oder auf stdin. Dann, und nur dann, ruft sie zwei Dienste auf: minice-id, um den Schlüssel gegen ein höchstens fünf Minuten gültiges Zugriffstoken zu tauschen, und den Plugin-Dienst, um eines der zwei Dinge zu tun, die ein Schlüssel kann — eine Bindung ausstellen (`init-ci --agent-key`) oder ein Release einreichen (`publish --agent-key`). Sie speichert weiterhin nichts: keine Schlüsseldatei, keinen Token-Cache, kein Login. Beide Aufrufe und der Umgang mit dem Schlüssel stehen in `src/agent_key.rs`, und C26 hält den HTTP-Client jetzt auf diese eine Datei beschränkt. Ohne Schlüssel gilt alles oben Gesagte unverändert.
+
 ## astra-plugin new
 
 Auch geschrieben als `astra-plugin create`.
@@ -300,6 +302,7 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 | `--linux-packages <LINUX_PACKAGES>` | Setzt den linux-packages-Input, z. B. "libasound2-dev pkg-config". Weggelassen, wird der Wert einer bestehenden Datei behalten |
 | `--offline` | Rührt nie das Netzwerk an: behält das bereits in der Datei vorhandene Pinning |
 | `--binding <TOKEN>` | Schreibt `astra-binding: <TOKEN>` als erste Zeile der `.well-known/astra-plugin-owner` in der Repository-Wurzel, entfernt jede frühere Binding-Zeile in jeder Schreibweise und tut sonst nichts. TOKEN ist das vom Panel erzeugte. Kein Netzwerk |
+| `--agent-key` | Erzeugt das Bindungs-Token mit einem Agentenschlüssel für das `origin`-Repository und schreibt seine Zeile wie `--binding`. Nimmt keinen Wert: Der Schlüssel kommt aus ASTRA_AGENT_KEY, sonst aus einer Zeile der Standardeingabe. Ruft minice-id und den Plugin-Dienst auf (ASTRA_ID_URL, ASTRA_PLUGINS_URL überschreiben sie) |
 
 ## astra-plugin version
 
@@ -352,6 +355,7 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | `--repo <REPO>` | Quell-Repository als `owner/name`. Default: das `origin`-Remote |
 | `--tag <TAG>` | Release-Tag. Default: das Tag-Prefix des Plugins plus seine Version |
 | `--print-url` | Gibt die URL aus und öffnet keinen Browser |
+| `--agent-key` | Reicht das Release mit einem Agentenschlüssel ein, statt das Panel zu öffnen. Nimmt keinen Wert: Der Schlüssel kommt aus ASTRA_AGENT_KEY, sonst aus einer Zeile der Standardeingabe; die Variable allein reicht nie etwas ein. Ruft minice-id und den Plugin-Dienst auf (ASTRA_ID_URL, ASTRA_PLUGINS_URL überschreiben sie). --dry-run gewinnt weiterhin: kein Netzwerk |
 
 ## astra-plugin keygen
 

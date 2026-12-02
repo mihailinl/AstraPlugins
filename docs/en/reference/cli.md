@@ -49,6 +49,8 @@ There is **no `login`**. Getting a plugin listed routes through a browser the au
 
 **Amended 2026-09-24, CLI 0.4.0 (contract ROLL-47 row C3).** This paragraph used to add "no second account to create", and from this release that is false. A repository is now bound to a Minice account holding `publish:plugin` (since contract 4.0.0, 2026-10-10): the author mints a binding token in the panel, signed in to that account, and `init-ci --binding <token>` writes it into the owner file. The rest stands, and C26 is what holds it — this CLI still has no `login`, stores no credential, and calls no service: the token is public text in a file, and the panel is a page `publish` opens in the author's own browser.
 
+**Amended 2026-12-01, the agent key (contract 6.46.0, ID-78).** From this version the last sentence holds with one exception, and only when the user asks for it with `--agent-key`, the key in `ASTRA_AGENT_KEY` or on stdin. Then, and only then, it calls two services: minice-id, to exchange the key for an access token of at most five minutes, and the plugins service, to do one of the two things a key can do — mint a binding (`init-ci --agent-key`) or submit a release (`publish --agent-key`). It still stores nothing: no key file, no token cache, no login. Both calls and the key's handling are `src/agent_key.rs`, and C26 now holds the HTTP client to that one file. Without a key, everything above is still exactly true.
+
 ## astra-plugin new
 
 Also spelled `astra-plugin create`.
@@ -270,6 +272,7 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 | `--linux-packages <LINUX_PACKAGES>` | Set the linux-packages input, e.g. "libasound2-dev pkg-config". Omitted, an existing file's value is kept |
 | `--offline` | Never touch the network: keep the pin already in the file |
 | `--binding <TOKEN>` | Write `astra-binding: <TOKEN>` as the first line of the repository root's `.well-known/astra-plugin-owner`, removing every earlier binding line in any case, and do nothing else. TOKEN is the one the panel minted. No network |
+| `--agent-key` | Mint the binding token with an agent key, for the `origin` repository, and write its line as `--binding` would. Takes no value: the key comes from ASTRA_AGENT_KEY, else one line of stdin. Calls minice-id and the plugins service (ASTRA_ID_URL, ASTRA_PLUGINS_URL override them) |
 
 ## astra-plugin version
 
@@ -296,7 +299,7 @@ Usage: astra-plugin version [OPTIONS] <VERSION> [PATH]
 
 Get a release listed: preflight it, or open the panel's submission page.
 
-Uploads nothing and holds no credential — the registry reads the attested bundles off your GitHub Release and verifies every one of them from scratch, so a submission carries only your repository and a tag. You submit it in the panel, signed in to the Minice account the repository is bound to.
+Uploads nothing and holds no credential — the registry reads the attested bundles off your GitHub Release and verifies every one of them from scratch, so a submission carries only your repository and a tag. You submit it in the panel, signed in to the Minice account the repository is bound to — or, with an agent key, the CLI submits it for you and holds the key only for the run.
 
 ```
 Usage: astra-plugin publish [OPTIONS] [PATH]
@@ -317,6 +320,7 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | `--repo <REPO>` | Source repository as `owner/name`. Default: the `origin` remote |
 | `--tag <TAG>` | Release tag. Default: the plugin's tag prefix plus its version |
 | `--print-url` | Print the URL and do not open a browser |
+| `--agent-key` | Submit the release with an agent key instead of opening the panel. Takes no value: the key comes from ASTRA_AGENT_KEY, else one line of stdin; the variable alone never submits. Calls minice-id and the plugins service (ASTRA_ID_URL, ASTRA_PLUGINS_URL override them). --dry-run still wins: no network |
 
 ## astra-plugin keygen
 
