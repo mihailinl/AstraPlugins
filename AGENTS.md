@@ -153,6 +153,10 @@ whenever Astra's plugin proto or UI Kit changes upstream. **`tools/resync-astra.
 --astra-dir <path-to-Astra>`** runs that whole recipe — slice, vendored copies,
 both stub regenerations, `ASTRA_PROTO.lock`, the docs digests in every locale,
 and the UI Kit snapshot — in one command, and commits only what moved.
+To follow Astra's main, run **`tools/resync-pr.sh`** instead of opening a resync
+pull request by hand: it pushes onto the one open `sync/astra-*` pull request, or
+opens it when none is open. A change that needs the new protocol runs
+`tools/resync-astra.sh` on its own branch as its first commits.
 
 **[`spec/hooks.yaml`](spec/hooks.yaml) and [`spec/limits.yaml`](spec/limits.yaml)
 are the source of truth** — for the 49 hooks, and for the numbers that must be
