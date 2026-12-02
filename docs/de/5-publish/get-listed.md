@@ -504,9 +504,9 @@ astra-plugin publish --agent-key
 `origin` nennt, und schreibt seine Zeile genau wie `--binding`; committe sie
 und tagge, wie oben unter *Binde dein Repository*. `publish --agent-key` macht
 dieselben Prüfungen wie `publish`, reicht dann Repository und Tag ein und gibt
-die ID und den Zustand der Einreichung aus; einen Browser öffnet es nie. Ist
-`ASTRA_AGENT_KEY` gesetzt, tut `publish` allein dasselbe, und `--dry-run`
-benutzt den Schlüssel nie.
+die ID und den Zustand der Einreichung aus; einen Browser öffnet es nie. Das
+tut nur `--agent-key`: Ist bloß `ASTRA_AGENT_KEY` gesetzt, öffnet `publish`
+weiterhin die Seite des Panels. `--dry-run` benutzt den Schlüssel nie.
 
 `--agent-key` nimmt keinen Wert. Der Schlüssel wird aus `ASTRA_AGENT_KEY`
 gelesen, sonst aus einer Zeile der Standardeingabe. Die CLI hält ihn für einen
@@ -522,7 +522,10 @@ wird widerrufen, nicht versteckt.
 
 **Widerrufe einen Schlüssel** in der Schlüsselliste der Website: einen oder
 alle. Ein Passwortwechsel oder «überall abmelden» beendet ebenfalls jeden
-Schlüssel.
+Schlüssel. Endet ein Schlüssel — widerrufen, abgelaufen, durch einen
+Passwortwechsel oder «überall abmelden» —, zieht der Dienst auch jede noch
+laufende Einreichung zurück, die der Schlüssel gemacht hat, und widerruft die
+von ihm ausgestellten Bindungs-Token, die noch nicht gebunden sind.
 
 **Wenn die Antwort ein Code ist.** Ein abgelehnter Tausch gibt den Fehler von
 minice-id und seine Beschreibung aus; `429` heißt, zu viele Tausche in dieser

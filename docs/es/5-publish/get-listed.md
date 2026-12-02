@@ -489,8 +489,9 @@ nombra `origin` y escribe su línea exactamente como `--binding`; haz commit de
 ella y etiqueta, como en *Vincula tu repositorio* más arriba.
 `publish --agent-key` hace las mismas comprobaciones que `publish`, luego envía
 el repositorio y la etiqueta e imprime el id y el estado del envío; nunca abre
-un navegador. Con `ASTRA_AGENT_KEY` definida, `publish` a secas hace lo mismo,
-y `--dry-run` nunca usa la clave.
+un navegador. Solo `--agent-key` hace esto: con `ASTRA_AGENT_KEY` definida y
+nada más, `publish` sigue abriendo la página del panel. `--dry-run` nunca usa
+la clave.
 
 `--agent-key` no admite valor. La clave se lee de `ASTRA_AGENT_KEY` o, si no,
 de una línea de la entrada estándar. La CLI la guarda en memoria durante una
@@ -505,7 +506,10 @@ issues, logs de chat y logs de CI. Una clave filtrada se revoca, no se esconde.
 
 **Revoca una clave** en la lista de claves del sitio: una, o todas. Cambiar la
 contraseña, o «cerrar sesión en todas partes», también termina todas las
-claves.
+claves. Cuando una clave termina — revocada, caducada, por un cambio de
+contraseña o por «cerrar sesión en todas partes» —, el servicio también retira
+todo envío todavía vivo que hizo la clave y revoca los tokens de vinculación
+que emitió y que aún no están vinculados.
 
 **Cuando la respuesta es un código.** Un intercambio rechazado imprime el error
 de minice-id y su descripción; `429` significa demasiados intercambios en este

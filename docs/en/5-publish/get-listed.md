@@ -459,8 +459,9 @@ astra-plugin publish --agent-key
 and writes its line exactly as `--binding` does; commit it and tag, as in
 *Bind your repository* above. `publish --agent-key` makes the same checks as
 `publish`, then submits the repository and the tag and prints the
-submission's id and state; it never opens a browser. With `ASTRA_AGENT_KEY`
-set, `publish` alone does the same, and `--dry-run` never uses the key.
+submission's id and state; it never opens a browser. Only `--agent-key` does
+this: with just `ASTRA_AGENT_KEY` set, `publish` still opens the panel's page.
+`--dry-run` never uses the key.
 
 `--agent-key` takes no value. The key is read from `ASTRA_AGENT_KEY`, or else
 from one line on standard input. The CLI holds it in memory for one run,
@@ -473,7 +474,10 @@ committed key is public. Keep it out of issues, chat logs and CI logs too. A
 key that leaked is revoked, not hidden.
 
 **Revoke a key** on the site's key list: one key, or all of them. Changing
-your password, or «sign out everywhere», ends every key as well.
+your password, or «sign out everywhere», ends every key as well. When a key
+ends — revoked, expired, a password change or «sign out everywhere» — the
+service also withdraws every live submission the key made and revokes the
+binding tokens it minted that are not yet bound.
 
 **When the answer is a code.** A refused exchange prints minice-id's error and
 its description; `429` means too many exchanges this minute — wait and retry.
