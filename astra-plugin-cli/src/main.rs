@@ -23,8 +23,8 @@
 //!
 //! **Amended 2026-12-01, the agent key (contract 6.46.0, ID-78).** From this
 //! version the last sentence holds with one exception, and only when the user
-//! hands the CLI an agent key — `ASTRA_AGENT_KEY`, or `--agent-key` with the
-//! key on stdin. Then, and only then, it calls two services: minice-id, to
+//! asks for it with `--agent-key`, the key in `ASTRA_AGENT_KEY` or on stdin.
+//! Then, and only then, it calls two services: minice-id, to
 //! exchange the key for an access token of at most five minutes, and the
 //! plugins service, to do one of the two things a key can do — mint a binding
 //! (`init-ci --agent-key`) or submit a release (`publish --agent-key`). It
@@ -391,8 +391,8 @@ enum Commands {
         print_url: bool,
 
         /// Submit the release with an agent key instead of opening the panel.
-        /// Takes no value: the key comes from ASTRA_AGENT_KEY (which alone also
-        /// selects this), else one line of stdin. Calls minice-id and the
+        /// Takes no value: the key comes from ASTRA_AGENT_KEY, else one line of
+        /// stdin; the variable alone never submits. Calls minice-id and the
         /// plugins service (ASTRA_ID_URL, ASTRA_PLUGINS_URL override them).
         /// --dry-run still wins: no network.
         #[arg(long, conflicts_with_all = ["print_url", "notify"])]
@@ -496,6 +496,13 @@ enum LocaleCommands {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // Before clap: clap's "unexpected value '…'" and publish's "Invalid path:
+    // …" both print the argument back, and an agent key typed into argv must
+    // not be printed a second time. Exit 2, a bad command line.
+    if agent_key::argv_holds_key(std::env::args_os().skip(1)) {
+        eprintln!("Error: {}", agent_key::KEY_IN_ARGV);
+        return ExitCode::from(2);
+    }
     let cli = Cli::parse();
     output::set_json(cli.json);
     init_tracing();

@@ -236,7 +236,8 @@ fn run(mut c: Command) -> (i32, String, String) {
 
 fn publish(fake: &Fake, dir: &Path, extra: &[&str]) -> (i32, String, String) {
     let mut c = cli(fake, dir, true);
-    c.args(["publish", ".", "--tag", "v0.1.0"]).args(extra);
+    c.args(["publish", ".", "--tag", "v0.1.0", "--agent-key"])
+        .args(extra);
     run(c)
 }
 
@@ -379,7 +380,7 @@ fn a_malformed_key_makes_no_call() {
     let bad = &KEY[..40];
     let mut c = cli(&fake, &dir, false);
     c.env("ASTRA_AGENT_KEY", bad)
-        .args(["publish", ".", "--tag", "v0.1.0"]);
+        .args(["publish", ".", "--tag", "v0.1.0", "--agent-key"]);
     let (code, out, err) = run(c);
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("not an agent key"), "{err}");
@@ -415,7 +416,7 @@ fn rust_log_trace_shows_neither_the_key_nor_the_access_token() {
     let dir = plugin_repo("trace");
     let mut c = cli(&fake, &dir, true);
     c.env("RUST_LOG", "trace")
-        .args(["publish", ".", "--tag", "v0.1.0"]);
+        .args(["publish", ".", "--tag", "v0.1.0", "--agent-key"]);
     let (code, out, err) = run(c);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(
@@ -526,5 +527,136 @@ fn init_ci_without_the_flag_does_not_mint() {
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(dir.join(".github/workflows/release.yml").is_file());
     assert!(fake.seen().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ── review round: the flag, argv, redaction, the proxy ─────────────────────
+
+/// The key exported for an agent must not turn an author's own `publish`
+/// into a submission: without `--agent-key` it is the panel's page, as ever.
+/// Linux only, because a plain `publish` opens a browser and this replaces
+/// `xdg-open` on `PATH` with one that does nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_variable_alone_does_not_submit() {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = Fake::start(vec![("/agent/v1/token", vec![token_ok()])]);
+    let dir = plugin_repo("envonly");
+    let bin = dir.join("fake-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let opener = bin.join("xdg-open");
+    std::fs::write(&opener, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&opener, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut c = cli(&fake, &dir, true);
+    c.env("PATH", path)
+        .args(["publish", ".", "--tag", "v0.1.0", "--repo", "you/chess"]);
+    let (code, out, err) = run(c);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("/_/submit?repo=you/chess&tag=v0.1.0"), "{out}");
+    assert!(
+        fake.seen().is_empty(),
+        "ASTRA_AGENT_KEY alone reached the network"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A key typed into argv — as PATH or as `--agent-key=` — is refused before
+/// clap, and never printed back, `--json` or not.
+#[test]
+fn a_key_on_the_command_line_is_refused_and_not_echoed() {
+    let fake = Fake::start(vec![("/agent/v1/token", vec![token_ok()])]);
+    let dir = plugin_repo("argv");
+    let eq = format!("--agent-key={KEY}");
+    for args in [
+        vec!["publish", "--agent-key", KEY],
+        vec!["publish", eq.as_str()],
+        vec!["--json", "publish", "--agent-key", KEY],
+        vec!["publish", eq.as_str(), "--json"],
+    ] {
+        let mut c = cli(&fake, &dir, false);
+        c.args(&args);
+        let (code, out, err) = run(c);
+        assert_eq!(code, 2, "{args:?}: {err}");
+        assert!(err.contains("looks like an agent key"), "{args:?}: {err}");
+        assert!(
+            !format!("{out}{err}").contains(&KEY[4..14]),
+            "{args:?} echoed the key: {out}{err}"
+        );
+    }
+    assert!(fake.seen().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// minice-id repeating the key back, in `error` or `error_description`, and
+/// the plugins service repeating the access token, are printed redacted.
+#[test]
+fn a_secret_a_service_repeats_is_redacted() {
+    let fake = Fake::start(vec![(
+        "/agent/v1/token",
+        vec![(
+            422,
+            format!(r#"{{"error":"bad_{KEY}","error_description":"got {KEY}"}}"#),
+        )],
+    )]);
+    let dir = plugin_repo("redact-ex");
+    let (code, _, err) = publish(&fake, &dir, &[]);
+    assert_eq!(code, 1, "{err}");
+    assert!(
+        err.contains("bad_mak_…(redacted): got mak_…(redacted)"),
+        "{err}"
+    );
+    assert!(!err.contains(&KEY[4..]), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let fake = Fake::start(vec![
+        ("/agent/v1/token", vec![token_ok()]),
+        (
+            "/panel/submissions",
+            vec![(
+                403,
+                format!(r#"{{"error":"not_owner","message":"bearer {ACCESS}"}}"#),
+            )],
+        ),
+    ]);
+    let dir = plugin_repo("redact-svc");
+    let (code, _, err) = publish(&fake, &dir, &[]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("not_owner: bearer mak_…(redacted)"), "{err}");
+    assert!(!err.contains(ACCESS), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Plain http goes only to the loopback, and there a proxy from the
+/// environment would be the one hop off the machine, with the key in clear.
+#[test]
+fn loopback_http_ignores_the_proxy() {
+    let fake = Fake::start(vec![
+        ("/agent/v1/token", vec![token_ok()]),
+        ("/panel/submissions", vec![submitted_ok()]),
+    ]);
+    let proxy = Fake::start(vec![]);
+    let dir = plugin_repo("proxy");
+    let mut c = cli(&fake, &dir, true);
+    c.env_remove("NO_PROXY").env_remove("no_proxy");
+    for var in [
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ] {
+        c.env(var, &proxy.base);
+    }
+    c.args(["publish", ".", "--tag", "v0.1.0", "--agent-key"]);
+    let (code, out, err) = run(c);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(proxy.seen().is_empty(), "the proxy saw {:?}", proxy.seen());
+    assert_eq!(fake.calls_to("/agent/v1/token").len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }

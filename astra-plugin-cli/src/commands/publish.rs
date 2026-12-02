@@ -30,12 +30,12 @@
 //!
 //! # The agent key (contract ID-78)
 //!
-//! `--agent-key`, or `ASTRA_AGENT_KEY` alone, swaps the last step: after the
-//! same checks and the same warnings, instead of opening the page the CLI
-//! exchanges the key and submits `repo@tag` itself — the POST the author's
-//! «Submit» would have made. It never opens a browser. `--dry-run` still wins
-//! and touches no network; `--print-url` with only the environment variable
-//! set prints the link, because asking for the link is asking for the page.
+//! `--agent-key` swaps the last step: after the same checks and the same
+//! warnings, instead of opening the page the CLI exchanges the key and submits
+//! `repo@tag` itself — the POST the author's «Submit» would have made. It never
+//! opens a browser. `--dry-run` still wins and touches no network. Only the
+//! flag does this: `ASTRA_AGENT_KEY` is where the key comes from, and an author
+//! who exported one for an agent still gets the page from a plain `publish`.
 //! What a key may do, and how it is held, is [`crate::agent_key`].
 //!
 //! `--notify` is kept for this one minor release (FLOW-47): it says detection
@@ -70,7 +70,6 @@ pub struct PublishOptions<'a> {
     /// Print the URL and do not try to open a browser.
     pub print_url: bool,
     /// `--agent-key`: submit with the agent key rather than open the page.
-    /// `ASTRA_AGENT_KEY` alone does the same, unless `print_url`.
     pub agent_key: bool,
 }
 
@@ -121,10 +120,10 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Published> {
 
     // Read and shape-checked before anything else is resolved, so a bad key is
     // refused before any network and before the repository question.
-    let key = if opts.print_url && !opts.agent_key {
-        None
+    let key = if opts.agent_key {
+        Some(crate::agent_key::load()?)
     } else {
-        crate::agent_key::load(opts.agent_key)?
+        None
     };
 
     // The repository is one of the two facts the registry cannot read out of

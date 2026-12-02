@@ -55,7 +55,7 @@ Astra Plugin Development CLI
 даних і не звертається до жодного сервісу — токен це публічний текст у файлі,
 а панель це сторінка, яку `publish` відкриває в браузері самого автора.
 
-**Доповнено 2026-12-01, ключ агента (контракт 6.46.0, ID-78).** З цієї версії останнє речення правдиве з одним винятком, і лише коли користувач сам дає CLI ключ агента — `ASTRA_AGENT_KEY` або `--agent-key` з ключем на stdin. Тоді, і лише тоді, CLI звертається до двох сервісів: до minice-id, щоб обміняти ключ на токен доступу не довше п'яти хвилин, і до сервісу плагінів, щоб зробити одне з двох, що вміє ключ, — випустити прив'язку (`init-ci --agent-key`) або надіслати реліз (`publish --agent-key`). Він і далі нічого не зберігає: ні файлу ключа, ні кешу токенів, ні логіну. Обидва виклики й поводження з ключем — у `src/agent_key.rs`, і C26 тепер тримає HTTP-клієнт у цьому одному файлі. Без ключа все сказане вище й далі правдиве.
+**Доповнено 2026-12-01, ключ агента (контракт 6.46.0, ID-78).** З цієї версії останнє речення правдиве з одним винятком, і лише коли користувач просить про це прапорцем `--agent-key`, а ключ лежить в `ASTRA_AGENT_KEY` або надходить на stdin. Тоді, і лише тоді, CLI звертається до двох сервісів: до minice-id, щоб обміняти ключ на токен доступу не довше п'яти хвилин, і до сервісу плагінів, щоб зробити одне з двох, що вміє ключ, — випустити прив'язку (`init-ci --agent-key`) або надіслати реліз (`publish --agent-key`). Він і далі нічого не зберігає: ні файлу ключа, ні кешу токенів, ні логіну. Обидва виклики й поводження з ключем — у `src/agent_key.rs`, і C26 тепер тримає HTTP-клієнт у цьому одному файлі. Без ключа все сказане вище й далі правдиве.
 
 ## astra-plugin new
 
@@ -330,7 +330,7 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | `--repo <REPO>` | Source repository as `owner/name`. Default: the `origin` remote |
 | `--tag <TAG>` | Release tag. Default: the plugin's tag prefix plus its version |
 | `--print-url` | Print the URL and do not open a browser |
-| `--agent-key` | Submit the release with an agent key instead of opening the panel. Takes no value: the key comes from ASTRA_AGENT_KEY (which alone also selects this), else one line of stdin. Calls minice-id and the plugins service (ASTRA_ID_URL, ASTRA_PLUGINS_URL override them). --dry-run still wins: no network |
+| `--agent-key` | Submit the release with an agent key instead of opening the panel. Takes no value: the key comes from ASTRA_AGENT_KEY, else one line of stdin; the variable alone never submits. Calls minice-id and the plugins service (ASTRA_ID_URL, ASTRA_PLUGINS_URL override them). --dry-run still wins: no network |
 
 ## astra-plugin keygen
 

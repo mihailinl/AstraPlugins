@@ -234,7 +234,7 @@ pub fn run(opts: InitCiOptions<'_>) -> Result<Option<serde_json::Map<String, ser
 /// is not idempotent: each one is a token on the author's account, and one
 /// minted for a run that then fails here is one they did not need.
 fn run_agent_binding(path: &str) -> Result<serde_json::Map<String, serde_json::Value>> {
-    let key = crate::agent_key::load(true)?.expect("load(true) yields a key or refuses");
+    let key = crate::agent_key::load()?;
     let endpoints = crate::agent_key::Endpoints::from_env()?;
     let dir = Path::new(path)
         .canonicalize()

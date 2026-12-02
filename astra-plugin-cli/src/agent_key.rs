@@ -117,22 +117,20 @@ pub fn parse_key(raw: &str) -> Result<Secret> {
     Ok(Secret(raw.to_string()))
 }
 
-/// The key for this run, if there is one.
+/// The key for this run: `--agent-key` was given.
 ///
-/// `ASTRA_AGENT_KEY` first; else, when `--agent-key` was given, one line of
-/// stdin. `--agent-key` with neither is a refusal naming both, not a prompt:
-/// a prompt would echo nothing useful to an agent and invite a paste into a
-/// terminal's scrollback.
-pub fn load(flag: bool) -> Result<Option<Secret>> {
+/// `ASTRA_AGENT_KEY` first; else one line of stdin. Neither is a refusal
+/// naming both, not a prompt: a prompt would echo nothing useful to an agent
+/// and invite a paste into a terminal's scrollback.
+///
+/// Only the flag asks for a key. The variable is where the key comes FROM,
+/// never what turns the agent path on: an author who exported a key for an
+/// agent must still get the panel's page from a plain `publish`.
+pub fn load() -> Result<Secret> {
     if let Ok(v) = std::env::var(ENV_KEY)
         && !v.trim().is_empty()
     {
-        return parse_key(&v)
-            .map(Some)
-            .with_context(|| format!("{ENV_KEY} is set"));
-    }
-    if !flag {
-        return Ok(None);
+        return parse_key(&v).with_context(|| format!("{ENV_KEY} is set"));
     }
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
@@ -151,8 +149,36 @@ pub fn load(flag: bool) -> Result<Option<Secret>> {
             "--agent-key read an empty line from stdin. Set {ENV_KEY}, or pipe the key in."
         );
     }
-    parse_key(&line).map(Some)
+    parse_key(&line)
 }
+
+/// Whether any argument holds something shaped like a key, anywhere in it —
+/// `--agent-key mak_…`, `--agent-key=mak_…`, a key passed as the PATH.
+///
+/// Checked in `main` before clap parses, because clap and `Invalid path: …`
+/// both repeat the offending argument back, and a key must never be printed.
+pub fn argv_holds_key<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<std::ffi::OsStr>,
+{
+    args.into_iter().any(|a| {
+        let a = a.as_ref().to_string_lossy();
+        a.match_indices("mak_").any(|(i, _)| {
+            let tail = &a.as_bytes()[i + 4..];
+            tail.len() >= 43
+                && tail[..43]
+                    .iter()
+                    .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+        })
+    })
+}
+
+/// What `main` prints instead of the argument.
+pub const KEY_IN_ARGV: &str = "An argument on this command line looks like an agent key. It is \
+     not repeated here, and it was not used. A command line lands in your shell history and is \
+     visible to other processes, so revoke that key on the Minice site's key list and make a new \
+     one. Then pass `--agent-key` with the key in ASTRA_AGENT_KEY, or on stdin.";
 
 // ── the two addresses ───────────────────────────────────────────────────────
 
@@ -190,22 +216,33 @@ impl Endpoints {
 }
 
 /// `https://…`, or plain http to the loopback and nowhere else.
-/// `http://localhost.example.com` is not the loopback.
+///
+/// Parsed, not prefix-matched: `http://localhost:1@evil.example` starts with
+/// `http://localhost` and its host is `evil.example`. Userinfo of any kind is
+/// refused, for https too — a base URL has no reason to carry it — and the
+/// loopback host is compared whole.
 pub fn base_url_ok(url: &str) -> bool {
     if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return false;
     }
-    if let Some(rest) = url.strip_prefix("https://") {
-        return !rest.is_empty() && !rest.starts_with('/');
-    }
-    let Some(rest) = url.strip_prefix("http://") else {
+    let Ok(uri) = url.parse::<ureq::http::Uri>() else {
         return false;
     };
-    ["127.0.0.1", "localhost"].iter().any(|host| {
-        rest.strip_prefix(host).is_some_and(|after| {
-            after.is_empty() || after.starts_with(':') || after.starts_with('/')
-        })
-    })
+    let Some(authority) = uri.authority() else {
+        return false;
+    };
+    if authority.as_str().contains('@') || authority.host().is_empty() || uri.query().is_some() {
+        return false;
+    }
+    match uri.scheme_str() {
+        Some("https") => true,
+        Some("http") => is_loopback(authority.host()),
+        _ => false,
+    }
+}
+
+fn is_loopback(host: &str) -> bool {
+    matches!(host, "127.0.0.1" | "localhost" | "[::1]")
 }
 
 // ── the calls ───────────────────────────────────────────────────────────────
@@ -225,8 +262,19 @@ pub struct Minted {
     pub rest: Map<String, Value>,
 }
 
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+/// A client for one base URL. Plain http reaches only the loopback (see
+/// [`base_url_ok`]), and there a proxy from `HTTP_PROXY`/`ALL_PROXY` would be
+/// the only hop that leaves the machine — carrying the key in plaintext. So
+/// loopback http goes direct; https keeps the user's proxy, which sees only
+/// TLS.
+fn client(base: &str) -> ureq::Agent {
+    let config = ureq::Agent::config_builder();
+    let config = if base.starts_with("http://") {
+        config.proxy(None)
+    } else {
+        config
+    };
+    config
         .timeout_global(Some(TIMEOUT))
         .http_status_as_error(false)
         .max_redirects(0)
@@ -237,7 +285,7 @@ fn agent() -> ureq::Agent {
 
 /// ID-78's exchange: the key for an access token of at most 300 s.
 pub fn exchange(ep: &Endpoints, key: &Secret) -> Result<Session> {
-    let agent = agent();
+    let agent = client(&ep.id);
     let url = format!("{}/agent/v1/token", ep.id);
     let send = || {
         agent
@@ -271,7 +319,7 @@ pub fn exchange(ep: &Endpoints, key: &Secret) -> Result<Session> {
         "agent-key exchange: access token received"
     );
     Ok(Session {
-        agent,
+        agent: client(&ep.plugins),
         plugins: ep.plugins.clone(),
         access: Secret(access.to_string()),
     })
@@ -319,7 +367,7 @@ impl Session {
         let status = resp.status().as_u16();
         let answer = read_json(&mut resp, &url)?;
         if !(200..300).contains(&status) {
-            return Err(service_refusal(status, &answer, repository));
+            return Err(service_refusal(status, &answer, repository, &self.access));
         }
         match answer {
             Value::Object(m) => Ok(m),
@@ -357,6 +405,11 @@ fn member<'a>(body: &'a Value, names: &[&str]) -> Option<&'a str> {
     })
 }
 
+/// `text` with every occurrence of `secret` replaced by its redaction.
+fn redact(text: &str, secret: &Secret) -> String {
+    text.replace(secret.expose(), "mak_…(redacted)")
+}
+
 fn exchange_refusal(status: u16, body: &Value, key: &Secret) -> anyhow::Error {
     // No OAuth error document at all: not minice-id refusing the key, but an
     // address that is not its exchange — a wrong override, a proxy page.
@@ -366,14 +419,13 @@ fn exchange_refusal(status: u16, body: &Value, key: &Secret) -> anyhow::Error {
              is set, check it."
         );
     };
-    let description = member(body, &["error_description"])
-        .map(|d| d.replace(key.expose(), "mak_…(redacted)"))
-        .unwrap_or_default();
-    let said = if description.is_empty() {
-        error.to_string()
-    } else {
-        format!("{error}: {description}")
+    let said = match member(body, &["error_description"]) {
+        Some(description) => format!("{error}: {description}"),
+        None => error.to_string(),
     };
+    // Every member this echoes, not only the description: a service that
+    // repeats the key back must not make this CLI print it.
+    let said = redact(&said, key);
     if status >= 500 {
         return anyhow::anyhow!(
             "minice-id could not exchange the agent key (HTTP {status}, {said}). Try again later."
@@ -392,7 +444,7 @@ fn exchange_refusal(status: u16, body: &Value, key: &Secret) -> anyhow::Error {
     ))
 }
 
-fn service_refusal(status: u16, body: &Value, repository: &str) -> anyhow::Error {
+fn service_refusal(status: u16, body: &Value, repository: &str, access: &Secret) -> anyhow::Error {
     let Some(code) = member(body, &["error", "code"]) else {
         return anyhow::anyhow!(
             "The plugins service answered HTTP {status} without an error code. If \
@@ -405,6 +457,7 @@ fn service_refusal(status: u16, body: &Value, repository: &str) -> anyhow::Error
         Some(d) => format!("{code}: {d}"),
         None => code.to_string(),
     };
+    let said = redact(&said, access);
     if status >= 500 {
         return anyhow::anyhow!(
             "The plugins service failed (HTTP {status}, {said}). Nothing is known to have been \
@@ -483,6 +536,27 @@ mod tests {
     }
 
     #[test]
+    fn a_key_anywhere_in_argv_is_found() {
+        for arg in [
+            KEY.to_string(),
+            format!("--agent-key={KEY}"),
+            format!("--repo=x{KEY}y"),
+        ] {
+            assert!(
+                argv_holds_key(["astra-plugin", "publish", arg.as_str()]),
+                "{arg}"
+            );
+        }
+        assert!(!argv_holds_key([
+            "astra-plugin",
+            "publish",
+            "--agent-key",
+            &KEY[..46]
+        ]));
+        assert!(!argv_holds_key(["astra-plugin", "publish", "mak_short"]));
+    }
+
+    #[test]
     fn an_override_is_https_or_the_loopback() {
         for ok in [
             "https://auth.example",
@@ -490,6 +564,7 @@ mod tests {
             "http://127.0.0.1:4000",
             "http://localhost",
             "http://localhost:8080/plugins/v1",
+            "http://[::1]:8080",
         ] {
             assert!(base_url_ok(ok), "{ok}");
         }
@@ -502,6 +577,12 @@ mod tests {
             "https:///path",
             "https://a b",
             "auth.example",
+            "http://localhost:1@evil.example",
+            "http://127.0.0.1:1@evil.example",
+            "http://:@127.0.0.1",
+            "http://user@localhost",
+            "https://user:pw@auth.example",
+            "http://[::2]:8080",
         ] {
             assert!(!base_url_ok(bad), "{bad}");
         }
