@@ -476,6 +476,14 @@ necesita ningún envío (§4).
 iniciada en la cuenta a la que está vinculado el repositorio, y elige los
 repositorios que cubre. Empieza por `mak_`.
 
+Una clave dura 30, 90 o 365 días, que eliges al crearla, y una cuenta puede
+tener como máximo 10 claves activas. Su alcance es o bien una lista de
+repositorios, resuelta al crear la clave, o bien un propietario de GitHub
+(«org-wide»). Org-wide significa que cualquiera con permiso de escritura en los
+repositorios de ese propietario puede conseguir que se liste un plugin a nombre
+de tu cuenta; el sitio avisa antes de ofrecerlo, y es mejor elegir una lista de
+repositorios.
+
 **2 · Dásela al agente en su entorno**, como `ASTRA_AGENT_KEY`. Después:
 
 <!-- doctest: cli -->

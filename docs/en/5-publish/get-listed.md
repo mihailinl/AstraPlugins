@@ -447,6 +447,13 @@ all (§4).
 the repository is bound to, and choose the repositories it covers. It starts
 with `mak_`.
 
+A key lives 30, 90 or 365 days, which you choose when you create it, and an
+account can hold at most 10 active keys. Its scope is either a list of
+repositories, resolved when the key is created, or one GitHub owner
+("org-wide"). Org-wide means every writer of that owner's repositories can get a
+plugin listed under your account's name; the site warns you before it offers
+this, and a list of repositories is the better choice.
+
 **2 · Give it to the agent in its environment**, as `ASTRA_AGENT_KEY`. Then:
 
 <!-- doctest: cli -->

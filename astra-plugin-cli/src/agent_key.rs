@@ -33,7 +33,7 @@
 //! `{ASTRA_ID_URL}/agent/v1/token` and `{ASTRA_PLUGINS_URL}/panel/…`, defaults
 //! below. Both overrides must be `https://`, except `http://127.0.0.1` and
 //! `http://localhost`, which are what the tests use. Twenty seconds per call;
-//! one retry of the exchange after a transport error; never a retry of a mint
+//! one retry of the exchange after a connection failure (the request never left); never a retry of a mint
 //! or a submission, which are not idempotent. Redirects are not followed: a
 //! POST that carries a credential goes where it was addressed or nowhere.
 
@@ -283,6 +283,28 @@ fn client(base: &str) -> ureq::Agent {
         .into()
 }
 
+/// True only when the request certainly never reached the server: the name did
+/// not resolve, or the connection was refused, unreachable or timed out while
+/// being made (ureq 3.5: `HostNotFound`, `ConnectionFailed`,
+/// `Timeout(Resolve | Connect)`, and `Io` of kind refused or unreachable).
+/// Not a timeout after the send, a reset, a TLS or protocol error.
+fn never_sent(e: &ureq::Error) -> bool {
+    use std::io::ErrorKind::{ConnectionRefused, HostUnreachable, NetworkUnreachable};
+    match e {
+        ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => true,
+        ureq::Error::Timeout(t) => {
+            matches!(t, ureq::Timeout::Resolve | ureq::Timeout::Connect)
+        }
+        ureq::Error::Io(io) => {
+            matches!(
+                io.kind(),
+                ConnectionRefused | HostUnreachable | NetworkUnreachable
+            )
+        }
+        _ => false,
+    }
+}
+
 /// ID-78's exchange: the key for an access token of at most 300 s.
 pub fn exchange(ep: &Endpoints, key: &Secret) -> Result<Session> {
     let agent = client(&ep.id);
@@ -292,14 +314,16 @@ pub fn exchange(ep: &Endpoints, key: &Secret) -> Result<Session> {
             .post(&url)
             .send_form([("grant_type", GRANT_TYPE), ("key", key.expose())])
     };
-    // One retry after a transport error and none after an answer: an answer
-    // is the service's decision, and a second exchange would get the same one.
+    // One retry after a connection failure and none after anything else: an
+    // answer is the service's decision, and a request that may have been
+    // received (a drop or timeout after the send, a TLS error) is not repeated.
     let mut resp = match send() {
         Ok(r) => r,
-        Err(first) => {
-            tracing::debug!(error = %first, "agent-key exchange: transport error, retrying once");
+        Err(first) if never_sent(&first) => {
+            tracing::debug!(error = %first, "agent-key exchange: connection failed, retrying once");
             send().map_err(|e| transport(&url, e))?
         }
+        Err(e) => return Err(transport(&url, e)),
     };
     let status = resp.status().as_u16();
     let body: Value = read_json(&mut resp, &url)?;
@@ -484,6 +508,34 @@ fn service_refusal(status: u16, body: &Value, repository: &str, access: &Secret)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_request_that_never_left_is_retried() {
+        use std::io::{Error as Io, ErrorKind};
+        use ureq::{Error, Timeout};
+        for e in [
+            Error::HostNotFound,
+            Error::ConnectionFailed,
+            Error::Timeout(Timeout::Resolve),
+            Error::Timeout(Timeout::Connect),
+            Error::Io(Io::from(ErrorKind::ConnectionRefused)),
+            Error::Io(Io::from(ErrorKind::HostUnreachable)),
+        ] {
+            assert!(never_sent(&e), "{e} never reached the server");
+        }
+        for e in [
+            Error::Timeout(Timeout::Global),
+            Error::Timeout(Timeout::PerRead),
+            Error::Timeout(Timeout::SendBody),
+            Error::Io(Io::from(ErrorKind::ConnectionReset)),
+            Error::Io(Io::from(ErrorKind::UnexpectedEof)),
+            Error::Tls("handshake"),
+            Error::TooManyRedirects,
+            Error::StatusCode(500),
+        ] {
+            assert!(!never_sent(&e), "{e} may have been received");
+        }
+    }
 
     const KEY: &str = "mak_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE";
 
