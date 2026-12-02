@@ -492,6 +492,14 @@ neuer Tag eines gelisteten Plugins braucht überhaupt keine Einreichung (§4).
 angemeldet bei dem Konto, an das das Repository gebunden ist, und wähle die
 Repositorys, die er abdeckt. Er beginnt mit `mak_`.
 
+Ein Schlüssel gilt 30, 90 oder 365 Tage, die du beim Erstellen wählst, und ein
+Konto kann höchstens 10 aktive Schlüssel haben. Sein Geltungsbereich ist
+entweder eine Liste von Repositorys, die beim Erstellen des Schlüssels
+aufgelöst wird, oder ein GitHub-Eigentümer („org-wide“). Org-wide heißt: Jeder
+mit Schreibrecht auf die Repositorys dieses Eigentümers kann ein Plugin unter
+dem Namen deines Kontos listen lassen. Die Website warnt davor, bevor sie das
+anbietet; die Liste von Repositorys ist die bessere Wahl.
+
 **2 · Gib ihn dem Agenten über seine Umgebung**, als `ASTRA_AGENT_KEY`. Dann:
 
 <!-- doctest: cli -->
