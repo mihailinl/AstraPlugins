@@ -426,6 +426,21 @@ python3 docs/tools/mirror.py >/dev/null
 log "mirror.py: ok (re-checked post-commit)"
 python3 tools/check-content-goldens.py >/dev/null
 log "check-content-goldens.py: ok (every command golden still parses against the resynced schema)"
+# Every check above compares proto TEXT and counts; none of them runs rustc.
+# A new proto field breaks every Rust struct literal of its message (E0063),
+# and on 2026-11-30 that is how a resync that passed all of the above left
+# astra-plugin-sdk's own test fixture uncompilable — found only when the
+# telegram-client 0.6.0 release built nothing on any platform. So compile what
+# builds the generated types: the SDK with its tests, and every example that
+# takes the SDK by path.
+log "compiling astra-plugin-sdk (all features, tests included)"
+cargo test --quiet --all-features --no-run --manifest-path astra-plugin-sdk/Cargo.toml
+for manifest in examples/*/Cargo.toml; do
+    grep -qE 'path *= *"[./]*astra-plugin-sdk"' "$manifest" || continue
+    log "compiling $(dirname -- "$manifest") (all targets)"
+    cargo check --quiet --locked --all-targets --manifest-path "$manifest"
+done
+log "the SDK and the examples that use it by path compile against the resynced proto"
 
 # ---- 10. summary ------------------------------------------------------------
 echo
