@@ -384,7 +384,9 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
                 "runActionConfirmation",
                 "runActionConfirmationEnded",
                 "conversationHoldChanged",
-                "voiceConversationMoved"
+                "voiceConversationMoved",
+                "phoneTransfer",
+                "phoneLink"
               ]
             }
           },
@@ -576,6 +578,14 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "voiceConversationMoved": {
               "type": "VoiceConversationMovedEvent",
               "id": 51
+            },
+            "phoneTransfer": {
+              "type": "PhoneTransferEvent",
+              "id": 52
+            },
+            "phoneLink": {
+              "type": "PhoneLinkEvent",
+              "id": 53
             },
             "capabilityEpoch": {
               "type": "string",
@@ -1113,6 +1123,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "requestType": "ClearConversationRequest",
               "responseType": "Empty"
             },
+            "CompactConversation": {
+              "requestType": "CompactConversationRequest",
+              "responseType": "CompactConversationResponse"
+            },
             "SubscribeEvents": {
               "requestType": "SubscribeEventsRequest",
               "responseType": "FirehoseEventMsg",
@@ -1368,6 +1382,48 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "conversationId": {
               "type": "string",
               "id": 1
+            }
+          }
+        },
+        "CompactConversationRequest": {
+          "fields": {
+            "conversationId": {
+              "type": "string",
+              "id": 1
+            }
+          }
+        },
+        "CompactConversationResponse": {
+          "fields": {
+            "outcome": {
+              "type": "Outcome",
+              "id": 1
+            },
+            "messagesSummarized": {
+              "type": "uint32",
+              "id": 2
+            },
+            "tokensBefore": {
+              "type": "uint32",
+              "id": 3
+            },
+            "tokensAfter": {
+              "type": "uint32",
+              "id": 4
+            },
+            "error": {
+              "type": "string",
+              "id": 5
+            }
+          },
+          "nested": {
+            "Outcome": {
+              "values": {
+                "OUTCOME_UNSPECIFIED": 0,
+                "COMPACTED": 1,
+                "NOTHING_TO_COMPACT": 2,
+                "FAILED": 3
+              }
             }
           }
         },
@@ -11732,6 +11788,74 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
         },
         "CreditsChangedEvent": {
           "fields": {}
+        },
+        "ConnectTransfer": {
+          "fields": {
+            "id": {
+              "type": "string",
+              "id": 1
+            },
+            "deviceId": {
+              "type": "string",
+              "id": 2
+            },
+            "origin": {
+              "type": "string",
+              "id": 3
+            },
+            "name": {
+              "type": "string",
+              "id": 4
+            },
+            "path": {
+              "type": "string",
+              "id": 5
+            },
+            "size": {
+              "type": "uint64",
+              "id": 6
+            },
+            "done": {
+              "type": "uint64",
+              "id": 7
+            },
+            "state": {
+              "type": "string",
+              "id": 8
+            },
+            "error": {
+              "type": "string",
+              "id": 9
+            },
+            "atMs": {
+              "type": "int64",
+              "id": 10
+            },
+            "relDir": {
+              "type": "string",
+              "id": 11
+            }
+          }
+        },
+        "PhoneTransferEvent": {
+          "fields": {
+            "transfer": {
+              "type": "ConnectTransfer",
+              "id": 1
+            }
+          }
+        },
+        "PhoneLinkEvent": {
+          "fields": {
+            "deviceId": {
+              "type": "string",
+              "id": 1
+            },
+            "connected": {
+              "type": "bool",
+              "id": 2
+            }
+          }
         },
         "GamesChangedEvent": {
           "fields": {}
