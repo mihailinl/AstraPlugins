@@ -628,6 +628,11 @@ class ChatServiceStub(object):
                 request_serializer=plugin__pb2.ClearConversationRequest.SerializeToString,
                 response_deserializer=plugin__pb2.Empty.FromString,
                 _registered_method=True)
+        self.CompactConversation = channel.unary_unary(
+                '/astra.ChatService/CompactConversation',
+                request_serializer=plugin__pb2.CompactConversationRequest.SerializeToString,
+                response_deserializer=plugin__pb2.CompactConversationResponse.FromString,
+                _registered_method=True)
         self.SubscribeEvents = channel.unary_stream(
                 '/astra.ChatService/SubscribeEvents',
                 request_serializer=plugin__pb2.SubscribeEventsRequest.SerializeToString,
@@ -741,6 +746,16 @@ class ChatServiceServicer(object):
 
     def ClearConversation(self, request, context):
         """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CompactConversation(self, request, context):
+        """«Сжать сейчас»: run the conversation's compaction NOW, with its trigger forced — summarize
+        everything older than the keep target, the same path a turn runs when the history outgrows
+        its room. Waits on the conversation's compaction gate like the next turn does. A failed
+        summary is an outcome (FAILED + `error`), not a status: the history is left as it was.
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
@@ -868,6 +883,11 @@ def add_ChatServiceServicer_to_server(servicer, server):
                     servicer.ClearConversation,
                     request_deserializer=plugin__pb2.ClearConversationRequest.FromString,
                     response_serializer=plugin__pb2.Empty.SerializeToString,
+            ),
+            'CompactConversation': grpc.unary_unary_rpc_method_handler(
+                    servicer.CompactConversation,
+                    request_deserializer=plugin__pb2.CompactConversationRequest.FromString,
+                    response_serializer=plugin__pb2.CompactConversationResponse.SerializeToString,
             ),
             'SubscribeEvents': grpc.unary_stream_rpc_method_handler(
                     servicer.SubscribeEvents,
@@ -1161,6 +1181,33 @@ class ChatService(object):
             '/astra.ChatService/ClearConversation',
             plugin__pb2.ClearConversationRequest.SerializeToString,
             plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CompactConversation(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ChatService/CompactConversation',
+            plugin__pb2.CompactConversationRequest.SerializeToString,
+            plugin__pb2.CompactConversationResponse.FromString,
             options,
             channel_credentials,
             insecure,

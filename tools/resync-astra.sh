@@ -385,8 +385,13 @@ else
     (cd "$ASTRA_ROOT/astra-ui" && bun install --frozen-lockfile >/dev/null)
     plugins_sha="$(git -C "$REPO_ROOT" rev-parse HEAD)"
     node tools/sync-ui-kit.mjs --astra-dir "$ASTRA_ROOT" --astra-ref "$astra_sha" --plugins-ref "$plugins_sha"
+    # docs/*/4-sdk/ui-kit.md is generated from tools/ui-docs and the kit's
+    # contract.json (its Astra floor, its components). A snapshot that moves
+    # either one leaves those pages stale, and ci.yml's gen-ui-docs --check
+    # goes red over files nobody here edited (#243, 2026-12-03).
+    node tools/gen-ui-docs.mjs >/dev/null
 
-    ui_paths=(astra-plugin-ui astra-plugin-cli/vendor/astra-plugin-ui astra-plugin-cli/src/templates/ui_assets.rs)
+    ui_paths=(astra-plugin-ui astra-plugin-cli/vendor/astra-plugin-ui astra-plugin-cli/src/templates/ui_assets.rs docs/*/4-sdk/ui-kit.md)
     git add -- "${ui_paths[@]}"
     if [ -n "$(git status --porcelain -- "${ui_paths[@]}")" ]; then
         if [ "$no_commit" = 1 ]; then
@@ -424,6 +429,8 @@ else
 fi
 python3 docs/tools/mirror.py >/dev/null
 log "mirror.py: ok (re-checked post-commit)"
+node tools/gen-ui-docs.mjs --check >/dev/null
+log "gen-ui-docs.mjs --check: ok (the UI Kit pages match the kit's contract)"
 python3 tools/check-content-goldens.py >/dev/null
 log "check-content-goldens.py: ok (every command golden still parses against the resynced schema)"
 # Every check above compares proto TEXT and counts; none of them runs rustc.
