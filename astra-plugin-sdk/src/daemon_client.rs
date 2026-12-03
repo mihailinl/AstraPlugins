@@ -205,6 +205,10 @@ impl Daemon for DaemonClient {
                 // before the field existed. Widening the signature to expose it
                 // is a product decision, not a resync's.
                 allow_in_chat: false,
+                // A CHOICE card's option (Astra #579, `ask_user_choice`) is not
+                // offered to plugins either: this method answers approval cards,
+                // and `None` is what it sent before the field existed.
+                choice_index: None,
             })
             .await?;
         Ok(())
