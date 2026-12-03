@@ -10,7 +10,7 @@
     "react/jsx-runtime": "jsx-runtime.js",
     "react/jsx-dev-runtime": "jsx-dev-runtime.js"
   },
-  "minimumAstraVersion": "0.2.7",
+  "minimumAstraVersion": "0.2.8",
   "components": [
     "Button",
     "IconButton",
@@ -154,6 +154,19 @@
     "--color-surface-raised-hover",
     "--color-tab-active",
     "--color-tab-lens",
+    "--color-talk-edge",
+    "--color-talk-glass",
+    "--color-talk-glass-dark",
+    "--color-talk-glass-strong",
+    "--color-talk-highlight",
+    "--color-talk-pulse",
+    "--color-talk-pulse-end",
+    "--color-talk-scrim",
+    "--color-talk-scrim-deep",
+    "--color-talk-scrim-soft",
+    "--color-talk-shadow",
+    "--color-talk-text",
+    "--color-talk-text-muted",
     "--color-text",
     "--color-text-faint",
     "--color-text-inverse",
@@ -298,6 +311,8 @@
     "--progress-height",
     "--progress-radius",
     "--progress-track",
+    "--qr-ink",
+    "--qr-paper",
     "--radius-2xl",
     "--radius-capsule",
     "--radius-card",
@@ -537,5 +552,5 @@
       "jsxDEV"
     ]
   },
-  "sourceHash": "a182f28461a1296b17c0403bad67b3abfe878f30a483af0387edc70c391b0e9e"
+  "sourceHash": "284f83636221a59a4f5062aafd245f32c4b9a88f2489942440d9a2aa3a856ddd"
 }
