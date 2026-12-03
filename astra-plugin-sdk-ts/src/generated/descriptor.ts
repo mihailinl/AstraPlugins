@@ -8080,6 +8080,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "isActive": {
               "type": "bool",
               "id": 8
+            },
+            "recommended": {
+              "type": "bool",
+              "id": 9
             }
           }
         },
