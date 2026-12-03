@@ -43,7 +43,7 @@ Use @astra/plugin-ui/build; the adapter resolves UI, React, ReactDOM and JSX imp
 
 API v1 keeps export names and signatures; appearance follows Astra. Ordinary page menus/modals stay in the iframe; desktop widget Select/Tooltip and declared surfaces are rendered by the host outside the card. Custom interfaces and existing plugins remain supported. Test Select inside Modal, Escape, focus return, palette changes, narrow frames and glass in the real Tauri/Windows and Electron/Linux windows, including an offline installed bundle.
 
-Requires Astra 0.2.7 or later and CLI 0.5.1 or later (`cargo install astra-plugin-cli`). On an older Astra the scaffold shows an update message instead of the controls.
+Requires Astra 0.2.8 or later and CLI 0.5.1 or later (`cargo install astra-plugin-cli`). On an older Astra the scaffold shows an update message instead of the controls.
 
 [Showcase](../../../examples/ui-kit-showcase/README.md) · [CLI](../reference/cli.md)
 

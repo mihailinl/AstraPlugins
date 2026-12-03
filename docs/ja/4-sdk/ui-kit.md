@@ -43,7 +43,7 @@ render();
 
 API v1 のエクスポート名とシグネチャは維持され、外観は Astra と更新されます。通常ページのメニューとモーダルは iframe 内にあります。ウィジェットの Select/Tooltip と宣言済みサーフェスはカードの外でホストが描画します。独自 UI と既存プラグインも利用できます。Tauri/Windows と Electron/Linux の実際のウィンドウで、Modal 内の Select、Escape、フォーカス復帰、パレット、狭い iframe、ガラスを確認し、ネットワークなしのインストール済み bundle でも繰り返します。
 
-Astra 0.2.7 以降と CLI 0.5.1 以降が必要です（`cargo install astra-plugin-cli`）。古い Astra では、テンプレートはコントロールの代わりに更新を促すメッセージを表示します。
+Astra 0.2.8 以降と CLI 0.5.1 以降が必要です（`cargo install astra-plugin-cli`）。古い Astra では、テンプレートはコントロールの代わりに更新を促すメッセージを表示します。
 
 [Showcase](../../../examples/ui-kit-showcase/README.md) · [CLI](../reference/cli.md)
 
