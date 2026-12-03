@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: b395e783013822237e0c4cd75b0546a4a8a42ac22a4c05f357d74b94fbf86189
+// surface-sha256: eae6786f3b02e6fda77bc068a3a03bfde1b288c1fe88ded7e09a2826bc8de508
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -1027,6 +1027,11 @@ message ConfirmationResponse {
     // "Allow in this chat": the same rule, kept to this chat and the threads it handed work to,
     // in memory only (the daemon's `RememberIn::ThisChat`). Implies `allow_like_this`.
     bool allow_in_chat = 4;
+
+    // The option picked on a CHOICE card (`ToolConfirmationRequestedEvt.choices`), an index into
+    // that list; with `allowed = true`. Absent: no option picked (the person answers in their own
+    // words, `allowed = false`). A card with no choices refuses it, and so does an index out of range.
+    optional uint32 choice_index = 5;
 }
 
 message ClearConversationRequest {
@@ -1739,11 +1744,19 @@ message ToolConfirmationRequestedEvt {
     string description = 4;
     string rule_description = 5;
     uint32 timeout_seconds = 6;
+
+    // A CHOICE card (the model's `ask_user_choice`): the options, one button each, in order.
+    // Empty for every ordinary approval card.
+    repeated string choices = 9;
 }
 
 message ToolConfirmationResolvedEvt {
     string call_id = 1;
     bool approved = 2;  // false = denied / timed out
+
+    // The option picked on a choice card, an index into the request's `choices`; absent when none
+    // was picked (declined, stopped, or the daemon restarted under the card).
+    optional uint32 choice_index = 3;
 }
 
 message ToolCallResultEvt {

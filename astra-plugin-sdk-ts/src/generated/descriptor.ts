@@ -1358,6 +1358,13 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
           }
         },
         "ConfirmationResponse": {
+          "oneofs": {
+            "_choiceIndex": {
+              "oneof": [
+                "choiceIndex"
+              ]
+            }
+          },
           "fields": {
             "requestId": {
               "type": "string",
@@ -1374,6 +1381,13 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "allowInChat": {
               "type": "bool",
               "id": 4
+            },
+            "choiceIndex": {
+              "type": "uint32",
+              "id": 5,
+              "options": {
+                "proto3_optional": true
+              }
             }
           }
         },
@@ -2422,10 +2436,22 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "timeoutSeconds": {
               "type": "uint32",
               "id": 6
+            },
+            "choices": {
+              "rule": "repeated",
+              "type": "string",
+              "id": 9
             }
           }
         },
         "ToolConfirmationResolvedEvt": {
+          "oneofs": {
+            "_choiceIndex": {
+              "oneof": [
+                "choiceIndex"
+              ]
+            }
+          },
           "fields": {
             "callId": {
               "type": "string",
@@ -2434,6 +2460,13 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "approved": {
               "type": "bool",
               "id": 2
+            },
+            "choiceIndex": {
+              "type": "uint32",
+              "id": 3,
+              "options": {
+                "proto3_optional": true
+              }
             }
           }
         },
