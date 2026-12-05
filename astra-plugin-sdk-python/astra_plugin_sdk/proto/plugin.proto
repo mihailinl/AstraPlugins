@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 0f8683062ccb5909dc223fd475af94a36bd9dd4aa3e6c371a1c8494941f7cdb6
+// surface-sha256: cde1a2a749a122c6b3bc4d3b215f752ec17dac4f02c9f5ea9a905477eaaafe21
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -1215,6 +1215,11 @@ message DeleteConversationRequest {
 
 message StopGenerationRequest {
     string conversation_id = 1;  // Empty = cancel all active generations
+
+    // A person pressed Stop or spoke over the answer. Absent/false is a Stop nobody
+    // vouches for (an unknown or automatic caller): it ends a turn that is still
+    // generating, but never cuts the speech of an answer whose text has already ended.
+    bool explicit = 2;
 }
 
 message StopAgentRunRequest {
