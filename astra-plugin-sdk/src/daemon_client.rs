@@ -183,6 +183,11 @@ impl Daemon for DaemonClient {
             .clone()
             .stop_generation(proto::StopGenerationRequest {
                 conversation_id: conversation_id.to_string(),
+                // `explicit` (Astra #608) vouches that a PERSON pressed Stop, which
+                // also cuts the speech of an answer whose text has ended. A plugin
+                // is not that person: `false` is what this method sent before the
+                // field existed. Letting a plugin vouch is a product decision.
+                explicit: false,
             })
             .await?;
         Ok(())
