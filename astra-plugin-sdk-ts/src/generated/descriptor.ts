@@ -3457,6 +3457,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "conversationId": {
               "type": "string",
               "id": 1
+            },
+            "assistantMode": {
+              "type": "string",
+              "id": 2
             }
           }
         },
