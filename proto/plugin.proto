@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: cde1a2a749a122c6b3bc4d3b215f752ec17dac4f02c9f5ea9a905477eaaafe21
+// surface-sha256: 4cc0583d9aef6c841dd1cb6e2c58f50c3a1bab6b26b2da5a9d1bd1cbf0223f5c
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -2414,6 +2414,14 @@ message SetVoiceConversationRequest {
     // refused NOT_FOUND (`conversation_gone`) and changes nothing — see
     // VoiceService.SetVoiceConversation.
     string conversation_id = 1;
+
+    // With conversation_id "": the assistant mode the empty chat on screen is in
+    // ("fast" | "work" | "game"; "" = the default), so the conversation the next
+    // utterance creates is born in it, as a typed first message's is
+    // (CreateConversationRequest.assistant_mode). Without it a wake-word or
+    // hotkey question in an empty «Игра» chat was answered as «Чат». Ignored
+    // with a conversation_id; an unknown value is refused INVALID_ARGUMENT.
+    string assistant_mode = 2;
 }
 
 message SetVoicePendingImagesRequest {
