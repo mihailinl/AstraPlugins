@@ -141,6 +141,10 @@
     "--color-premium-from",
     "--color-premium-to",
     "--color-primary",
+    "--color-scan-button",
+    "--color-scan-dim",
+    "--color-scan-frame",
+    "--color-scan-text",
     "--color-selected-surface",
     "--color-shell-bg",
     "--color-slider-fill",
@@ -552,5 +556,5 @@
       "jsxDEV"
     ]
   },
-  "sourceHash": "284f83636221a59a4f5062aafd245f32c4b9a88f2489942440d9a2aa3a856ddd"
+  "sourceHash": "abf03ebd70b7b0ca5fd78f881ff112b189dc818dbcd72749c3762170f96a317d"
 }

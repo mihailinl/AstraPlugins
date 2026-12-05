@@ -1595,6 +1595,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "conversationId": {
               "type": "string",
               "id": 1
+            },
+            "explicit": {
+              "type": "bool",
+              "id": 2
             }
           }
         },
