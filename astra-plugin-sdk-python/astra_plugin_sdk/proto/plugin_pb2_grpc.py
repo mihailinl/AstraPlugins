@@ -4372,6 +4372,21 @@ class ConfigServiceStub(object):
                 request_serializer=plugin__pb2.GetModelsRequest.SerializeToString,
                 response_deserializer=plugin__pb2.GetModelsResponse.FromString,
                 _registered_method=True)
+        self.ListProviderRuleUpdates = channel.unary_unary(
+                '/astra.ConfigService/ListProviderRuleUpdates',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.ProviderRuleUpdates.FromString,
+                _registered_method=True)
+        self.ApplyProviderRuleUpdate = channel.unary_unary(
+                '/astra.ConfigService/ApplyProviderRuleUpdate',
+                request_serializer=plugin__pb2.ProviderRuleUpdateRef.SerializeToString,
+                response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
+        self.DismissProviderRuleUpdate = channel.unary_unary(
+                '/astra.ConfigService/DismissProviderRuleUpdate',
+                request_serializer=plugin__pb2.ProviderRuleUpdateRef.SerializeToString,
+                response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
         self.GetImageModels = channel.unary_unary(
                 '/astra.ConfigService/GetImageModels',
                 request_serializer=plugin__pb2.GetImageModelsRequest.SerializeToString,
@@ -4551,6 +4566,30 @@ class ConfigServiceServicer(object):
 
     def GetModels(self, request, context):
         """Get available AI models for a provider
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListProviderRuleUpdates(self, request, context):
+        """Signed provider rules (build feature ai-provider-rules): the newest verified rules document's
+        changes per provider the person set up and has not applied or put off. Empty in a build
+        without the feature, and while nothing newer than what is applied is held.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ApplyProviderRuleUpdate(self, request, context):
+        """Apply the newest document to one provider (its card's «Apply»). Refused, keyed, for a serial
+        that is not the newest verified one, and in a build without the feature.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DismissProviderRuleUpdate(self, request, context):
+        """«Not now»: hide the provider's card until a newer serial. Refused like Apply.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -4793,6 +4832,21 @@ def add_ConfigServiceServicer_to_server(servicer, server):
                     servicer.GetModels,
                     request_deserializer=plugin__pb2.GetModelsRequest.FromString,
                     response_serializer=plugin__pb2.GetModelsResponse.SerializeToString,
+            ),
+            'ListProviderRuleUpdates': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListProviderRuleUpdates,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.ProviderRuleUpdates.SerializeToString,
+            ),
+            'ApplyProviderRuleUpdate': grpc.unary_unary_rpc_method_handler(
+                    servicer.ApplyProviderRuleUpdate,
+                    request_deserializer=plugin__pb2.ProviderRuleUpdateRef.FromString,
+                    response_serializer=plugin__pb2.Empty.SerializeToString,
+            ),
+            'DismissProviderRuleUpdate': grpc.unary_unary_rpc_method_handler(
+                    servicer.DismissProviderRuleUpdate,
+                    request_deserializer=plugin__pb2.ProviderRuleUpdateRef.FromString,
+                    response_serializer=plugin__pb2.Empty.SerializeToString,
             ),
             'GetImageModels': grpc.unary_unary_rpc_method_handler(
                     servicer.GetImageModels,
@@ -5170,6 +5224,87 @@ class ConfigService(object):
             '/astra.ConfigService/GetModels',
             plugin__pb2.GetModelsRequest.SerializeToString,
             plugin__pb2.GetModelsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListProviderRuleUpdates(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/ListProviderRuleUpdates',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.ProviderRuleUpdates.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ApplyProviderRuleUpdate(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/ApplyProviderRuleUpdate',
+            plugin__pb2.ProviderRuleUpdateRef.SerializeToString,
+            plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DismissProviderRuleUpdate(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/DismissProviderRuleUpdate',
+            plugin__pb2.ProviderRuleUpdateRef.SerializeToString,
+            plugin__pb2.Empty.FromString,
             options,
             channel_credentials,
             insecure,

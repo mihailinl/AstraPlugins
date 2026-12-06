@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 2b8e594198d3bc354a09d95793dca0dba7d39d6fa821310c59b917b6565469bd
+// surface-sha256: c264634d927512569c3c9d694dafd4e58715c513db095e16b06610ceb61531a1
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -448,6 +448,9 @@ message AstraEvent {
         // Astra Connect: a paired phone connected or left. `ConnectService.GetConnectStatus` is
         // the document (which phones are connected now); this is the doorbell.
         PhoneLinkEvent phone_link = 53;
+        // The provider rules cards changed: re-read ConfigService.ListProviderRuleUpdates. A
+        // doorbell (`ProviderRuleUpdatesChangedEvt`). Never delivered to plugins.
+        ProviderRuleUpdatesChangedEvt provider_rule_updates_changed = 54;
     }
 
     // Which set of capabilities the daemon could serve when this event was
@@ -2847,6 +2850,18 @@ service ConfigService {
     // Get available AI models for a provider
     rpc GetModels(GetModelsRequest) returns (GetModelsResponse);
 
+    // Signed provider rules (build feature ai-provider-rules): the newest verified rules document's
+    // changes per provider the person set up and has not applied or put off. Empty in a build
+    // without the feature, and while nothing newer than what is applied is held.
+    rpc ListProviderRuleUpdates(Empty) returns (ProviderRuleUpdates);
+
+    // Apply the newest document to one provider (its card's «Apply»). Refused, keyed, for a serial
+    // that is not the newest verified one, and in a build without the feature.
+    rpc ApplyProviderRuleUpdate(ProviderRuleUpdateRef) returns (Empty);
+
+    // «Not now»: hide the provider's card until a newer serial. Refused like Apply.
+    rpc DismissProviderRuleUpdate(ProviderRuleUpdateRef) returns (Empty);
+
     // The IMAGE models a provider draws with, for the image-generation picker —
     // a different list from GetModels, whose models are chat models. For
     // `astra` it is the server's own list with this account's prices and
@@ -3990,6 +4005,49 @@ message GetModelsRequest {
     string provider = 1;  // astra, openai, claude, gemini, ollama, lmstudio, custom
     string api_base_url = 2;  // current unsaved UI value; empty -> provider default
 }
+
+// The provider rules cards (ConfigService.ListProviderRuleUpdates).
+message ProviderRuleUpdates {
+    repeated ProviderRuleUpdate updates = 1;
+}
+
+// One provider's card: what the newest signed rules document changes for it.
+message ProviderRuleUpdate {
+    string provider_id = 1;
+
+    // The provider's name, in the person's language.
+    string provider_name = 2;
+    uint64 serial = 3;
+
+    // RFC 3339; empty when unknown.
+    string issued_at = 4;
+    repeated ProviderRuleChange changes = 5;
+
+    // The raw JSON «Show JSON» shows: the changes with raw values and the provider's new section.
+    string diff_json = 6;
+}
+
+// One fact that changes. Labels and values are already in the person's language.
+message ProviderRuleChange {
+    // Empty for the provider's default model.
+    string model_id = 1;
+
+    // default_model | listed | name | context_window | max_output | temperature | efforts
+    string field = 2;
+    string field_label = 3;
+    string before = 4;
+    string after = 5;
+}
+
+// Which card an Apply or «Not now» answers.
+message ProviderRuleUpdateRef {
+    string provider_id = 1;
+    uint64 serial = 2;
+}
+
+// The provider rules cards changed (a newer document arrived, or one was applied or put off):
+// re-read ConfigService.ListProviderRuleUpdates. Empty by design: the list is the document.
+message ProviderRuleUpdatesChangedEvt {}
 
 message GetModelsResponse {
     repeated ModelInfo models = 1;
