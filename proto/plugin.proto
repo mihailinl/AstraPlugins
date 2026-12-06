@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 4cc0583d9aef6c841dd1cb6e2c58f50c3a1bab6b26b2da5a9d1bd1cbf0223f5c
+// surface-sha256: 2d4b63eb7c88e1fa8f8ed80a07d830eb5fe9624b99c9c9f3d5ac7ea2c72a5c9c
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -4632,6 +4632,11 @@ message TtsProviderInfo {
     // Whether this provider needs an explicit one-time install/activation action.
     // Independent of subscription: a free local voice may still need a download.
     bool requires_activation = 13;
+
+    // An i18n key for a line under the voice search box ("" = none): what the
+    // box accepts beyond a name. Fish Audio with the user's own key takes a voice
+    // id or a fish.audio link there; a provider that cannot does not claim it.
+    string voice_search_hint = 14;
 }
 
 message TtsProvidersResponse {

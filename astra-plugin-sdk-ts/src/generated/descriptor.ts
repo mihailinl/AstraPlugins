@@ -7945,6 +7945,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "requiresActivation": {
               "type": "bool",
               "id": 13
+            },
+            "voiceSearchHint": {
+              "type": "string",
+              "id": 14
             }
           }
         },
