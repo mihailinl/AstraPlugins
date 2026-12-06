@@ -6751,6 +6751,14 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "rule": "repeated",
               "type": "ModelInfo",
               "id": 1
+            },
+            "source": {
+              "type": "string",
+              "id": 2
+            },
+            "notice": {
+              "type": "string",
+              "id": 3
             }
           }
         },

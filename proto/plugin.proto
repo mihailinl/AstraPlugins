@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 239c1c55c1415de0617cc656eb4cf9214b82434c90c82f9884669c6a0cce7e79
+// surface-sha256: 2b8e594198d3bc354a09d95793dca0dba7d39d6fa821310c59b917b6565469bd
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -3993,6 +3993,14 @@ message GetModelsRequest {
 
 message GetModelsResponse {
     repeated ModelInfo models = 1;
+
+    // Where the list came from: "vendor" (asked from the provider), "cache" (the last list saved
+    // from it), "catalogue" (the rules' own list). A build without ai-vendor-listing never says "cache".
+    string source = 2;
+
+    // What to tell the person under the picker, already in their language; empty when fine
+    // ("the key was refused", "showing the saved list").
+    string notice = 3;
 }
 
 message GetImageModelsRequest {
