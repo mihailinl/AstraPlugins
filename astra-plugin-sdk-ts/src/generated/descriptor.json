@@ -7937,6 +7937,10 @@
             "requiresActivation": {
               "type": "bool",
               "id": 13
+            },
+            "voiceSearchHint": {
+              "type": "string",
+              "id": 14
             }
           }
         },
