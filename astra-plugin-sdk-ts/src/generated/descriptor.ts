@@ -1722,13 +1722,15 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "arrival": {
               "type": "string",
               "id": 10
-            },
-            "taintingPlugins": {
-              "rule": "repeated",
-              "type": "string",
-              "id": 11
             }
-          }
+          },
+          "reserved": [
+            [
+              11,
+              11
+            ],
+            "tainting_plugins"
+          ]
         },
         "SubmitUserMessageResponse": {
           "fields": {
@@ -1771,13 +1773,15 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "sourceId": {
               "type": "string",
               "id": 4
-            },
-            "taintingPlugins": {
-              "rule": "repeated",
-              "type": "string",
-              "id": 5
             }
-          }
+          },
+          "reserved": [
+            [
+              5,
+              5
+            ],
+            "tainting_plugins"
+          ]
         },
         "RegenerateAssistantMessageResponse": {
           "fields": {
@@ -1818,13 +1822,15 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "rule": "repeated",
               "type": "DocumentAttachment",
               "id": 7
-            },
-            "taintingPlugins": {
-              "rule": "repeated",
-              "type": "string",
-              "id": 8
             }
-          }
+          },
+          "reserved": [
+            [
+              8,
+              8
+            ],
+            "tainting_plugins"
+          ]
         },
         "EditUserMessageResponse": {
           "fields": {
@@ -3470,13 +3476,15 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "rule": "repeated",
               "type": "ImageAttachment",
               "id": 1
-            },
-            "taintingPlugins": {
-              "rule": "repeated",
-              "type": "string",
-              "id": 2
             }
-          }
+          },
+          "reserved": [
+            [
+              2,
+              2
+            ],
+            "tainting_plugins"
+          ]
         },
         "SetPushToTalkRequest": {
           "fields": {
@@ -3491,13 +3499,15 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "captureId": {
               "type": "string",
               "id": 3
-            },
-            "taintingPlugins": {
-              "rule": "repeated",
-              "type": "string",
-              "id": 4
             }
-          }
+          },
+          "reserved": [
+            [
+              4,
+              4
+            ],
+            "tainting_plugins"
+          ]
         },
         "CommandService": {
           "methods": {
@@ -11600,17 +11610,20 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "mayRestyle": {
               "type": "bool",
               "id": 5
-            },
-            "domAccessTrusted": {
-              "type": "bool",
-              "id": 6
-            },
-            "trustedFileDigests": {
-              "keyType": "string",
-              "type": "string",
-              "id": 7
             }
-          }
+          },
+          "reserved": [
+            [
+              6,
+              6
+            ],
+            [
+              7,
+              7
+            ],
+            "dom_access_trusted",
+            "trusted_file_digests"
+          ]
         },
         "AllUiContributionsResponse": {
           "fields": {
@@ -11622,18 +11635,20 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "capabilityEpoch": {
               "type": "string",
               "id": 2
-            },
-            "domTrustedIdlePluginIds": {
-              "rule": "repeated",
-              "type": "string",
-              "id": 3
-            },
-            "domIdlePluginIds": {
-              "rule": "repeated",
-              "type": "string",
-              "id": 4
             }
-          }
+          },
+          "reserved": [
+            [
+              3,
+              3
+            ],
+            [
+              4,
+              4
+            ],
+            "dom_trusted_idle_plugin_ids",
+            "dom_idle_plugin_ids"
+          ]
         },
         "PluginThemeContribution": {
           "fields": {

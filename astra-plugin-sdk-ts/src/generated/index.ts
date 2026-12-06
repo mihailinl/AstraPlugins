@@ -28,19 +28,26 @@ export const descriptor: ProtoDescriptorJson = descriptorJson as ProtoDescriptor
  */
 export const RESERVED_FIELD_NAMES: Readonly<Record<string, readonly string[]>> = {
   "astra.MoveOfferResponse": ["mode", "offer_text", "consent_text", "problem", "pressed_at", "offer_sha256", "consent_sha256"],
+  "astra.SubmitUserMessageRequest": ["tainting_plugins"],
+  "astra.RegenerateAssistantMessageRequest": ["tainting_plugins"],
+  "astra.EditUserMessageRequest": ["tainting_plugins"],
+  "astra.SetVoicePendingImagesRequest": ["tainting_plugins"],
+  "astra.SetPushToTalkRequest": ["tainting_plugins"],
   "astra.SemanticSettings": ["mode", "llm_model_id", "memory_enabled"],
   "astra.AiSettings": ["use_thinking"],
   "astra.AiProviderCredentialsMsg": ["api_key"],
   "astra.CustomAiProviderMsg": ["api_key"],
   "astra.HotkeySettings": ["toggle_listen", "stop_speaking", "open_chat"],
   "astra.SafetySettings": ["confirmation_timeout_seconds"],
+  "astra.PluginUiContributionWithMeta": ["dom_access_trusted", "trusted_file_digests"],
+  "astra.AllUiContributionsResponse": ["dom_trusted_idle_plugin_ids", "dom_idle_plugin_ids"],
 };
 
 /** Repo-relative path of the proto this descriptor was generated from. */
 export const PROTO_SOURCE = "proto/plugin.proto";
 
 /** SHA-256 of that proto file, so a drifted descriptor is detectable in CI. */
-export const PROTO_SHA256 = "7cba049bd3c8cb6f6650f28de64616060442f520c169c3aadf4b3302d53c448c";
+export const PROTO_SHA256 = "b70efba72c377589db86eb7c8dc6394280e6d3e787da57e4386317df79c9cfb4";
 
 /** The protobuf package every Astra service lives in. */
 export const PROTO_PACKAGE = "astra";

@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 2d4b63eb7c88e1fa8f8ed80a07d830eb5fe9624b99c9c9f3d5ac7ea2c72a5c9c
+// surface-sha256: 239c1c55c1415de0617cc656eb4cf9214b82434c90c82f9884669c6a0cce7e79
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -1169,9 +1169,7 @@ message Conversation {
     string held_by = 18;
 
     // WHAT held it, so the window says why: "command" — work from a Workshop
-    // command the person has not approved (`held_by` is its name); "plugin_code"
-    // — a message the shell marked with `tainting_plugins` (`held_by` is those
-    // plugins' names, "" when the shell could not name them); "game" — work a
+    // command the person has not approved (`held_by` is its name); "game" — work a
     // voice message a linked game opened itself started (Astra Link's `talk`;
     // `held_by` names the game integration, "" when it is not known). "" when
     // not held.
@@ -1331,14 +1329,11 @@ message SubmitUserMessageRequest {
     // did: skew is free in both directions with no version probe.
     string arrival = 10;
 
-    // The display names of the plugins whose code ran in the window this message
-    // was sent from (W32 step 2). SET BY THE SHELL, never by the page: the
-    // Electron main process and the Tauri core write the window's latch here and
-    // overwrite whatever the page sent. Non-empty = the conversation is HELD
-    // before its turn runs (Conversation.held, held_source "plugin_code") and the
-    // turn runs held. An entry may be "" (a plugin the shell could not name).
-    // Empty = an ordinary message.
-    repeated string tainting_plugins = 11;
+    // 11 was `tainting_plugins`: the shell's stamp of the dom_access plugins whose
+    // script ran in the sending window, which held the conversation. Retired
+    // 2026-12-05 with the shell's authority dialog.
+    reserved 11;
+    reserved "tainting_plugins";
 }
 
 message SubmitUserMessageResponse {
@@ -1371,9 +1366,8 @@ message RegenerateAssistantMessageRequest {
     string assistant_message_id = 2;
     bool voice_enabled = 3;
     string source_id = 4;
-
-    // SubmitUserMessageRequest.tainting_plugins: the re-run turn is held the same way.
-    repeated string tainting_plugins = 5;
+    reserved 5;  // was tainting_plugins (retired 2026-12-05)
+    reserved "tainting_plugins";
 }
 
 message RegenerateAssistantMessageResponse {
@@ -1391,9 +1385,8 @@ message EditUserMessageRequest {
     bool voice_enabled = 5;
     string source_id = 6;
     repeated DocumentAttachment documents = 7;
-
-    // SubmitUserMessageRequest.tainting_plugins: the edited message's turn is held the same way.
-    repeated string tainting_plugins = 8;
+    reserved 8;  // was tainting_plugins (retired 2026-12-05)
+    reserved "tainting_plugins";
 }
 
 message EditUserMessageResponse {
@@ -2426,11 +2419,8 @@ message SetVoiceConversationRequest {
 
 message SetVoicePendingImagesRequest {
     repeated ImageAttachment images = 1;
-
-    // SubmitUserMessageRequest.tainting_plugins, set by the shell: the next
-    // spoken turn these pictures ride — wake word, hotkey or push-to-talk — is
-    // held the same way. Kept beside the images and dropped with them.
-    repeated string tainting_plugins = 2;
+    reserved 2;  // was tainting_plugins (retired 2026-12-05)
+    reserved "tainting_plugins";
 }
 
 message SetPushToTalkRequest {
@@ -2444,11 +2434,8 @@ message SetPushToTalkRequest {
 
     // Client-generated UUID, echoed on capture events. Empty for older clients.
     string capture_id = 3;
-
-    // SubmitUserMessageRequest.tainting_plugins, set by the shell on the press and
-    // on the release: the turn this capture's transcript starts is held the same
-    // way. A press that carries it needs a capture_id.
-    repeated string tainting_plugins = 4;
+    reserved 4;  // was tainting_plugins (retired 2026-12-05)
+    reserved "tainting_plugins";
 }
 
 // ============ Command Service ============
@@ -7589,22 +7576,10 @@ message PluginUiContributionWithMeta {
     // lowering its own `--z-plugin-front` (`astra-ui/src/lib/pluginRestyle.ts`).
     bool may_restyle = 5;
 
-    // Whether this plugin's DOM script is TRUSTED, so the shell's authority gate
-    // does not latch the window it runs in: dom_access, installed from the
-    // Registry, its publisher's signed tier is verified or astra_team, and the
-    // installed release is marked reviewed (`capability_ceiling::dom_access_trusted`).
-    // The daemon decides; a shell reads it in its main process from this answer.
-    bool dom_access_trusted = 6;
-
-    // The reviewed bytes of a TRUSTED plugin: every file under ui/ of the installed
-    // release, path relative to the plugin's directory ("ui/main.js") -> lowercase
-    // hex sha256, as the daemon recorded them at install (the trust record's
-    // `files`). Empty unless dom_access_trusted. A shell serves a plugin file as
-    // trusted only when the bytes it is about to serve hash to the digest listed
-    // for that exact path; a file that is there with other bytes, unlisted or
-    // unreadable latches the window like an untrusted script. A missing file is a
-    // 404 and latches nothing (nothing runs from it).
-    map<string, string> trusted_file_digests = 7;
+    // 6 and 7 were dom_access_trusted and trusted_file_digests, read only by the
+    // shells' authority gate (retired 2026-12-05).
+    reserved 6, 7;
+    reserved "dom_access_trusted", "trusted_file_digests";
 }
 
 message AllUiContributionsResponse {
@@ -7613,17 +7588,10 @@ message AllUiContributionsResponse {
     // Capability document — see ActionTypeDefinitionsResponse.
     string capability_epoch = 2;
 
-    // Ids of the dom_access plugins that are enabled, verified and TRUSTED
-    // (dom_access_trusted) but not running right now (a crash, its own update, a
-    // restart). They have no contribution in this answer, yet their script may
-    // still be in a window: a shell must not read their absence as "turned off".
-    repeated string dom_trusted_idle_plugin_ids = 3;
-
-    // Ids of EVERY enabled dom_access plugin that is not running, trusted or not
-    // (a superset of the list above). Used only to tell "the last dom_access
-    // plugin is gone" from "one is down for a moment": a crash loop of an
-    // untrusted plugin must not reload the window.
-    repeated string dom_idle_plugin_ids = 4;
+    // 3 and 4 were the idle dom_access plugin lists, read only by the shells'
+    // authority gate (retired 2026-12-05).
+    reserved 3, 4;
+    reserved "dom_trusted_idle_plugin_ids", "dom_idle_plugin_ids";
 }
 
 message PluginThemeContribution {
