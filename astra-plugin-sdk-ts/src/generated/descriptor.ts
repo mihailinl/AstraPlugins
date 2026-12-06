@@ -386,7 +386,8 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
                 "conversationHoldChanged",
                 "voiceConversationMoved",
                 "phoneTransfer",
-                "phoneLink"
+                "phoneLink",
+                "providerRuleUpdatesChanged"
               ]
             }
           },
@@ -586,6 +587,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "phoneLink": {
               "type": "PhoneLinkEvent",
               "id": 53
+            },
+            "providerRuleUpdatesChanged": {
+              "type": "ProviderRuleUpdatesChangedEvt",
+              "id": 54
             },
             "capabilityEpoch": {
               "type": "string",
@@ -4454,6 +4459,18 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "requestType": "GetModelsRequest",
               "responseType": "GetModelsResponse"
             },
+            "ListProviderRuleUpdates": {
+              "requestType": "Empty",
+              "responseType": "ProviderRuleUpdates"
+            },
+            "ApplyProviderRuleUpdate": {
+              "requestType": "ProviderRuleUpdateRef",
+              "responseType": "Empty"
+            },
+            "DismissProviderRuleUpdate": {
+              "requestType": "ProviderRuleUpdateRef",
+              "responseType": "Empty"
+            },
             "GetImageModels": {
               "requestType": "GetImageModelsRequest",
               "responseType": "GetImageModelsResponse"
@@ -6744,6 +6761,83 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "id": 2
             }
           }
+        },
+        "ProviderRuleUpdates": {
+          "fields": {
+            "updates": {
+              "rule": "repeated",
+              "type": "ProviderRuleUpdate",
+              "id": 1
+            }
+          }
+        },
+        "ProviderRuleUpdate": {
+          "fields": {
+            "providerId": {
+              "type": "string",
+              "id": 1
+            },
+            "providerName": {
+              "type": "string",
+              "id": 2
+            },
+            "serial": {
+              "type": "uint64",
+              "id": 3
+            },
+            "issuedAt": {
+              "type": "string",
+              "id": 4
+            },
+            "changes": {
+              "rule": "repeated",
+              "type": "ProviderRuleChange",
+              "id": 5
+            },
+            "diffJson": {
+              "type": "string",
+              "id": 6
+            }
+          }
+        },
+        "ProviderRuleChange": {
+          "fields": {
+            "modelId": {
+              "type": "string",
+              "id": 1
+            },
+            "field": {
+              "type": "string",
+              "id": 2
+            },
+            "fieldLabel": {
+              "type": "string",
+              "id": 3
+            },
+            "before": {
+              "type": "string",
+              "id": 4
+            },
+            "after": {
+              "type": "string",
+              "id": 5
+            }
+          }
+        },
+        "ProviderRuleUpdateRef": {
+          "fields": {
+            "providerId": {
+              "type": "string",
+              "id": 1
+            },
+            "serial": {
+              "type": "uint64",
+              "id": 2
+            }
+          }
+        },
+        "ProviderRuleUpdatesChangedEvt": {
+          "fields": {}
         },
         "GetModelsResponse": {
           "fields": {
