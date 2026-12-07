@@ -419,6 +419,7 @@ One release, `signed.plugins[].releases[]`, is:
 | `capabilities` | array of unique strings | optional: the daemon's capability names, verbatim, sorted |
 | `permissions` | object | optional: the manifest's `[permissions]` section, copied through unchanged. The one open object in this document (`additionalProperties: true`): its ids are the app's vocabulary, so an id this schema has never heard of is carried rather than refused. `schema/version-v1.json` says what the daemon reads from it |
 | `changelog_url` | string, `^https://` | optional: copied through from the version file |
+| `notes_file` | object, `signed.plugins[].releases[].notes_file` | optional: what changed in this release, as a content-addressed UTF-8 markdown file beside the catalogue: the body of the GitHub Release that `release` names, recorded in the version file at ingest like `published_at`, so a later edit of that Release is not followed. Absent when the body is empty, and on a `direct` release. A client shows it to a person deciding whether to update, and shows nothing when it is absent or fails its checks |
 | `staging` | boolean | optional: `true` on a release that exists on paper and has no artifact digest yet; never written as `false` |
 | `staging_reason` | string | optional: written only beside `staging: true`, copied through from the version file |
 | `review` | `unreviewed` or `reviewed` | optional: the review mark, copied byte for byte from the version file. Present on every release published since the registry adopted contract 3.0.0, absent from older ones. `reviewed` means an Astra moderator read that version, and nothing more. A reader treats any other value, or a non-string, as not reviewed and never refuses the document for it |
@@ -444,6 +445,14 @@ One artifact, `signed.plugins[].releases[].artifacts.<platform>`, is:
 | `filename` | string, ending `.astraplugin` | required |
 | `sha256` | string, 64 lowercase hex digits | optional: the SHA-256 of the whole `.astraplugin` file (§5.2). Absent only on a staging release, which is uninstallable by construction |
 | `size` | integer, 1 byte to 256 MiB | optional: that file's length in bytes (§5.2) |
+
+Заметки к одной версии в виде файла, `signed.plugins[].releases[].notes_file`:
+
+| member | type | rule |
+|---|---|---|
+| `path` | string, `^assets/[0-9a-f]{64}\.md$` | required: relative to the URL `index.json` was fetched from, never carrying a host; its hex is `sha256` |
+| `sha256` | string, 64 lowercase hex | required: the SHA-256 of the file's bytes |
+| `size` | integer, 1 to 8192 | required: the file's length in bytes; a client reads no more than this. The bytes are UTF-8 GitHub-flavoured markdown. Before the cut the registry turns CRLF and CR into LF, removes every C0 control except LF and TAB as well as DEL and the C1 controls U+0080–U+009F, and replaces lone surrogates and Unicode noncharacters with U+FFFD (contract 6.47.1); a Release body longer than 8192 bytes is cut at the last line break inside the limit — or, when the first 8192 bytes hold no line break, at the last UTF-8 character boundary inside them — and trimmed again. A client shows it as plain text only: no markdown or HTML rendering, no clickable links, no images, and only from a file that passed these checks (contract 6.47.0, CLIENT-107) |
 
 A publisher record, `signed.publishers.<owner>`, is what the registry knows about the account behind a listing, keyed by that account's GitHub login. It is inside `signed`, so the signature a client already checks covers it — a badge is a claim the registry makes, and a claim outside the signature is one whoever serves the bytes could invent:
 
