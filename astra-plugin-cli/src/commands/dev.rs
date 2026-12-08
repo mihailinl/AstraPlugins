@@ -176,6 +176,7 @@ fn widgets_hint(manifest: &toml::Value) -> Vec<String> {
         .and_then(|n| n.as_str())
         .unwrap_or_default();
     let mut lines = Vec::new();
+    let (mut bar, mut island) = (false, false);
     for widget in widgets {
         let name = widget
             .get("name")
@@ -186,17 +187,26 @@ fn widgets_hint(manifest: &toml::Value) -> Vec<String> {
             .and_then(|f| f.as_array())
             .map(|f| f.iter().filter_map(|f| f.as_str()).collect())
             .unwrap_or_default();
+        bar |= formats.iter().any(|f| f.starts_with("bar."));
+        island |= formats.iter().any(|f| f.starts_with("island."));
         lines.push(format!(
             "  Widget: «{name} · {plugin}» ({})",
             formats.join(", ")
         ));
     }
-    if !lines.is_empty() {
-        lines.push(
-            "  Astra draws a widget once it is on the bar: Settings → Astra taskbar → On the bar. \
-             Each reload redraws it there; a tree Astra refuses is explained in the log below."
-                .into(),
-        );
+    let mut places = Vec::new();
+    if bar {
+        places.push("on the bar: Settings → Astra taskbar → On the bar");
+    }
+    if island {
+        places.push("on the island's Home: right-click Home → Add");
+    }
+    if !places.is_empty() {
+        lines.push(format!(
+            "  Astra draws a widget once it is placed {}. \
+             Each reload redraws it there; a tree Astra refuses is explained in the log below.",
+            places.join(", or ")
+        ));
     }
     lines
 }
@@ -424,6 +434,24 @@ formats = ["bar.m", "flyout"]
         let hint = widgets_hint(&manifest);
         assert_eq!(hint[0], "  Widget: «Focus timer · Focus» (bar.m, flyout)");
         assert!(hint[1].contains("Settings → Astra taskbar"), "{hint:?}");
+        assert!(!hint[1].contains("island"), "{hint:?}");
+
+        let both: toml::Value = toml::from_str(
+            r#"
+[plugin]
+id = "focus"
+name = "Focus"
+
+[[native_widgets]]
+id = "focus"
+name = "Focus timer"
+formats = ["bar.m", "island.s"]
+"#,
+        )
+        .unwrap();
+        let hint = widgets_hint(&both);
+        assert!(hint[1].contains("Settings → Astra taskbar"), "{hint:?}");
+        assert!(hint[1].contains("island's Home"), "{hint:?}");
 
         let plain: toml::Value = toml::from_str("[plugin]\nid = \"x\"\nname = \"X\"\n").unwrap();
         assert!(widgets_hint(&plain).is_empty());
