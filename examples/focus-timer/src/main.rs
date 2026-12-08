@@ -22,7 +22,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use astra_plugin_sdk::native_widget::{Styled, canvas, div, icon, linear_gradient, text};
+use astra_plugin_sdk::native_widget::{Div, Styled, canvas, div, icon, linear_gradient, text};
 use astra_plugin_sdk::prelude::*;
 
 /// One focus session, and what the ring's whole turn stands for.
@@ -136,6 +136,55 @@ fn arc(share: f32) -> Option<String> {
     ))
 }
 
+/// The ring of a dial `d` px across, its line `line` px wide: the whole track and the
+/// lit arc for `share` of the time left (none when nothing is left), as `arc` draws the
+/// bar's 32 px ring.
+fn dial_paths(d: f32, line: f32, share: f32) -> (String, Option<String>) {
+    let c = d / 2.0;
+    let r = c - line / 2.0 - 0.5;
+    let top = c - r;
+    let track = format!("M{c} {top} A{r} {r} 0 1 1 {:.2} {top}", c - 0.01);
+    if share.is_nan() || share <= 0.0005 {
+        return (track, None);
+    }
+    if share >= 0.9995 {
+        return (track.clone(), Some(track));
+    }
+    let (x, y) = on_circle(c, c, r, share);
+    let lit = format!(
+        "M{c} {top} A{r} {r} 0 {} 1 {x:.2} {y:.2}",
+        u8::from(share > 0.5)
+    );
+    (track, Some(lit))
+}
+
+/// The island's dial: the ring with the time left in its middle.
+fn dial(d: f32, line: f32, size: f32, left: Duration, share: f32) -> Div {
+    let (track, lit) = dial_paths(d, line, share);
+    let mut ring = canvas().w(d).h(d).stroke(track, line, "#ffffff40");
+    if let Some(lit) = lit {
+        ring = ring.stroke(lit, line, "#ffffff");
+    }
+    div().relative().w(d).h(d).flex_none().child(ring).child(
+        div()
+            .absolute()
+            .top(0.0)
+            .left(0.0)
+            .w(d)
+            .h(d)
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .child(
+                text(mm_ss(left))
+                    .text_size(size)
+                    .line_height(size + 4.0)
+                    .font_weight(600)
+                    .text_color("#ffffff"),
+            ),
+    )
+}
+
 /// The widget at `now`: the approved design, with the timer's state in it.
 fn draw(timer: &Timer, now: Instant) -> Widget {
     let left = timer.left_at(now);
@@ -196,7 +245,80 @@ fn draw(timer: &Timer, now: Instant) -> Widget {
                         .text_color("#ffe1d8"),
                 ),
         );
-    Widget::new(WIDGET).bar_m(bar)
+    // The island's two sizes: a click starts or pauses, the wheel sets the time while paused,
+    // as on the bar.
+    let label = |size: f32, line: f32| {
+        text("Focus")
+            .text_size(size)
+            .line_height(line)
+            .font_weight(600)
+            .text_color("#ffffff")
+    };
+    let small = div()
+        .flex_col()
+        .items_center()
+        .gap(4.0)
+        .p(10.0)
+        .w_full()
+        .h_full()
+        .bg(linear_gradient(140.0, "#ff7a59", "#f2416b"))
+        .hover(|s| s.opacity(0.94))
+        .active(|s| s.opacity(0.86))
+        .on_click("toggle")
+        .on_wheel("adjust")
+        .child(label(12.0, 14.0))
+        .child(dial(84.0, 4.0, 18.0, left, share));
+    let state = if timer.running() {
+        "Running"
+    } else if left.is_zero() {
+        "Done"
+    } else {
+        "Paused"
+    };
+    let medium = div()
+        .flex()
+        .items_center()
+        .gap(16.0)
+        .pl(14.0)
+        .pr(16.0)
+        .w_full()
+        .h_full()
+        .bg(linear_gradient(120.0, "#ff7a59", "#f2416b"))
+        .hover(|s| s.opacity(0.94))
+        .active(|s| s.opacity(0.86))
+        .on_click("toggle")
+        .on_wheel("adjust")
+        .child(dial(100.0, 5.0, 22.0, left, share))
+        .child(
+            div()
+                .flex_col()
+                .gap(6.0)
+                .flex_1()
+                .child(label(15.0, 18.0))
+                .child(
+                    text(state)
+                        .text_size(12.0)
+                        .line_height(14.0)
+                        .text_color("#ffe1d8"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(4.0)
+                        .mt(4.0)
+                        .child(icon(glyph).w(12.0).h(12.0).text_color("#ffffff"))
+                        .child(
+                            text(if timer.running() { "Pause" } else { "Start" })
+                                .text_size(12.0)
+                                .text_color("#ffffff"),
+                        ),
+                ),
+        );
+    Widget::new(WIDGET)
+        .bar_m(bar)
+        .island_s(small)
+        .island_m(medium)
 }
 
 /// The widget now if the timer runs (a run that has just reached zero is drawn stopped).
@@ -334,11 +456,17 @@ mod tests {
         // 16:05 left — 0.64 of the ring, as the design was drawn.
         let tree = tree(&timer, t0 + (FOCUS - Duration::from_secs(965)));
         assert_eq!(tree["v"], 1);
+        let formats: Vec<&String> = tree["trees"].as_object().unwrap().keys().collect();
         assert_eq!(
-            tree["trees"].as_object().unwrap().len(),
-            1,
-            "bar.m only, the format plugin.toml lists"
+            formats,
+            ["bar.m", "island.m", "island.s"],
+            "the formats plugin.toml lists"
         );
+        for island in ["island.s", "island.m"] {
+            let root = &tree["trees"][island];
+            assert_eq!(root["on_click"], "toggle", "{island}");
+            assert_eq!(root["on_wheel"], "adjust", "{island}");
+        }
         let root = &tree["trees"]["bar.m"];
         assert_eq!(root["on_click"], "toggle");
         assert_eq!(root["on_wheel"], "adjust");
@@ -433,6 +561,6 @@ mod tests {
     fn the_widget_is_the_one_the_manifest_lists() {
         let manifest = include_str!("../plugin.toml");
         assert!(manifest.contains(&format!("id = \"{WIDGET}\"")));
-        assert!(manifest.contains("formats = [\"bar.m\"]"));
+        assert!(manifest.contains("formats = [\"bar.m\", \"island.s\", \"island.m\"]"));
     }
 }

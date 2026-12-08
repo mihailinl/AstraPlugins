@@ -1,11 +1,14 @@
 # Focus Timer
 
-A 25-minute focus timer that sits on Astra's taskbar.
+A 25-minute focus timer that sits on Astra's taskbar and on the island's Home.
 
 ## What it does
 
 It puts one widget on the bar, 120 × 48: a ring with a play or pause sign in
-it, the time left as `mm:ss`, and the word *Focus*.
+it, the time left as `mm:ss`, and the word *Focus*. On the island's Home it is a
+dial with the time left in its middle, in two sizes the person picks there: 2 × 2
+cells (124 × 128) or 4 × 2 (256 × 128, with the timer's state and what a click
+does next).
 
 - **Click it** to start the timer, and again to pause it. The ring empties as
   the time runs out. At `00:00` it stops; the next click starts a fresh 25
@@ -25,7 +28,7 @@ An older Astra refuses the manifest. Nothing else: no network, no files, no
 account.
 
 After installing it, turn the widget on in **Settings → Astra taskbar → On the
-bar**.
+bar**, or put it on the island's Home: right-click Home, **Add**, *Focus timer*.
 
 ## Capabilities it asks for, and why
 

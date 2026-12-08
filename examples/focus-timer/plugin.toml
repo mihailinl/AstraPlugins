@@ -13,13 +13,14 @@ command = "target/release/focus_timer"
 [capabilities]
 native_widgets = true
 
-# The widget this plugin draws on Astra's taskbar. `formats` are the trees it
-# sends: bar.m is 120 x 48. An Astra older than the release that added native
-# widgets cannot read this manifest.
+# The widget this plugin draws on Astra's taskbar and on the island's Home. `formats`
+# are the trees it sends: bar.m is 120 x 48 on the taskbar; island.s (124 x 128) and
+# island.m (256 x 128) are the sizes the person can give it on Home. An Astra older
+# than the release that added native widgets cannot read this manifest.
 [[native_widgets]]
 id = "focus"
 name = "Focus timer"
-formats = ["bar.m"]
+formats = ["bar.m", "island.s", "island.m"]
 
 # `[permissions]` is the other direction: which host RPCs the plugin may call
 # out to. Default-deny, and this plugin calls none — drawing its widget and
