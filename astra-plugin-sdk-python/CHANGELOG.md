@@ -26,7 +26,7 @@ are removable in.
   `Widget` and `NativeWidgetPublisher`; `Plugin.native_widgets` (publish the whole set) and the
   `native_widget_action(action)` hook; harness `native_widgets()` / `native_widget_action(...)`.
   One tree is written the same way by all three SDKs
-  (`testdata/native-widget/kitchen-sink.json`). Astra reads the trees on its `feat/dock` branch, in no Astra release yet; the proto here is synced from that branch, and `ASTRA_PROTO.lock` moves when it reaches Astra's `main`.
+  (`testdata/native-widget/kitchen-sink.json`). Formats: `bar.s` / `bar.m` / `bar.l` (the taskbar), `island.s` / `island.m` / `island.l` (2 × 2, 4 × 2 and 4 × 4 cells of the island's Home grid) and `flyout`. Astra reads the trees on its `feat/dock` branch, in no Astra release yet; the proto here is synced from that branch, and `ASTRA_PROTO.lock` moves when it reaches Astra's `main`.
 
 ## [0.6.5] — 2026-11-14
 

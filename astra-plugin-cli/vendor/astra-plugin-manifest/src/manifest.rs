@@ -292,9 +292,12 @@ pub struct BuildSection {
     pub requirements_lock: String,
 }
 
-/// Where a native widget can be drawn: the bar's three sizes, the island's Home tile, and the
-/// card a click opens above the widget (`astra_core::native_widget::Format`).
-pub const NATIVE_WIDGET_FORMATS: &[&str] = &["bar.s", "bar.m", "bar.l", "island.tile", "flyout"];
+/// Where a native widget can be drawn: the bar's three sizes, the island Home grid's three
+/// (2 × 2, 4 × 2 and 4 × 4 cells), and the card a click opens beside the widget
+/// (`astra_core::native_widget::Format`).
+pub const NATIVE_WIDGET_FORMATS: &[&str] = &[
+    "bar.s", "bar.m", "bar.l", "island.s", "island.m", "island.l", "flyout",
+];
 
 /// One widget a plugin draws (`[[native_widgets]]`).
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -339,7 +342,7 @@ impl NativeWidgetDecl {
         }
         if !self.formats.iter().any(|f| f != "flyout") {
             anyhow::bail!(
-                "native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.tile)",
+                "native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.s, island.m, island.l)",
                 self.id
             );
         }

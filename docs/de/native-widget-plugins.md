@@ -81,8 +81,10 @@ Ein Plugin listet höchstens 16 Widgets. Jedes Format ist eine Größe:
 | `bar.s` | die Taskleiste | 48 × 48 |
 | `bar.m` | die Taskleiste | 120 × 48 |
 | `bar.l` | die Taskleiste | 240 × 48 |
-| `island.tile` | eine Kachel auf der Startseite des Insel-Panels | 160 × 160 |
-| `flyout` | eine Karte über dem Widget, geöffnet durch einen Klick, dessen Aktion `flyout` ist | 320 breit; so hoch wie das `h` seiner Wurzel, 80–480 (240 ohne); was nicht passt, wird abgeschnitten |
+| `island.s` | ein Widget auf der Startseite des Insel-Panels: 2 × 2 ihrer Zellen | 124 × 128 |
+| `island.m` | ebenso, 4 × 2 Zellen | 256 × 128 |
+| `island.l` | ebenso, 4 × 4 Zellen | 256 × 264 |
+| `flyout` | eine Karte, geöffnet durch einen Klick, dessen Aktion `flyout` ist: über dem Widget in der Taskleiste, daneben auf der Insel | 320 breit; so hoch wie das `h` seiner Wurzel, 80–480 (240 ohne); was nicht passt, wird abgeschnitten |
 
 Die Taskleiste zeichnet einen Leistenbaum pro Widget: `bar.m`, wenn es einen
 gibt, sonst `bar.l`, sonst `bar.s`. Ein Baum für ein Format, das das Manifest
@@ -169,7 +171,7 @@ eines progress, ein Canvas-Pfad —, darf sie auch ein gerader Verlauf sein,
 `linear_gradient(angle, from, to)` (TypeScript `linearGradient`), mit dem Winkel
 in Grad, wie CSS ihn liest: 0 zeigt nach oben, 90 nach rechts.
 
-Ein Flyout und eine Inselkachel werden auf Astras eigener Karte gezeichnet, in
+Ein Flyout und ein Widget auf der Insel werden auf Astras eigener Karte gezeichnet, in
 seinem Theme, und ihr Text ist `ink`, solange ein Baum nichts anderes sagt; die
 Farben Astras lesen sich dort also gut. Auf der Leiste malt das Widget seinen
 eigenen Hintergrund, und die Farben Astras sind die der Leiste.

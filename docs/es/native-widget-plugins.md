@@ -81,8 +81,10 @@ Un plugin lista como mucho 16 widgets. Cada formato es un tamaño:
 | `bar.s` | la barra de tareas | 48 × 48 |
 | `bar.m` | la barra de tareas | 120 × 48 |
 | `bar.l` | la barra de tareas | 240 × 48 |
-| `island.tile` | un mosaico en el Inicio del panel de la isla | 160 × 160 |
-| `flyout` | una tarjeta encima del widget, abierta por un clic cuya acción es `flyout` | 320 de ancho; tan alta como el `h` de su raíz, 80–480 (240 sin él); lo que no cabe se recorta |
+| `island.s` | un widget en el Inicio del panel de la isla: 2 × 2 de sus celdas | 124 × 128 |
+| `island.m` | lo mismo, 4 × 2 celdas | 256 × 128 |
+| `island.l` | lo mismo, 4 × 4 celdas | 256 × 264 |
+| `flyout` | una tarjeta abierta por un clic cuya acción es `flyout`: encima del widget en la barra de tareas, a su lado en la isla | 320 de ancho; tan alta como el `h` de su raíz, 80–480 (240 sin él); lo que no cabe se recorta |
 
 La barra de tareas dibuja un árbol de barra por widget: `bar.m` si lo hay, si no
 `bar.l`, si no `bar.s`. Un árbol para un formato que el manifiesto no lista para
@@ -167,7 +169,7 @@ progress, un trazado de canvas — también puede ser un degradado recto,
 `linear_gradient(angle, from, to)` (TypeScript `linearGradient`), con el ángulo
 en grados tal como lo lee CSS: 0 apunta hacia arriba, 90 hacia la derecha.
 
-Un flyout y un mosaico de la isla se dibujan sobre la propia tarjeta de Astra,
+Un flyout y un widget de la isla se dibujan sobre la propia tarjeta de Astra,
 con su tema, y su texto es `ink` salvo que un árbol diga otra cosa, así que los
 colores de Astra se leen bien allí. En la barra el widget pinta su propio fondo,
 y los colores de Astra son los de la barra.

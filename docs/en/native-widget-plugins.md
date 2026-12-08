@@ -72,8 +72,10 @@ A plugin lists at most 16 widgets. Each format is a size:
 | `bar.s` | the taskbar | 48 × 48 |
 | `bar.m` | the taskbar | 120 × 48 |
 | `bar.l` | the taskbar | 240 × 48 |
-| `island.tile` | a tile on the Home of the island's panel | 160 × 160 |
-| `flyout` | a card above the widget, opened by a click whose action is `flyout` | 320 wide; its root's `h` high, 80–480 (240 without one); what does not fit is cut off |
+| `island.s` | a widget on the Home of the island's panel: 2 × 2 of its cells | 124 × 128 |
+| `island.m` | the same, 4 × 2 cells | 256 × 128 |
+| `island.l` | the same, 4 × 4 cells | 256 × 264 |
+| `flyout` | a card opened by a click whose action is `flyout`: above the widget on the taskbar, beside it on the island | 320 wide; its root's `h` high, 80–480 (240 without one); what does not fit is cut off |
 
 The taskbar draws one bar tree per widget: `bar.m` if there is one, else
 `bar.l`, else `bar.s`. A tree for a format the manifest does not list for that
@@ -158,7 +160,7 @@ path — it may also be a straight gradient,
 `linear_gradient(angle, from, to)` (TypeScript `linearGradient`), with the angle
 in degrees as CSS reads it: 0 points up, 90 to the right.
 
-A flyout and an island tile are drawn on Astra's own card, in its theme, and
+A flyout and a widget on the island are drawn on Astra's own card, in its theme, and
 their text is `ink` unless a tree says otherwise, so the tokens read well there.
 On the bar the widget paints its own background, and the tokens are the bar's.
 

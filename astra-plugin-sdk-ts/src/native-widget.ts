@@ -670,7 +670,14 @@ export function clock(format: string): Clock {
 // ── A widget and its set ────────────────────────────────────────────────────
 
 /** The formats a widget draws, as `[[native_widgets]] formats` names them. */
-export type NativeWidgetFormat = "bar.s" | "bar.m" | "bar.l" | "island.tile" | "flyout";
+export type NativeWidgetFormat =
+  | "bar.s"
+  | "bar.m"
+  | "bar.l"
+  | "island.s"
+  | "island.m"
+  | "island.l"
+  | "flyout";
 
 /** One widget as the daemon receives it (`PluginNativeWidget`). */
 export interface NativeWidgetWire {
@@ -706,11 +713,19 @@ export class Widget {
   barL(tree: WidgetNode): this {
     return this.tree("bar.l", tree);
   }
-  /** 160 × 160 on the island's Home. */
-  islandTile(tree: WidgetNode): this {
-    return this.tree("island.tile", tree);
+  /** 124 × 128 on the island's Home: 2 × 2 of its cells. */
+  islandS(tree: WidgetNode): this {
+    return this.tree("island.s", tree);
   }
-  /** 320 wide, opened above the widget by the action {@link FLYOUT}; its root's `h` (80–480) is its height. */
+  /** 256 × 128 on the island's Home: 4 × 2 of its cells. */
+  islandM(tree: WidgetNode): this {
+    return this.tree("island.m", tree);
+  }
+  /** 256 × 264 on the island's Home: 4 × 4 of its cells. */
+  islandL(tree: WidgetNode): this {
+    return this.tree("island.l", tree);
+  }
+  /** 320 wide, opened above the widget on the bar (beside it on the island) by the action {@link FLYOUT}; its root's `h` (80–480) is its height. */
   flyout(tree: WidgetNode): this {
     return this.tree("flyout", tree);
   }

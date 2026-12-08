@@ -118,7 +118,8 @@ fn native_widgets_section(capabilities: &[&str]) -> String {
     r#"
 # The widgets this plugin draws on Astra's taskbar and island. `formats` are the
 # trees it sends: bar.s / bar.m / bar.l (48 px high, 48 / 120 / 240 wide),
-# island.tile (160 x 160) and flyout (opened above the widget by a click).
+# island.s / island.m / island.l (the island's Home grid: 124 x 128, 256 x 128,
+# 256 x 264) and flyout (opened by a click, above the widget on the bar).
 # An Astra older than the release that added native widgets cannot read this
 # manifest; once that release ships, name it as the minimum Astra under [plugin].
 [[native_widgets]]

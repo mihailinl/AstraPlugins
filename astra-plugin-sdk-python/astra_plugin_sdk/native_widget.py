@@ -768,13 +768,21 @@ class Widget:
         """240 × 48 on the taskbar."""
         return self._tree("bar.l", tree)
 
-    def island_tile(self, tree: Element) -> "Widget":
-        """160 × 160 on the island's Home."""
-        return self._tree("island.tile", tree)
+    def island_s(self, tree: Element) -> "Widget":
+        """124 × 128 on the island's Home: 2 × 2 of its cells."""
+        return self._tree("island.s", tree)
+
+    def island_m(self, tree: Element) -> "Widget":
+        """256 × 128 on the island's Home: 4 × 2 of its cells."""
+        return self._tree("island.m", tree)
+
+    def island_l(self, tree: Element) -> "Widget":
+        """256 × 264 on the island's Home: 4 × 4 of its cells."""
+        return self._tree("island.l", tree)
 
     def flyout(self, tree: Element) -> "Widget":
-        """320 wide, opened above the widget by the action :data:`FLYOUT`; its
-        root's ``h`` (80–480) is its height."""
+        """320 wide, opened above the widget on the bar (beside it on the island)
+        by the action :data:`FLYOUT`; its root's ``h`` (80–480) is its height."""
         return self._tree("flyout", tree)
 
     def _tree(self, format: str, tree: Element) -> "Widget":

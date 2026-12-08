@@ -822,12 +822,20 @@ impl Widget {
     pub fn bar_l(self, tree: impl Into<Node>) -> Self {
         self.tree("bar.l", tree)
     }
-    /// 160 × 160 on the island's Home.
-    pub fn island_tile(self, tree: impl Into<Node>) -> Self {
-        self.tree("island.tile", tree)
+    /// 124 × 128 on the island's Home: 2 × 2 of its cells.
+    pub fn island_s(self, tree: impl Into<Node>) -> Self {
+        self.tree("island.s", tree)
     }
-    /// 320 wide, opened above the widget by the action [`FLYOUT`]; its root's `h`
-    /// (80–480) is its height.
+    /// 256 × 128 on the island's Home: 4 × 2 of its cells.
+    pub fn island_m(self, tree: impl Into<Node>) -> Self {
+        self.tree("island.m", tree)
+    }
+    /// 256 × 264 on the island's Home: 4 × 4 of its cells.
+    pub fn island_l(self, tree: impl Into<Node>) -> Self {
+        self.tree("island.l", tree)
+    }
+    /// 320 wide, opened above the widget on the bar (beside it on the island) by the action
+    /// [`FLYOUT`]; its root's `h` (80–480) is its height.
     pub fn flyout(self, tree: impl Into<Node>) -> Self {
         self.tree("flyout", tree)
     }
