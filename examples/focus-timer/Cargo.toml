@@ -1,0 +1,10 @@
+[package]
+name = "focus_timer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# One dependency, as in dice-roller: tokio and serde_json arrive through
+# `astra_plugin_sdk::prelude`, and the widget builders are
+# `astra_plugin_sdk::native_widget`.
+astra-plugin-sdk = { path = "../../astra-plugin-sdk" }

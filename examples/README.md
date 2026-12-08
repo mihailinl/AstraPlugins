@@ -1,6 +1,6 @@
 # Examples
 
-Eleven working plugins. Each one has its own `README.md` written for someone who
+Fourteen working plugins. Each one has its own `README.md` written for someone who
 wants to *use* it; this file is the index for someone deciding what to read.
 
 Every column below is copied from the example's `plugin.toml` and its own
@@ -21,8 +21,11 @@ README, not from memory.
 | [companion](companion/) | Rust | A UI plugin: an animated overlay that lives inside the Astra window, with a translated phrase list that follows Astra's language | `ui_contributions`, `dom_access` | none — `dom_access` is requested by the capability bit | Nothing |
 | [bad-apple](bad-apple/) | Rust | A UI plugin with real rendering: four renderers over a pre-extracted 1-bit RLE stream (`ui/frames.bin`, ~3 MB), driven from `plugin.toml` config | `ui_contributions`, `dom_access` | none — `dom_access` is requested by the capability bit | Nothing at run time; frames and audio are in the bundle |
 | [doom](doom/) | Rust | The ceiling of what a UI plugin can be: Chocolate Doom compiled to WebAssembly, on Freedoom data, as a page in Astra's navigation | `ui_contributions`, `dom_access` | none — `dom_access` is requested by the capability bit | Nothing beyond Astra, but it is **~15 MB to download and ~36 MB on disk** — by far the largest example here |
+| [focus-timer](focus-timer/) | Rust | A **native widget** on Astra's taskbar (`bar.m`): a ring drawn on a `canvas`, an icon and two texts; `on_click` and `on_wheel` coming back to `native_widget_action`; and a tokio task that sends the widget again once a second while the timer runs. Unit tests of the timer, the ring's arc and the tree | `native_widgets` | none | An Astra whose taskbar draws plugin widgets |
+| [water-tracker](water-tracker/) | Python | The same capability in Python (`bar.l`): a row of glasses from `div`s, a click and the wheel through `native_widget_action`, a count that starts again at midnight; tested through `Harness`'s `native_widgets()` and `native_widget_action()`. Standard library only | `native_widgets` | none | **Python 3.10+** (`runtimes = ["python"]`), and an Astra whose taskbar draws plugin widgets |
+| [system-load](system-load/) | TypeScript | The same capability in TypeScript, with a `flyout`: the bar (`bar.l`) is CPU, a sparkline and RAM, and `onClick("flyout")` has Astra open the card above it by itself — no action hook at all. Real numbers from Node (`os.cpus()`, `os.freemem()`, `fs.statfsSync`), published once a second | `native_widgets` | none | **Node 20+** (`runtimes = ["node"]`), and an Astra whose taskbar draws plugin widgets |
 
-Nine are Rust, one Python, one TypeScript. The Rust ones build per platform
+Ten are Rust, two Python, two TypeScript. The Rust ones build per platform
 (`linux-x64`, `windows-x64`); the Python and TypeScript ones are `noarch`.
 
 > **`web-chat` cannot run end-to-end today.** It is built on `DaemonClient`,
@@ -129,7 +132,7 @@ and none of these examples should be read as a demonstration that it is.
 
 ## See also
 
-- [The root README](../README.md) — what a plugin is, and the fourteen capabilities
+- [The root README](../README.md) — what a plugin is, and the fifteen capabilities
 - [`docs/en/`](../docs/en/README.md) — the documentation
-- [`spec/hooks.yaml`](../spec/hooks.yaml) — the 49 hooks, and which SDK
+- [`spec/hooks.yaml`](../spec/hooks.yaml) — the 51 hooks, and which SDK
   implements each

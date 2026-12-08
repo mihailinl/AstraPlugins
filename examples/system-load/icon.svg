@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="System Load">
+  <title>System Load</title>
+  <!-- The widget's own pieces: a mint sparkline over its glow, and the
+       memory meter under it, on the bar's near-black. Plain static markup: no
+       script, no external references, no embedded fonts. -->
+  <defs>
+    <linearGradient id="glow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5eead4" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#5eead4" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="meter" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#818cf8"/>
+      <stop offset="1" stop-color="#c084fc"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#101418"/>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="4"/>
+  <path d="M40 150 L66 138 L88 146 L112 118 L134 128 L156 84 L178 104 L200 92 L216 100 L216 170 L40 170 Z" fill="url(#glow)"/>
+  <path d="M40 150 L66 138 L88 146 L112 118 L134 128 L156 84 L178 104 L200 92 L216 100" fill="none" stroke="#5eead4" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="40" y="194" width="176" height="14" rx="7" fill="#ffffff" fill-opacity="0.1"/>
+  <rect x="40" y="194" width="104" height="14" rx="7" fill="url(#meter)"/>
+</svg>

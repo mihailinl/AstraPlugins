@@ -1,0 +1,27 @@
+{
+  "name": "system-load",
+  "version": "0.1.0",
+  "description": "CPU, memory and disk load on Astra's taskbar, with a minute of CPU history",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "bun install --frozen-lockfile && esbuild src/index.ts --bundle --platform=node --format=cjs --outfile=dist/index.js",
+    "pretest": "esbuild src/plugin.ts --bundle --platform=node --format=cjs --external:astra-plugin-sdk --outfile=dist/plugin.cjs",
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "dev": "tsx src/index.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.10.0",
+    "@grpc/proto-loader": "^0.7.0",
+    "astra-plugin-sdk": "^0.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "esbuild": "^0.20.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.4.0"
+  }
+}

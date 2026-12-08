@@ -1,0 +1,31 @@
+[plugin]
+id = "water-tracker"
+name = "Water Tracker"
+version = "0.1.0"
+description = "Count today's glasses of water on Astra's taskbar: click + for a glass, scroll to correct"
+author = "Minice"
+license = "MPL-2.0"
+
+[entry]
+command = "python"
+# `-u`: unbuffered stdout, so the daemon reads the plugin's first line while
+# the process is still running rather than whenever the buffer flushes.
+args = ["-u", "-m", "src.plugin"]
+runtimes = ["python"]
+
+# `[capabilities]` is what the daemon may call INTO this plugin.
+[capabilities]
+native_widgets = true
+
+# The widget this plugin draws on Astra's taskbar. `formats` are the trees it
+# sends: bar.l is 240 x 48. An Astra older than the release that added native
+# widgets cannot read this manifest.
+[[native_widgets]]
+id = "water"
+name = "Glasses of water"
+formats = ["bar.l"]
+
+# `[permissions]` is the other direction: which host RPCs the plugin may call
+# out to. Default-deny, and this plugin calls none — drawing its widget and
+# answering its clicks are the capability above, not host calls.
+[permissions]

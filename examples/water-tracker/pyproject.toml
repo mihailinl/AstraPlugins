@@ -1,0 +1,17 @@
+[project]
+name = "water_tracker"
+version = "0.1.0"
+description = "Count today's glasses of water on Astra's taskbar: click + for a glass, scroll to correct"
+requires-python = ">=3.10"
+# Standard library only, beyond the SDK.
+dependencies = [
+    "astra-plugin-sdk",
+    "grpcio>=1.60.0",
+    "protobuf>=4.25.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
