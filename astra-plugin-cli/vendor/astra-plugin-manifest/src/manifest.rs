@@ -45,6 +45,10 @@ pub struct PluginManifest {
     pub build: Option<BuildSection>,
     #[serde(default)]
     pub ui: Option<UiSection>,
+    /// The widgets it draws on Astra's bar and the island (`[[native_widgets]]`), listed in
+    /// Settings before the plugin runs; with `capabilities.native_widgets`.
+    #[serde(default)]
+    pub native_widgets: Vec<NativeWidgetDecl>,
     /// **Reserved, fail-closed: what KIND of Workshop item this is.** Absent or `"plugin"`.
     ///
     /// The Workshop will carry other kinds (game integrations, libraries, characters, animation
@@ -288,6 +292,61 @@ pub struct BuildSection {
     pub requirements_lock: String,
 }
 
+/// Where a native widget can be drawn: the bar's three sizes, the island's Home tile, and the
+/// card a click opens above the widget (`astra_core::native_widget::Format`).
+pub const NATIVE_WIDGET_FORMATS: &[&str] = &["bar.s", "bar.m", "bar.l", "island.tile", "flyout"];
+
+/// One widget a plugin draws (`[[native_widgets]]`).
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NativeWidgetDecl {
+    /// Lowercase letters, digits and hyphens; unique in the plugin.
+    pub id: String,
+    /// What Settings calls it.
+    pub name: String,
+    /// Of [`NATIVE_WIDGET_FORMATS`]; at least one that is not `flyout`.
+    pub formats: Vec<String>,
+}
+
+impl NativeWidgetDecl {
+    fn check(&self) -> Result<()> {
+        let id_ok = !self.id.is_empty()
+            && self.id.len() <= 32
+            && self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if !id_ok {
+            anyhow::bail!(
+                "native_widgets: id '{}' must be 1-32 lowercase letters, digits or hyphens",
+                self.id
+            );
+        }
+        let name = self.name.trim();
+        if name.is_empty() || name.chars().count() > 40 {
+            anyhow::bail!("native_widgets '{}': a name of 1-40 characters", self.id);
+        }
+        if let Some(bad) = self
+            .formats
+            .iter()
+            .find(|f| !NATIVE_WIDGET_FORMATS.contains(&f.as_str()))
+        {
+            anyhow::bail!(
+                "native_widgets '{}': unknown format '{bad}' (one of {})",
+                self.id,
+                NATIVE_WIDGET_FORMATS.join(", ")
+            );
+        }
+        if !self.formats.iter().any(|f| f != "flyout") {
+            anyhow::bail!(
+                "native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.tile)",
+                self.id
+            );
+        }
+        Ok(())
+    }
+}
+
 /// UI contribution definitions declared in plugin.toml.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct UiSection {
@@ -443,12 +502,41 @@ impl PluginManifest {
         // from a user's daemon.
         self.required_astra_version()?;
         check_target(&self.plugin.target)?;
+        self.check_native_widgets()?;
         // Value only where a host version exists to compare against. A tool
         // validating a manifest is not a host, and refusing to *check* a plugin
         // because it needs a newer Astra than the CLI's own version would be
         // nonsense.
         if let Some(host) = crate::host_astra_version() {
             self.check_min_astra_version(host)?;
+        }
+        Ok(())
+    }
+
+    /// `[[native_widgets]]` and `capabilities.native_widgets` go together; each widget is
+    /// well-formed and its id unique.
+    fn check_native_widgets(&self) -> Result<()> {
+        match (
+            self.capabilities.native_widgets,
+            self.native_widgets.is_empty(),
+        ) {
+            (true, true) => anyhow::bail!(
+                "capabilities.native_widgets is set but no [[native_widgets]] is declared"
+            ),
+            (false, false) => anyhow::bail!(
+                "[[native_widgets]] is declared but capabilities.native_widgets is not set"
+            ),
+            _ => {}
+        }
+        if self.native_widgets.len() > 16 {
+            anyhow::bail!("at most 16 [[native_widgets]]");
+        }
+        let mut seen = std::collections::HashSet::new();
+        for widget in &self.native_widgets {
+            widget.check()?;
+            if !seen.insert(widget.id.as_str()) {
+                anyhow::bail!("native_widgets: the id '{}' is declared twice", widget.id);
+            }
         }
         Ok(())
     }
@@ -592,6 +680,61 @@ command = "python"
         ))
         .unwrap();
         assert_eq!(manifest.plugin.call_timeout_secs, Some(300));
+    }
+
+    #[test]
+    fn native_widgets_are_declared_with_their_capability() {
+        let base = r#"
+[plugin]
+id = "focus"
+name = "Focus"
+version = "1.0.0"
+
+[entry]
+command = "python"
+"#;
+        let with = |caps: &str, widgets: &str| {
+            PluginManifest::from_str(&format!(
+                "{base}
+{caps}
+{widgets}"
+            ))
+            .and_then(|m| m.validate().map(|_| m))
+        };
+        let widget = r#"
+[[native_widgets]]
+id = "timer"
+name = "Таймер"
+formats = ["bar.m", "flyout"]
+"#;
+        let caps = "[capabilities]
+native_widgets = true";
+        let manifest = with(caps, widget).unwrap();
+        assert_eq!(manifest.native_widgets[0].formats, ["bar.m", "flyout"]);
+        assert!(
+            manifest
+                .capabilities
+                .as_list()
+                .contains(&"native_widgets".to_string())
+        );
+        assert!(with(caps, "").is_err(), "the capability without a widget");
+        assert!(with("", widget).is_err(), "a widget without the capability");
+        let flyout_only = widget.replace(r#"["bar.m", "flyout"]"#, r#"["flyout"]"#);
+        assert!(with(caps, &flyout_only).is_err());
+        let unknown = widget.replace("bar.m", "bar.xl");
+        assert!(
+            with(caps, &unknown)
+                .unwrap_err()
+                .to_string()
+                .contains("bar.xl")
+        );
+        let twice = format!("{widget}{widget}");
+        assert!(
+            with(caps, &twice)
+                .unwrap_err()
+                .to_string()
+                .contains("twice")
+        );
     }
 
     const TOOL_DANGER_BASE: &str = r#"

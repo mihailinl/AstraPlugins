@@ -53,6 +53,11 @@ pub struct Capabilities {
     /// hub. Set `min_astra_version`, for the reason `web_search` gives.
     #[serde(default)]
     pub music_provider: bool,
+    /// The plugin draws widgets on Astra's bar and the island (`PluginCapabilityService.
+    /// NativeWidgetSubscribe`): GPUI's building blocks as data, each widget declared in
+    /// `[[native_widgets]]`. Set `min_astra_version`, for the reason `web_search` gives.
+    #[serde(default)]
+    pub native_widgets: bool,
     #[serde(default)]
     pub client: bool,
     #[serde(default)]
@@ -82,6 +87,7 @@ pub const CAPABILITY_NAMES: &[&str] = &[
     "web_search",
     "image_provider",
     "music_provider",
+    "native_widgets",
     "client",
     "actions",
     "triggers",
@@ -147,6 +153,9 @@ impl Capabilities {
         }
         if self.music_provider {
             list.push("music_provider".into());
+        }
+        if self.native_widgets {
+            list.push("native_widgets".into());
         }
         if self.client {
             list.push("client".into());

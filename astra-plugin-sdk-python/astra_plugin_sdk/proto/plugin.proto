@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: c264634d927512569c3c9d694dafd4e58715c513db095e16b06610ceb61531a1
+// surface-sha256: 28f39380ef7be1ada6b461cb558052bd25fe76a06e3115921f6d9f7671f028bf
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -336,6 +336,11 @@ message CoreStateResponse {
     // `ai::assistant_mode::COMPILED_IN`). False: the composer offers no mode switch, the AI page
     // no Work model, and every conversation is the one assistant whatever its row says.
     bool assistant_modes_compiled_in = 31;
+
+    // Whether this build offers the dock, Astra's taskbar (`dock::OFFERED`): the build feature
+    // `dock` AND Windows, the only OS `astra-dock` draws on. False: Settings shows no dock switch
+    // and the daemon never starts it, whatever `dock.enabled` says.
+    bool dock_compiled_in = 32;
 }
 
 enum CoreState {
@@ -448,9 +453,6 @@ message AstraEvent {
         // Astra Connect: a paired phone connected or left. `ConnectService.GetConnectStatus` is
         // the document (which phones are connected now); this is the doorbell.
         PhoneLinkEvent phone_link = 53;
-        // The provider rules cards changed: re-read ConfigService.ListProviderRuleUpdates. A
-        // doorbell (`ProviderRuleUpdatesChangedEvt`). Never delivered to plugins.
-        ProviderRuleUpdatesChangedEvt provider_rule_updates_changed = 54;
     }
 
     // Which set of capabilities the daemon could serve when this event was
@@ -1105,6 +1107,11 @@ enum ConversationClient {
     // (the plugin's OWN conversation, e.g. a Telegram bridge): that is a real
     // and different thing, and no existing record moves to this variant.
     CONVERSATION_CLIENT_AUTOMATION = 3;
+
+    // A conversation the dock (`astra-dock`, Astra's taskbar on Windows) opened for its
+    // «Спросить Астру». The dock reads and writes these and no other
+    // (`server::surface::Surface::Dock`).
+    CONVERSATION_CLIENT_DOCK = 4;
 }
 
 message Conversation {
@@ -2439,6 +2446,15 @@ message SetPushToTalkRequest {
     string capture_id = 3;
     reserved 4;  // was tainting_plugins (retired 2026-12-05)
     reserved "tainting_plugins";
+
+    // Read on a press that names `capture_id`: this capture's words go to this conversation,
+    // and the voice binding (`SetVoiceConversation`, the wake word's and the window's) stays
+    // where it is. The dock's microphone always sets it, to a conversation the dock opened.
+    string conversation_id = 5;
+
+    // Read with `conversation_id`: pictures this capture's words carry, as a typed question's
+    // attachments would (the dock's «Спросить про это окно»: the window it asks about).
+    repeated ImageAttachment images = 6;
 }
 
 // ============ Command Service ============
@@ -2850,18 +2866,6 @@ service ConfigService {
     // Get available AI models for a provider
     rpc GetModels(GetModelsRequest) returns (GetModelsResponse);
 
-    // Signed provider rules (build feature ai-provider-rules): the newest verified rules document's
-    // changes per provider the person set up and has not applied or put off. Empty in a build
-    // without the feature, and while nothing newer than what is applied is held.
-    rpc ListProviderRuleUpdates(Empty) returns (ProviderRuleUpdates);
-
-    // Apply the newest document to one provider (its card's «Apply»). Refused, keyed, for a serial
-    // that is not the newest verified one, and in a build without the feature.
-    rpc ApplyProviderRuleUpdate(ProviderRuleUpdateRef) returns (Empty);
-
-    // «Not now»: hide the provider's card until a newer serial. Refused like Apply.
-    rpc DismissProviderRuleUpdate(ProviderRuleUpdateRef) returns (Empty);
-
     // The IMAGE models a provider draws with, for the image-generation picker —
     // a different list from GetModels, whose models are chat models. For
     // `astra` it is the server's own list with this account's prices and
@@ -2920,6 +2924,13 @@ service ConfigService {
 
     // Detect user location via IP geolocation
     rpc DetectLocation(Empty) returns (DetectedLocationResponse);
+
+    // The weather where the person is, for a surface that is not told where that is (the
+    // dock): the daemon picks the place — the one pinned in Settings
+    // (general.weather_location_*), else the one an IP lookup finds, kept for an hour — and
+    // answers its name, never its coordinates (nor what gives them away: the days come without
+    // sunrise and sunset, a refusal without the request's text). No forecast when it failed.
+    rpc GetLocalWeather(Empty) returns (LocalWeatherResponse);
 
     // Exchange rate from→to (open.er-api.com) for the currency widget.
     rpc GetCurrencyRate(CurrencyRateRequest) returns (CurrencyRateResponse);
@@ -3144,6 +3155,7 @@ message SettingsResponse {
     WidgetPanelSettings widget_panel = 24;
     RemindersSettings reminders = 25;
     BuiltinPhrasesSettings builtin_phrases = 26;
+    DockSettings dock = 27;
 }
 
 // The built-in phrases' families switched off, by key ("apps", "folders", "sites",
@@ -3285,6 +3297,61 @@ message ScreenWidgetsSettings {
     bool enabled = 1;
     string layout = 2;
     bool hide_pinned_fullscreen = 3;
+}
+
+// Astra's own taskbar on Windows (`astra-dock`, docs/arcs/DOCK_PLAN.md): a process of its
+// own beside the Windows taskbar, independent of the island. Written through
+// `SetSetting("dock.<field>", …)`; offered only where `CoreStateResponse.dock_compiled_in`.
+message DockSettings {
+    // Off by default: the daemon runs `astra-dock` while this is on.
+    bool enabled = 1;
+
+    // What the bar shows, left to right: every item the dock knows, once
+    // (`astra_core::config::DockSettings::layout`), each shown or not.
+    repeated DockItem items = 2;
+
+    // The apps pinned to the bar, in their order. The dock itself writes this one.
+    repeated DockPin pinned = 3;
+
+    // Keep the bar's band of the screen (a Windows appbar): maximized windows end above it.
+    bool reserve_space = 4;
+
+    // A lone press of the Win key opens the Astra menu instead of Start (opt-in).
+    bool win_key = 5;
+
+    // The Windows taskbar while the dock runs (`astra_core::config::WindowsTaskbar`):
+    // "keep" (the default), "auto_hide" (hidden like Windows' own auto-hide: it slides up at
+    // the bottom edge) or "hidden" (never shown: the dock instead of it).
+    string windows_taskbar = 6;
+
+    // The bar slides away while the pointer is elsewhere and comes back at the bottom edge of
+    // the screen. Not while `windows_taskbar` is "auto_hide" (that edge is the taskbar's then),
+    // and no band is kept meanwhile (`reserve_space`).
+    bool auto_hide = 7;
+}
+
+// One item of the dock: one of `astra_core::config::DOCK_ITEMS`, its label `dock.item.<id>`; or a
+// plugin's widget, `plugin:<plugin>:<widget>`, labelled by `label`.
+message DockItem {
+    string id = 1;
+    bool shown = 2;
+
+    // A plugin widget's name and its plugin's («widget · plugin») while the plugin is installed
+    // and on; empty for Astra's own items, and for a widget whose plugin is off (Settings does
+    // not offer it then, and keeps it in the list).
+    string label = 3;
+}
+
+// One app pinned to the dock.
+message DockPin {
+    // `app:<AppUserModelID>` or the program's path: what the dock groups its windows by.
+    string key = 1;
+
+    // The program's path, which starts it when its id does not.
+    string path = 2;
+
+    // Its name as the shell shows it.
+    string name = 3;
 }
 
 // One reaction: when this happens, ask the pet to play that.
@@ -4006,49 +4073,6 @@ message GetModelsRequest {
     string api_base_url = 2;  // current unsaved UI value; empty -> provider default
 }
 
-// The provider rules cards (ConfigService.ListProviderRuleUpdates).
-message ProviderRuleUpdates {
-    repeated ProviderRuleUpdate updates = 1;
-}
-
-// One provider's card: what the newest signed rules document changes for it.
-message ProviderRuleUpdate {
-    string provider_id = 1;
-
-    // The provider's name, in the person's language.
-    string provider_name = 2;
-    uint64 serial = 3;
-
-    // RFC 3339; empty when unknown.
-    string issued_at = 4;
-    repeated ProviderRuleChange changes = 5;
-
-    // The raw JSON «Show JSON» shows: the changes with raw values and the provider's new section.
-    string diff_json = 6;
-}
-
-// One fact that changes. Labels and values are already in the person's language.
-message ProviderRuleChange {
-    // Empty for the provider's default model.
-    string model_id = 1;
-
-    // default_model | listed | name | context_window | max_output | temperature | efforts
-    string field = 2;
-    string field_label = 3;
-    string before = 4;
-    string after = 5;
-}
-
-// Which card an Apply or «Not now» answers.
-message ProviderRuleUpdateRef {
-    string provider_id = 1;
-    uint64 serial = 2;
-}
-
-// The provider rules cards changed (a newer document arrived, or one was applied or put off):
-// re-read ConfigService.ListProviderRuleUpdates. Empty by design: the list is the document.
-message ProviderRuleUpdatesChangedEvt {}
-
 message GetModelsResponse {
     repeated ModelInfo models = 1;
 
@@ -4202,6 +4226,10 @@ service MediaService {
 
 message CaptureScreenRequest {
     int32 monitor_index = 1;
+
+    // Not 0: capture this window instead of a monitor (on Windows its HWND) — its own pixels,
+    // even where other windows cover it. The dock's «Спросить про это окно».
+    int64 window_handle = 2;
 }
 
 message CaptureScreenResponse {
@@ -4965,6 +4993,14 @@ message DetectedLocationResponse {
     string city = 3;
 }
 
+message LocalWeatherResponse {
+    CurrentWeatherResponse current = 1;
+    WeatherForecastResponse forecast = 2;
+    string place = 3;  // the place's name; empty when the lookup named none
+    string temperature_unit = 4;  // general.temperature_unit: "celsius" or "fahrenheit"
+    string wind_speed_unit = 5;  // general.wind_speed_unit: "kmh", "ms" or "mph"
+}
+
 // ============ Plugin Service (UI-facing, daemon manages plugins) ============
 
 service PluginService {
@@ -5125,6 +5161,15 @@ service PluginService {
 
     // Forward a UI call to a plugin's backend
     rpc CallPluginFromUi(CallPluginFromUiRequest) returns (CallPluginFromUiResponse);
+
+    // The widgets running plugins draw on Astra's bar and the island (manifest
+    // `[[native_widgets]]`): the whole set on subscribe and after every change.
+    // Each tree was checked by the daemon (astra_core::native_widget); a surface
+    // shows a widget only when the person turned it on there.
+    rpc SubscribeNativeWidgets(Empty) returns (stream NativeWidgetsSnapshot);
+
+    // A click or a turn of the wheel on a plugin widget, for its plugin.
+    rpc NativeWidgetAction(NativeWidgetActionRequest) returns (Empty);
 }
 
 // ============ Plugin Host Service (daemon exposes, plugins call into) ============
@@ -5316,6 +5361,18 @@ service PluginCapabilityService {
     rpc MusicSearch(PluginMusicSearchRequest) returns (PluginMusicSearchResponse);
 
     rpc MusicPlay(PluginMusicPlayRequest) returns (PluginMusicPlayResponse);
+
+    // ── Native widgets ──
+    // A plugin that declares `capabilities.native_widgets` draws the widgets its
+    // manifest lists (`[[native_widgets]]`) on Astra's bar and the island: GPUI's
+    // building blocks as data. The daemon opens `NativeWidgetSubscribe` once per
+    // plugin run; the plugin sends its widgets' trees — the whole set — when
+    // any changes (at most about ten times a second). A tree over a limit is
+    // refused whole and the reason logged for the plugin's developer.
+    rpc NativeWidgetSubscribe(Empty) returns (stream PluginNativeWidgets);
+
+    // A click or a turn of the wheel on one of its widgets.
+    rpc NativeWidgetAction(PluginNativeWidgetAction) returns (Empty);
 
     // ── Actions ──
     rpc ExecuteAction(PluginExecuteActionRequest) returns (PluginExecuteActionResponse);
@@ -7277,6 +7334,60 @@ message PluginImageModelsResponse {
 // "unavailable", "not_configured"; an unknown code is read as "unavailable".
 // `error_message` is short, in English, for a person. `retry_after_secs` goes
 // with "rate_limited", 0 when unknown.
+
+// Every widget a native-widgets plugin draws now — ALWAYS the whole set: a
+// declared widget missing from it shows nothing.
+message PluginNativeWidgets {
+    repeated PluginNativeWidget widgets = 1;
+}
+
+message PluginNativeWidget {
+    // A `[[native_widgets]]` id of the plugin's manifest.
+    string id = 1;
+
+    // Its trees, one per format it draws: astra_core::native_widget::Update as
+    // JSON (`{"v": 1, "trees": {"bar.m": {...}, "flyout": {...}}}`).
+    string tree_json = 2;
+
+    // The pictures its `img` nodes name: PNG, JPEG, WebP or GIF, at most 8,
+    // each at most 512 px a side and 1 MiB.
+    map<string, bytes> images = 3;
+}
+
+message PluginNativeWidgetAction {
+    string widget_id = 1;
+
+    // The node's `on_click` or `on_wheel`.
+    string action = 2;
+
+    // The wheel's turn in notches, up positive; absent for a click.
+    optional double value = 3;
+}
+
+// What the bar and the island draw: every running plugin's widgets.
+message NativeWidgetsSnapshot {
+    repeated NativeWidget widgets = 1;
+}
+
+message NativeWidget {
+    string plugin_id = 1;
+    string widget_id = 2;
+    string plugin_name = 3;
+
+    // Its manifest name.
+    string name = 4;
+
+    // The checked trees (astra_core::native_widget::Update as JSON).
+    string tree_json = 5;
+    map<string, bytes> images = 6;
+}
+
+message NativeWidgetActionRequest {
+    string plugin_id = 1;
+    string widget_id = 2;
+    string action = 3;
+    optional double value = 4;
+}
 
 // Everything a music-provider plugin reports — ALWAYS the whole set: a session
 // missing from a snapshot has ended. Sent on subscribe, on every change, and
