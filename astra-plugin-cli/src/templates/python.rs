@@ -265,6 +265,81 @@ pub fn generate_plugin_py(name: &str, capabilities: &[&str]) -> String {
         );
     }
 
+    if capabilities.contains(&"native_widgets") {
+        imports.extend([
+            "Widget",
+            "clock",
+            "div",
+            "icon",
+            "linear_gradient",
+            "progress",
+            "text",
+        ]);
+        // `r##` because the trees name colours: `"#ff…` would end an `r#` string.
+        methods.push_str(
+            r##"
+    # The widgets this plugin draws on Astra's taskbar — `[[native_widgets]]` in
+    # plugin.toml lists them. Publish the WHOLE set whenever anything in it
+    # changes; the SDK serves it to Astra.
+    running = False
+
+    async def on_start(self):
+        self.native_widgets.publish([self.timer()])
+
+    async def native_widget_action(self, action):
+        # A click on the timer (`on_click("toggle")`): start or stop it, and
+        # draw it again. A wheel turn (`on_wheel`) carries `action.value`.
+        if action.widget_id == "timer" and action.action == "toggle":
+            self.running = not self.running
+            self.native_widgets.publish([self.timer()])
+
+    def timer(self):
+        # The timer's trees: GPUI's names, drawn by Astra. A `progress` with a
+        # rate runs on by itself, so nothing is sent while it counts.
+        minutes = 25
+        bar = (
+            div()
+            .flex()
+            .items_center()
+            .gap(10)
+            .px(14)
+            .size_full()
+            .bg(linear_gradient(120, "#ff7a59", "#f2416b"))
+            .hover(lambda s: s.opacity(0.92))
+            .on_click("toggle")
+            .child(icon("pause" if self.running else "play").size(16).text_color("#ffffff"))
+            .child(
+                div()
+                .flex_col()
+                .gap(4)
+                .flex_1()
+                .child(text("Focus").text_size(13).font_weight(600).text_color("#ffffff"))
+                .child(
+                    progress(1.0)
+                    .per_second(-1 / (minutes * 60) if self.running else 0)
+                    .fill("#ffffff")
+                    .bg("#ffffff40")
+                    .h(3)
+                    .w_full()
+                    .rounded_full()
+                )
+            )
+        )
+        flyout = (
+            div()
+            .flex_col()
+            .gap(12)
+            .p(16)
+            .h(160)
+            .child(text("Focus timer").text_size(16).font_weight(600))
+            .child(clock("%H:%M").text_size(32).font_mono())
+            .child(text("Click the bar to start or stop.").text_color("ink_muted"))
+        )
+        return Widget("timer").bar_m(bar).flyout(flyout)
+"##,
+        );
+    }
+
     // A frame of either kind gets the `@ui_call` handler; only the page gets
     // the `@ui_page` class decorator below.
     let ui = super::contributes_ui(capabilities);

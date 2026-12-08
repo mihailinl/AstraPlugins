@@ -109,7 +109,7 @@
 protocol: 1
 proto: "proto/plugin.proto"
 astra_daemon_root: "astra-daemon"
-capabilities: "tools tts stt wakeword ai_provider web_search image_provider music_provider client actions triggers ui_contributions event_handlers dom_access core"
+capabilities: "tools tts stt wakeword ai_provider web_search image_provider music_provider native_widgets client actions triggers ui_contributions event_handlers dom_access core"
 
 # `wakeword` uses CallFromUi's documented status/process-audio/reset-audio
 # methods while a dedicated audio RPC is not part of protocol 1. `dom_access`
@@ -482,6 +482,37 @@ hooks:
     streaming: unary
     daemon_calls: "src/plugins/manager/music.rs:187"
     summary: "Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  # ── PluginCapabilityService — native_widgets ──
+  - rpc: NativeWidgetSubscribe
+    service: PluginCapabilityService
+    direction: "daemon->plugin"
+    capability: native_widgets
+    requirement: required
+    routing: live
+    since: 1
+    streaming: server
+    daemon_calls: "src/plugins/manager/native_widgets.rs:126"
+    summary: "Send the trees of the widgets the plugin draws on Astra's taskbar and island — GPUI's building blocks as data — as a stream of WHOLE sets, one on every change."
+    note: "The SDK serves this stream itself from what the plugin publishes (NativeWidgetPublisher): the latest set at once, then on every publish. Astra checks each widget against the manifest's [[native_widgets]] and the vocabulary's limits, refuses one that breaks a rule whole, and writes why into the plugin's log."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: NativeWidgetAction
+    service: PluginCapabilityService
+    direction: "daemon->plugin"
+    capability: native_widgets
+    requirement: optional
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/manager/native_widgets.rs:156"
+    summary: "A click (no value) or a wheel turn (a value: notches, + up) on one of the plugin's widgets, with the on_click / on_wheel name its tree gave."
+    note: "Only an action the widget's current trees offer for that gesture arrives; `flyout` never does (Astra opens the flyout tree itself)."
     rust: stable
     python: stable
     typescript: stable

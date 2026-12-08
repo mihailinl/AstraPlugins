@@ -101,11 +101,32 @@ command = "{command}"
 # `[capabilities]` is what the daemon may call INTO this plugin.
 [capabilities]
 {caps}
-
+{widgets}
 {permissions}"#,
         caps = caps_toml.join("\n"),
+        widgets = native_widgets_section(capabilities),
         permissions = generate_permissions(capabilities),
     )
+}
+
+/// The `[[native_widgets]]` a `native-widget` scaffold draws: one focus timer, on the
+/// taskbar and in its flyout. Empty for every other template.
+fn native_widgets_section(capabilities: &[&str]) -> String {
+    if !capabilities.contains(&"native_widgets") {
+        return String::new();
+    }
+    r#"
+# The widgets this plugin draws on Astra's taskbar and island. `formats` are the
+# trees it sends: bar.s / bar.m / bar.l (48 px high, 48 / 120 / 240 wide),
+# island.tile (160 x 160) and flyout (opened above the widget by a click).
+# An Astra older than the release that added native widgets cannot read this
+# manifest; once that release ships, name it as the minimum Astra under [plugin].
+[[native_widgets]]
+id = "timer"
+name = "Focus timer"
+formats = ["bar.m", "flyout"]
+"#
+    .to_string()
 }
 
 /// The `[permissions]` block for a freshly scaffolded plugin.

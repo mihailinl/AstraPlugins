@@ -83,6 +83,22 @@ from astra_plugin_sdk.music import (
     MusicService,
     MusicSession,
 )
+from astra_plugin_sdk import native_widget
+from astra_plugin_sdk.native_widget import (
+    NativeWidgetPublisher,
+    Widget,
+    WidgetAction,
+    auto,
+    canvas,
+    clock,
+    div,
+    icon,
+    img,
+    linear_gradient,
+    progress,
+    relative,
+    text,
+)
 from astra_plugin_sdk.types import (
     AiChunk,
     AiCompleteRequest,
@@ -203,6 +219,21 @@ __all__ = [
     "MusicSearchRequest",
     "MusicService",
     "MusicSession",
+    # ── native widgets: the publisher, a widget, an action, and the builders ──
+    "native_widget",
+    "NativeWidgetPublisher",
+    "Widget",
+    "WidgetAction",
+    "div",
+    "text",
+    "img",
+    "icon",
+    "canvas",
+    "progress",
+    "clock",
+    "relative",
+    "auto",
+    "linear_gradient",
 ]
 # Keep in lockstep with `version` in pyproject.toml.
 #

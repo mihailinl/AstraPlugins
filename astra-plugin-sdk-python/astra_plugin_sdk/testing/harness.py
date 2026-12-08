@@ -654,6 +654,36 @@ class Harness:
         self._raise_if_failed(ctx, "music_play")
         return response
 
+    # ── native_widgets ──
+
+    def native_widgets(self):
+        """The first set Astra would read on `NativeWidgetSubscribe` — what the
+        plugin last published — as a `PluginNativeWidgets`. A plugin that draws
+        no widgets is a `HarnessError` naming ``UNIMPLEMENTED``."""
+
+        async def first():
+            ctx = FakeContext()
+            stream = self._servicer.NativeWidgetSubscribe(plugin_pb2.Empty(), ctx)
+            try:
+                async for widgets in stream:
+                    return widgets
+            finally:
+                await stream.aclose()
+            self._raise_if_failed(ctx, "native_widget_subscribe")
+            return None
+
+        return self.run(first())
+
+    def native_widget_action(self, widget_id: str, action: str, value: float | None = None) -> None:
+        """A click (no `value`) or a wheel turn on a widget, through the real
+        servicer. A raise, or a plugin that takes no actions, is a `HarnessError`."""
+        ctx = FakeContext()
+        request = plugin_pb2.PluginNativeWidgetAction(widget_id=widget_id, action=action)
+        if value is not None:
+            request.value = value
+        self.run(self._servicer.NativeWidgetAction(request, ctx))
+        self._raise_if_failed(ctx, "native_widget_action")
+
     def health(self) -> tuple[bool, str]:
         ctx = FakeContext()
         response = self.run(self._servicer.HealthCheck(plugin_pb2.Empty(), ctx))

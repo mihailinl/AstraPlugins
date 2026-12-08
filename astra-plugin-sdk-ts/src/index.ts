@@ -159,6 +159,41 @@ export type {
   MusicService,
   MusicSession,
 } from "./music.js";
+// The `native_widgets` builders are flat — `div()`, `text()`, `new Widget(id)` —
+// because a tree is written with dozens of them. The element classes (`Div`,
+// `Text`, `Clock`…) and the two constants are on the `nativeWidget` namespace
+// too: `Text` flat would shadow the DOM's in a plugin's UI code, and a bare
+// `VERSION` / `FLYOUT` would not say what they version or open.
+export {
+  auto,
+  canvas,
+  clock,
+  div,
+  icon,
+  img,
+  linearGradient,
+  progress,
+  relative,
+  text,
+  NativeWidgetPublisher,
+  Style,
+  Styled,
+  Widget,
+  WidgetNode,
+  FLYOUT as NATIVE_WIDGET_FLYOUT,
+  VERSION as NATIVE_WIDGET_VERSION,
+} from "./native-widget.js";
+export type {
+  Gradient,
+  Length,
+  NativeWidgetFormat,
+  NativeWidgetWire,
+  NativeWidgetsWire,
+  Paint,
+  Relative,
+  WidgetAction,
+} from "./native-widget.js";
+export * as nativeWidget from "./native-widget.js";
 export type {
   ToolDef,
   ToolResult,

@@ -413,6 +413,87 @@ pub fn generate_main_rs(name: &str, capabilities: &[&str]) -> String {
         ));
     }
 
+    if capabilities.contains(&"native_widgets") {
+        members.push(Member::new(
+            Some("native_widgets"),
+            r##"    /// The widgets this plugin draws on Astra's taskbar — `[[native_widgets]]` in
+    /// plugin.toml lists them. Publish the WHOLE set whenever anything in it changes.
+    #[hook]
+    fn native_widgets(&self) -> Option<NativeWidgetPublisher> {
+        static PUBLISHER: std::sync::OnceLock<NativeWidgetPublisher> = std::sync::OnceLock::new();
+        Some(
+            PUBLISHER
+                .get_or_init(|| {
+                    let publisher = NativeWidgetPublisher::new();
+                    publisher.publish([Self::timer(false)]);
+                    publisher
+                })
+                .clone(),
+        )
+    }
+
+    /// A click on the timer (`on_click("toggle")`): start or stop it, and draw it again.
+    #[hook]
+    async fn native_widget_action(
+        &self,
+        _ctx: &PluginContext,
+        action: WidgetAction,
+    ) -> anyhow::Result<()> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static RUNNING: AtomicBool = AtomicBool::new(false);
+        if action.widget_id == "timer" && action.action == "toggle" {
+            let running = !RUNNING.fetch_xor(true, Ordering::SeqCst);
+            if let Some(widgets) = self.native_widgets() {
+                widgets.publish([Self::timer(running)]);
+            }
+        }
+        Ok(())
+    }
+
+    /// The timer's trees: GPUI's names, drawn by Astra. A `progress` with a rate runs on
+    /// by itself, so nothing is sent while it counts.
+    fn timer(running: bool) -> Widget {
+        use astra_plugin_sdk::native_widget::*;
+        const MINUTES: f32 = 25.0;
+        let bar = div()
+            .flex()
+            .items_center()
+            .gap(10.0)
+            .px(14.0)
+            .size_full()
+            .bg(linear_gradient(120.0, "#ff7a59", "#f2416b"))
+            .hover(|s| s.opacity(0.92))
+            .on_click("toggle")
+            .child(icon(if running { "pause" } else { "play" }).size(16.0).text_color("#ffffff"))
+            .child(
+                div()
+                    .flex_col()
+                    .gap(4.0)
+                    .flex_1()
+                    .child(text("Focus").text_size(13.0).font_weight(600).text_color("#ffffff"))
+                    .child(
+                        progress(1.0)
+                            .per_second(if running { -1.0 / (MINUTES * 60.0) } else { 0.0 })
+                            .fill("#ffffff")
+                            .bg("#ffffff40")
+                            .h(3.0)
+                            .w_full()
+                            .rounded_full(),
+                    ),
+            );
+        let flyout = div()
+            .flex_col()
+            .gap(12.0)
+            .p(16.0)
+            .h(160.0)
+            .child(text("Focus timer").text_size(16.0).font_weight(600))
+            .child(clock("%H:%M").text_size(32.0).font_mono())
+            .child(text("Click the bar to start or stop.").text_color("ink_muted"));
+        Widget::new("timer").bar_m(bar).flyout(flyout)
+    }"##,
+        ));
+    }
+
     if capabilities.contains(&crate::commands::create::DESKTOP_WIDGET_MARKER) {
         members.push(Member::new(
             Some("ui_contributions"),

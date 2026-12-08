@@ -81,6 +81,7 @@ pub mod i18n;
 pub mod limits;
 pub mod logging;
 pub mod music;
+pub mod native_widget;
 pub mod panics;
 pub mod plural;
 pub mod protocol;
@@ -96,6 +97,7 @@ pub use music::{
     MusicQueue, MusicQueueRequest, MusicRefusal, MusicSearchRequest, MusicService, MusicSession,
 };
 mod desktop_widget;
+pub use native_widget::{NativeWidgetPublisher, Widget, WidgetAction};
 pub use context::{
     ActiveTriggers, ChatStream, Daemon, EventStream, FirehoseStream, Host, Invocation,
     PluginContext, ctx, install_context, try_ctx,
@@ -309,6 +311,7 @@ pub mod prelude {
         MusicControlRequest, MusicErrorCode, MusicItem, MusicPlayRequest, MusicPlayed, MusicPublisher,
         MusicQueue, MusicQueueRequest, MusicRefusal, MusicSearchRequest, MusicService, MusicSession,
     };
+    pub use crate::native_widget::{NativeWidgetPublisher, Widget, WidgetAction};
     pub use crate::context::{
         ActiveTriggers, Daemon, Host, Invocation, PluginContext, ctx, try_ctx,
     };

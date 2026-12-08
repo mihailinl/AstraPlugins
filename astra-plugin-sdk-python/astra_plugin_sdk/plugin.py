@@ -53,6 +53,7 @@ from astra_plugin_sdk.music import (
     MusicRefusal,
     MusicSearchRequest,
 )
+from astra_plugin_sdk.native_widget import NativeWidgetPublisher, WidgetAction
 from astra_plugin_sdk.proto import plugin_pb2, plugin_pb2_grpc
 from astra_plugin_sdk.types import (
     AiCompleteRequest,
@@ -185,6 +186,14 @@ class Plugin:
         #: What a ``music_provider`` plugin reports — ``self.music.publish(...)``.
         #: See :mod:`astra_plugin_sdk.music`.
         self.music = MusicPublisher()
+        #: What a ``native_widgets`` plugin draws on Astra's taskbar and island —
+        #: ``self.native_widgets.publish([Widget(...)])``, the whole set each
+        #: time. See :mod:`astra_plugin_sdk.native_widget`.
+        self.native_widgets = NativeWidgetPublisher()
+        #: The capability list this plugin registered with: the daemon's
+        #: statement, else what `_discover_capabilities` found. `None` until
+        #: `_run_async` registers — and for ever in the level-1 harness.
+        self._capabilities: list[str] | None = None
         #: Released to make `_run_async` return. Created BEFORE the capability
         #: server starts serving — see `_run_async`, which says why.
         self._stop_event: asyncio.Event | None = None
@@ -406,6 +415,9 @@ class Plugin:
             if declared_capabilities is not None
             else await self._discover_capabilities()
         )
+        # Before `register`: the daemon learns the port from it, so no call that
+        # reads this (`NativeWidgetSubscribe`) can arrive earlier.
+        self._capabilities = list(capabilities)
         print(f"Registering with capabilities: {capabilities}", flush=True)
 
         response, host = await bootstrap.register(port, capabilities, auth_token)
@@ -605,6 +617,8 @@ class Plugin:
             caps.append("image_provider")
         if _overrides(self, "music_control"):
             caps.append("music_provider")
+        if _overrides(self, "native_widget_action"):
+            caps.append("native_widgets")
         action_types = await self.get_action_types()
         if action_types:
             caps.append("actions")
@@ -937,6 +951,30 @@ class Plugin:
     async def music_play(self, request: MusicPlayRequest) -> "MusicPlayed | MusicItem | None":
         """Start — or queue next / at the end — ``request.item_ref`` or the first match for ``request.query``."""
         raise NotImplementedError
+
+    # ── native_widgets ──
+    #
+    # Drawing is ``self.native_widgets.publish([Widget(...)])``, the whole set
+    # each time; the SDK serves Astra's `NativeWidgetSubscribe` from it.
+
+    async def native_widget_action(self, action: WidgetAction) -> None:
+        """A click (``action.value`` is ``None``) or a wheel turn (``value``:
+        notches, + up) on one of your widgets: the ``on_click`` / ``on_wheel``
+        name its tree gave. Usually: change your state and publish again."""
+        raise NotImplementedError
+
+    def _draws_native_widgets(self) -> bool:
+        """Whether this plugin serves `NativeWidgetSubscribe`.
+
+        The capability list it registered with decides — the manifest's, as
+        the daemon stated it. Without one (the level-1 harness, an embedded
+        plugin) a plugin that takes widget actions or has published a set
+        draws widgets.
+        """
+        capabilities = getattr(self, "_capabilities", None)
+        if capabilities is not None:
+            return "native_widgets" in capabilities
+        return _overrides(self, "native_widget_action") or self.native_widgets._version > 0
 
     async def ai_get_models(self) -> "AiModelList | tuple":
         """The models this provider can run — what Astra's model picker offers.
@@ -1895,6 +1933,29 @@ class _CapabilityServicer(plugin_pb2_grpc.PluginCapabilityServiceServicer):
         except BaseException as e:  # noqa: BLE001
             adopt(e, "music_play").abort(context)
             return plugin_pb2.PluginMusicPlayResponse()
+
+    # ── native_widgets ──
+    #
+    # The stream is served from what the plugin published; a plugin that does
+    # not draw widgets answers UNIMPLEMENTED, the protocol's word for absent.
+
+    async def NativeWidgetSubscribe(self, request, context):
+        if not self.plugin._draws_native_widgets():
+            context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+            context.set_details("this plugin draws no native widgets")
+            return
+        async for widgets in self.plugin.native_widgets.stream():
+            yield widgets
+
+    async def NativeWidgetAction(self, request, context):
+        try:
+            await self.plugin.native_widget_action(WidgetAction.from_proto(request))
+        except NotImplementedError as e:
+            context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+            context.set_details(str(e) or "this plugin takes no widget actions")
+        except BaseException as e:  # noqa: BLE001
+            adopt(e, f"native_widget_action({request.action})").abort(context)
+        return plugin_pb2.Empty()
 
     async def AiComplete(self, request, context):
         try:

@@ -643,6 +643,12 @@ export class Harness {
     return this.plugin.music.snapshot;
   }
 
+  /** What a `native_widgets` plugin last published — the first set the daemon
+   *  reads on `NativeWidgetSubscribe`. */
+  nativeWidgets() {
+    return this.plugin.nativeWidgets.latest();
+  }
+
   /** Call a server-streaming hook by its proto name. */
   serverStream(method: string, request: unknown): Promise<FakeWritableCall> {
     return invokeServerStream(this.handler(method) as never, request);

@@ -161,6 +161,9 @@ const MUSIC_ERROR_CODES: &[&str] = &[
 const MUSIC_PROBE_SESSION: &str = "astra-plugin-test.probe";
 const MUSIC_PROBE_REF: &str = "astra-plugin-test:probe:0";
 
+/// The widget the `NativeWidgetAction` probe clicks: no manifest declares it.
+const NATIVE_WIDGET_PROBE: &str = "astra-plugin-test-probe";
+
 pub struct TestOptions<'a> {
     pub path: &'a str,
     /// Skip the language build step and use whatever is already on disk.
@@ -1552,6 +1555,8 @@ async fn probe_one(
             Err(status) => Err(status),
         },
         "MusicSubscribe" => return music_subscribe(client).await,
+        "NativeWidgetSubscribe" => return native_widget_subscribe(client).await,
+        "NativeWidgetAction" => return native_widget_action(client).await,
         "MusicControl" => {
             let answer = probe_call!(
                 client,
@@ -2080,6 +2085,113 @@ async fn music_subscribe(
                 snapshot.services.len(),
                 snapshot.sessions.len()
             ),
+        ),
+    }
+}
+
+/// `NativeWidgetSubscribe`: the first set must arrive at once — the SDKs send the latest on
+/// subscribe — and every tree in it must at least be the JSON Astra reads (`{"v":1,"trees":…}`).
+/// Astra checks the rest (the vocabulary, the manifest's widgets, the pictures) and writes a
+/// refusal into the plugin's log, which `astra-plugin dev` shows.
+async fn native_widget_subscribe(
+    client: &mut PluginCapabilityServiceClient<tonic::transport::Channel>,
+) -> (Status, String) {
+    let opened = tokio::time::timeout(
+        PROBE_TIMEOUT,
+        client.native_widget_subscribe(req(proto::Empty {})),
+    )
+    .await;
+    let mut stream = match opened {
+        Err(_) => {
+            return (
+                Status::Error,
+                format!("no response within {PROBE_TIMEOUT:?}"),
+            );
+        }
+        Ok(Err(s)) if s.code() == tonic::Code::Unimplemented => {
+            return (Status::Unimplemented, "answered UNIMPLEMENTED".into());
+        }
+        Ok(Err(s)) => {
+            return (
+                Status::Error,
+                format!("{:?}: {}", s.code(), brief(s.message())),
+            );
+        }
+        Ok(Ok(r)) => r.into_inner(),
+    };
+    match tokio::time::timeout(PROBE_TIMEOUT, stream.message()).await {
+        Err(_) => (
+            Status::Error,
+            format!(
+                "opened, but no set within {PROBE_TIMEOUT:?}. Astra draws nothing of a plugin's \
+                 widgets until its first set arrives"
+            ),
+        ),
+        Ok(Err(s)) => (
+            Status::Error,
+            format!("{:?}: {}", s.code(), brief(s.message())),
+        ),
+        Ok(Ok(None)) => (Status::Error, "the stream ended without a set".into()),
+        Ok(Ok(Some(set))) => {
+            for widget in &set.widgets {
+                let tree: Result<serde_json::Value, _> = serde_json::from_str(&widget.tree_json);
+                let readable = tree.as_ref().is_ok_and(|t| {
+                    t.get("v").is_some() && t.get("trees").is_some_and(|t| t.is_object())
+                });
+                if !readable {
+                    return (
+                        Status::Error,
+                        format!(
+                            "the widget '{}' sent a tree that is not {{\"v\":1,\"trees\":{{…}}}}",
+                            brief(&widget.id)
+                        ),
+                    );
+                }
+            }
+            (
+                Status::Ok,
+                format!("first set: {} widget(s)", set.widgets.len()),
+            )
+        }
+    }
+}
+
+/// `NativeWidgetAction`, for a widget no plugin draws. Astra only sends an action a widget's
+/// trees offer, so answering it, or refusing it with a status that says so, both pass; what
+/// fails is a hook that hangs or breaks.
+async fn native_widget_action(
+    client: &mut PluginCapabilityServiceClient<tonic::transport::Channel>,
+) -> (Status, String) {
+    let answer = probe_call!(
+        client,
+        "NativeWidgetAction",
+        native_widget_action(proto::PluginNativeWidgetAction {
+            widget_id: NATIVE_WIDGET_PROBE.into(),
+            action: "toggle".into(),
+            value: None,
+        })
+    );
+    match answer {
+        Ok(_) => (Status::Ok, "accepted".into()),
+        Err(s) if s.code() == tonic::Code::Unimplemented => {
+            (Status::Unimplemented, "answered UNIMPLEMENTED".into())
+        }
+        Err(s)
+            if matches!(
+                s.code(),
+                tonic::Code::NotFound
+                    | tonic::Code::InvalidArgument
+                    | tonic::Code::FailedPrecondition
+            ) =>
+        {
+            (
+                Status::Ok,
+                format!("refused a widget it does not draw: {}", brief(s.message())),
+            )
+        }
+        Err(s) => (
+            Status::Error,
+            format!("{:?}: {}", s.code(), brief(s.message())),
         ),
     }
 }
@@ -3131,6 +3243,8 @@ mod tests {
             "MusicGetQueue",
             "MusicSearch",
             "MusicPlay",
+            "NativeWidgetSubscribe",
+            "NativeWidgetAction",
             "ExecuteAction",
             "GetPluginActionTypes",
             "GetPluginTriggerTypes",
@@ -3163,7 +3277,12 @@ mod tests {
     /// close, so it is asserted rather than assumed.
     #[test]
     fn the_streaming_probes_are_the_streaming_hooks() {
-        const STREAMED_HERE: &[&str] = &["SttProcess", "AiComplete", "MusicSubscribe"];
+        const STREAMED_HERE: &[&str] = &[
+            "SttProcess",
+            "AiComplete",
+            "MusicSubscribe",
+            "NativeWidgetSubscribe",
+        ];
         let streamed_in_spec: Vec<String> = conformance_hooks()
             .unwrap()
             .into_iter()

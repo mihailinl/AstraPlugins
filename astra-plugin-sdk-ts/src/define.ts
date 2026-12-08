@@ -42,6 +42,7 @@
  */
 
 import { Plugin } from "./plugin.js";
+import type { NativeWidgetPublisher, WidgetAction } from "./native-widget.js";
 import type { PluginContext } from "./context.js";
 import type { DaemonClient } from "./daemon-client.js";
 import type { AnyObjectSchema, Infer } from "./schema.js";
@@ -194,6 +195,17 @@ export interface SttDefinition {
   loadState?(ctx: PluginContext): SttLoadStatus | Promise<SttLoadStatus>;
 }
 
+/** The `native_widgets` capability — see `native-widget.ts`. */
+export interface NativeWidgetsDefinition {
+  /** What you draw through: `publisher.publish(widgets)`, the WHOLE set whenever it changes. */
+  publisher?: NativeWidgetPublisher;
+  /**
+   * A click (no `value`) or a wheel turn (`value`: notches, + up) on one of your
+   * widgets, with the `onClick` / `onWheel` name its tree gave.
+   */
+  action?(action: WidgetAction, ctx: PluginContext): void | Promise<void>;
+}
+
 /** The `music_provider` capability — see `music.ts`. */
 export interface MusicDefinition {
   /** What you report through: `publisher.publish(services, sessions)`. */
@@ -298,6 +310,13 @@ export interface PluginDefinition {
    * you mean; any other throw reports the plugin as failing.
    */
   music?: MusicDefinition;
+  /**
+   * The `native_widgets` capability: widgets Astra draws on its taskbar and
+   * island from the trees you publish (`[[native_widgets]]` in plugin.toml
+   * lists them). `publisher` is what you draw through; `action` (optional)
+   * receives clicks and wheel turns.
+   */
+  nativeWidgets?: NativeWidgetsDefinition;
   ui?: UiDefinition;
   events?: EventsDefinition;
   /** Declare the `client` capability and get a `DaemonClient` when it is ready. */
@@ -416,6 +435,14 @@ class DefinedPlugin extends Plugin {
         const models = image.models;
         (this as Plugin).imageGetModels = async () =>
           await resolve(models, ctx(), { models: [], defaultModel: "" });
+      }
+    }
+    if (def.nativeWidgets) {
+      const widgets = def.nativeWidgets;
+      if (widgets.publisher) (this as Plugin).nativeWidgets = widgets.publisher;
+      if (widgets.action) {
+        const fn = widgets.action;
+        (this as Plugin).nativeWidgetAction = async (action) => await fn(action, ctx());
       }
     }
     if (def.music) {

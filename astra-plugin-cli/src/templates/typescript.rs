@@ -26,6 +26,64 @@ fn title_case(name: &str) -> String {
         .join(" ")
 }
 
+/// The `native_widgets` scaffold's timer, written before `app`: the publisher
+/// the `nativeWidgets` section draws through, the trees, and the draw that
+/// `onStart` and the click both call.
+const NATIVE_WIDGETS_PREAMBLE: &str = r##"
+// ── The focus timer (`native_widgets`) ──
+
+const widgets = new NativeWidgetPublisher();
+const MINUTES = 25;
+let timerRunning = false;
+
+/**
+ * The timer's trees: GPUI's names, drawn by Astra. A `progress` with a rate
+ * runs on by itself, so nothing is sent while it counts.
+ */
+function timer(running: boolean): Widget {
+  const bar = div()
+    .flex()
+    .itemsCenter()
+    .gap(10)
+    .px(14)
+    .sizeFull()
+    .bg(linearGradient(120, "#ff7a59", "#f2416b"))
+    .hover((s) => s.opacity(0.92))
+    .onClick("toggle")
+    .child(icon(running ? "pause" : "play").size(16).textColor("#ffffff"))
+    .child(
+      div()
+        .flexCol()
+        .gap(4)
+        .flex1()
+        .child(text("Focus").textSize(13).fontWeight(600).textColor("#ffffff"))
+        .child(
+          progress(1)
+            .perSecond(running ? -1 / (MINUTES * 60) : 0)
+            .fill("#ffffff")
+            .bg("#ffffff40")
+            .h(3)
+            .wFull()
+            .roundedFull(),
+        ),
+    );
+  const flyout = div()
+    .flexCol()
+    .gap(12)
+    .p(16)
+    .h(160)
+    .child(text("Focus timer").textSize(16).fontWeight(600))
+    .child(clock("%H:%M").textSize(32).fontMono())
+    .child(text("Click the bar to start or stop.").textColor("ink_muted"));
+  return new Widget("timer").barM(bar).flyout(flyout);
+}
+
+/** Publish the WHOLE set — every widget, every time anything in it changes. */
+function drawTimer(): void {
+  widgets.publish([timer(timerRunning)]);
+}
+"##;
+
 pub fn generate_index_ts(name: &str, capabilities: &[&str]) -> String {
     let title = title_case(name);
     let mut sections = String::new();
@@ -288,6 +346,31 @@ pub fn generate_index_ts(name: &str, capabilities: &[&str]) -> String {
         );
     }
 
+    // `native_widgets`: the same focus timer as the Rust scaffold. Its trees
+    // and publisher come before `app` (`NATIVE_WIDGETS_PREAMBLE`).
+    let widgets_preamble = if capabilities.contains(&"native_widgets") {
+        sections.push_str(
+            r#"
+  // `native_widgets`: the focus timer `[[native_widgets]]` in plugin.toml lists,
+  // drawn by Astra on its taskbar from the trees `widgets` publishes.
+  nativeWidgets: {
+    publisher: widgets,
+    // A click on the timer (`onClick("toggle")`): start or stop it, and draw it again.
+    action: (action) => {
+      if (action.widgetId === "timer" && action.action === "toggle") {
+        timerRunning = !timerRunning;
+        drawTimer();
+      }
+    },
+  },
+  onStart: () => drawTimer(),
+"#,
+        );
+        NATIVE_WIDGETS_PREAMBLE
+    } else {
+        ""
+    };
+
     if capabilities.contains(&"client") {
         sections.push_str(
             r#"
@@ -336,6 +419,18 @@ pub fn generate_index_ts(name: &str, capabilities: &[&str]) -> String {
     if capabilities.contains(&"music_provider") {
         imports.extend(["MusicPublisher", "MusicRefusal"]);
     }
+    if capabilities.contains(&"native_widgets") {
+        imports.extend([
+            "NativeWidgetPublisher",
+            "Widget",
+            "clock",
+            "div",
+            "icon",
+            "linearGradient",
+            "progress",
+            "text",
+        ]);
+    }
     let import_list = imports.join(", ");
 
     format!(
@@ -349,8 +444,8 @@ pub fn generate_index_ts(name: &str, capabilities: &[&str]) -> String {
 
 import {{ {import_list} }} from "astra-plugin-sdk";
 
+{widgets_preamble}
 export const app = plugin({{{sections}}});
-
 // `astra-plugin build` bundles this to CommonJS, so `require.main` is the
 // honest "am I the entrypoint" test. Importing this module — as the test does —
 // does not start a server.

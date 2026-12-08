@@ -1538,6 +1538,45 @@ impl<P: PluginCapability> proto::plugin_capability_service_server::PluginCapabil
         }
     }
 
+    // ── Native widgets ──
+
+    type NativeWidgetSubscribeStream = std::pin::Pin<
+        Box<
+            dyn tokio_stream::Stream<Item = Result<proto::PluginNativeWidgets, tonic::Status>>
+                + Send,
+        >,
+    >;
+
+    async fn native_widget_subscribe(
+        &self,
+        _request: tonic::Request<proto::Empty>,
+    ) -> Result<tonic::Response<Self::NativeWidgetSubscribeStream>, tonic::Status> {
+        let Some(publisher) = self.plugin.native_widgets() else {
+            return Err(tonic::Status::unimplemented(
+                "this plugin draws no native widgets",
+            ));
+        };
+        let stream = tokio_stream::StreamExt::map(publisher.stream(), Ok);
+        Ok(tonic::Response::new(Box::pin(stream)))
+    }
+
+    async fn native_widget_action(
+        &self,
+        request: tonic::Request<proto::PluginNativeWidgetAction>,
+    ) -> Result<tonic::Response<proto::Empty>, tonic::Status> {
+        let ctx = self.scoped(&request);
+        let action = request.into_inner().into();
+        match catch(
+            "native_widget_action",
+            self.plugin.native_widget_action(&ctx, action),
+        )
+        .await?
+        {
+            Ok(()) => Ok(tonic::Response::new(proto::Empty {})),
+            Err(e) => Err(hook_status(e)),
+        }
+    }
+
     // ── Actions ──
 
     async fn execute_action(

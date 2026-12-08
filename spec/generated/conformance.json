@@ -158,6 +158,20 @@
       "phase": "probe"
     },
     {
+      "rpc": "NativeWidgetSubscribe",
+      "capability": "native_widgets",
+      "requirement": "required",
+      "streaming": "server",
+      "phase": "probe"
+    },
+    {
+      "rpc": "NativeWidgetAction",
+      "capability": "native_widgets",
+      "requirement": "optional",
+      "streaming": "unary",
+      "phase": "probe"
+    },
+    {
       "rpc": "ExecuteAction",
       "capability": "actions",
       "requirement": "required",
