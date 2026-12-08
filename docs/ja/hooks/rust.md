@@ -36,6 +36,8 @@
 | `MusicGetQueue` | `music_provider` | optional | unary | stable | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | optional | unary | stable | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | optional | unary | stable | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | stable | プラグインが Astra のタスクバーとアイランドに描くウィジェットのツリー(データとしての GPUI の部品)を、セット全体のストリームとして、変更のたびに 1 つずつ送ります。 |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | stable | プラグインのウィジェットのどれかへのクリック(値なし)またはホイールの回転(値: ノッチ数、上が +)。ツリーが付けた on_click / on_wheel の名前が付きます。 |
 | `ExecuteAction` | `actions` | required | unary | stable | このプラグインが提供したコマンドステップアクションを 1 回実行します。 |
 | `GetPluginActionTypes` | `actions` | required | unary | stable | このプラグインがコマンドエディタに追加するアクション種別。起動時に読まれます。 |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | stable | このプラグインがコマンドエディタに追加するトリガー種別。起動時に読まれます。 |

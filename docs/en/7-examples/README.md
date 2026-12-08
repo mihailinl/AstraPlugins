@@ -1,6 +1,6 @@
 # Examples
 
-Eleven plugins in [`examples/`](../../../examples/), all ported to the current
+Fourteen plugins in [`examples/`](../../../examples/), all ported to the current
 SDKs and all built in CI. Read one that does what you want to do, then start
 from the scaffold rather than from the example — they carry no scaffolding you
 would have to delete.
@@ -27,7 +27,7 @@ language, read all three and pick the ecosystem you want to pull libraries from
 | [`mock-stt`](../../../examples/mock-stt/) | Rust | `stt` | Returns a deterministic transcript describing the audio it got. The bidi stream, minus a recognizer |
 | [`echo-stt`](../../../examples/echo-stt/) | Rust | `stt` | Transcribes nothing and plays your microphone back through the plugin process. For hearing what the daemon actually sends you |
 
-`tone-tts` and `mock-stt` are two of the four plugins the conformance job drives
+`tone-tts` and `mock-stt` are two of the five plugins the conformance job drives
 on every CI run, precisely because they exercise hooks nothing else does.
 
 ## UI, and `dom_access`
@@ -46,6 +46,22 @@ cannot be developed any other way.
 
 `companion` is the fourth plugin the conformance job drives, for
 `ui_contributions`.
+
+## Native widgets
+
+These draw on Astra's taskbar, not in its window: trees of GPUI's building
+blocks, sent as data and drawn by Astra. The
+[native widget guide](../native-widget-plugins.md) has the vocabulary and its
+limits.
+
+| | Language | Capabilities | Why this one |
+|---|---|---|---|
+| [`focus-timer`](../../../examples/focus-timer/) | Rust | `native_widgets` | A 25-minute focus timer on the bar (`bar.m`): a ring drawn on a `canvas`, a click to start or pause it, the wheel to change the time while it is paused |
+| [`water-tracker`](../../../examples/water-tracker/) | Python | `native_widgets` | Today's glasses of water (`bar.l`): a click adds a glass, the wheel corrects the count. The count is kept in memory only |
+| [`system-load`](../../../examples/system-load/) | TypeScript | `native_widgets` | CPU, memory and disk (`bar.l`), with a `flyout` Astra opens by itself — real numbers from Node, and no action hook at all |
+
+`focus-timer` is the fifth plugin the conformance job drives, for
+`native_widgets`.
 
 ## Clients
 
@@ -73,16 +89,16 @@ surface. It is a high-risk capability, and it is refused outright to a
 
 ## Platforms
 
-None of the eleven declares a `[platform]` block, which means the daemon
-considers each compatible everywhere — correct for the two interpreted ones,
+None of the fourteen declares a `[platform]` block, which means the daemon
+considers each compatible everywhere — correct for the four interpreted ones,
 and something a *published* native plugin should tighten. See
 [platforms](../1-orientation/platforms.md).
 
 | Language | What a release builds |
 |---|---|
-| Rust (nine of them) | `linux-x64`, `windows-x64` **and** `macos-arm64`, one bundle each |
-| TypeScript (`json-tools`) | one `noarch` bundle |
-| Python (`text-utils`) | one `noarch` bundle |
+| Rust (ten of them) | `linux-x64`, `windows-x64` **and** `macos-arm64`, one bundle each |
+| TypeScript (`json-tools`, `system-load`) | one `noarch` bundle |
+| Python (`text-utils`, `water-tracker`) | one `noarch` bundle |
 
 `doom` and `bad-apple` additionally ship data — a WebAssembly engine, a few
 megabytes of frames — and their `SETUP.md` says where it comes from and how to
@@ -92,12 +108,12 @@ regenerate it.
 
 | Level | What runs | Which examples |
 |---|---|---|
-| Unit | the SDK's in-process harness, in each example's own tests | `dice-roller`, `mock-stt`, `text-utils`, `json-tools` |
-| Build | every example is built on every CI run | all eleven |
-| Conformance | `astra-plugin test` starts the real process against a mock daemon and drives every hook its capabilities imply | `dice-roller`, `mock-stt`, `tone-tts`, `companion` |
+| Unit | the SDK's in-process harness, in each example's own tests | `dice-roller`, `mock-stt`, `text-utils`, `json-tools`, `water-tracker`, `system-load` |
+| Build | every example is built on every CI run | all fourteen |
+| Conformance | `astra-plugin test` starts the real process against a mock daemon and drives every hook its capabilities imply | `dice-roller`, `mock-stt`, `tone-tts`, `companion`, `focus-timer` |
 
 The conformance set is chosen for coverage of the hook table, not for variety —
-tools/actions/triggers, the STT bidi stream, TTS, and UI contributions.
+tools/actions/triggers, the STT bidi stream, TTS, UI contributions and native widgets.
 **`ai_provider` has no example and is therefore not covered**, which is worth
 saying out loud: a coverage gap nobody names becomes one everybody assumes is
 filled.

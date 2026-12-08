@@ -35,6 +35,8 @@ Diese implementierst du; der Daemon ruft sie auf.
 | `MusicGetQueue` | `music_provider` | optional | unary | stable | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | optional | unary | stable | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | optional | unary | stable | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | stable | Sendet die Bäume der Widgets, die das Plugin auf Astras Taskleiste und der Insel zeichnet — GPUIs Bausteine als Daten — als Stream GANZER Mengen, eine bei jeder Änderung. |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | stable | Ein Klick (ohne Wert) oder eine Drehung des Mausrads (ein Wert: Rasten, + nach oben) auf einem der Widgets des Plugins, mit dem on_click- / on_wheel-Namen, den sein Baum vergab. |
 | `ExecuteAction` | `actions` | required | unary | stable | Führt eine Command-Step-Action aus, die dieses Plugin beigesteuert hat. |
 | `GetPluginActionTypes` | `actions` | required | unary | stable | Die Action-Typen, die dieses Plugin zum Befehlseditor hinzufügt, beim Start gelesen. |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | stable | Die Trigger-Typen, die dieses Plugin zum Befehlseditor hinzufügt, beim Start gelesen. |

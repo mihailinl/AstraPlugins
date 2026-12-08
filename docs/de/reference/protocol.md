@@ -2,22 +2,22 @@
 
 # Protokoll-Referenz
 
-Protokoll-Generation **1**. 10 Dienste, 201 RPCs. Quelle:
+Protokoll-Generation **1**. 10 Dienste, 209 RPCs. Quelle:
 [`proto/plugin.proto`](../../../proto/plugin.proto), ein generierter
 Ausschnitt von Astras `astra.proto`
-(`surface-sha256: c264634d92751256…`, der Digest des Plugin-zugewandten
+(`surface-sha256: 28f39380ef7be1ad…`, der Digest des Plugin-zugewandten
 Rumpfes, um den es hier geht), gepinnt von
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) auf
-`sha256:cb2d2cc2c878d8aa…`. Jede gevendorte Kopie in den drei SDKs hat
+`sha256:28fbd6feb3fc5421…`. Jede gevendorte Kopie in den drei SDKs hat
 denselben Hash; `tools/check-proto.sh` ist das, was das bestätigt.
 
 ## Die drei Plugin-Dienste
 
 | Dienst | Richtung | RPCs | Wer ihn bedient |
 |---|---|---|---|
-| [`PluginCapabilityService`](#plugincapabilityservice) | Daemon → Plugin | 33 | dein Plugin |
+| [`PluginCapabilityService`](#plugincapabilityservice) | Daemon → Plugin | 35 | dein Plugin |
 | [`PluginHostService`](#pluginhostservice) | Plugin → Daemon | 16 | der Daemon |
-| [`PluginService`](#pluginservice) | UI → Daemon | 23 | der Daemon |
+| [`PluginService`](#pluginservice) | UI → Daemon | 26 | der Daemon |
 
 Die Protokoll-Generation ist der Vertrag. Ein Plugin sendet sie in
 `PluginRegisterRequest.protocol_version`, und der Daemon antwortet mit
@@ -58,6 +58,8 @@ diesen Hook nicht* — nicht für einen Fehler.
 | `MusicGetQueue` | `music_provider` | `PluginMusicQueueRequest` | `PluginMusicQueueResponse` | unary | live | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | `PluginMusicSearchRequest` | `PluginMusicSearchResponse` | unary | live | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | `PluginMusicPlayRequest` | `PluginMusicPlayResponse` | unary | live | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | `Empty` | `PluginNativeWidgets` | server | live | Sendet die Bäume der Widgets, die das Plugin auf Astras Taskleiste und der Insel zeichnet — GPUIs Bausteine als Daten — als Stream GANZER Mengen, eine bei jeder Änderung. |
+| `NativeWidgetAction` | `native_widgets` | `PluginNativeWidgetAction` | `Empty` | unary | live | Ein Klick (ohne Wert) oder eine Drehung des Mausrads (ein Wert: Rasten, + nach oben) auf einem der Widgets des Plugins, mit dem on_click- / on_wheel-Namen, den sein Baum vergab. |
 | `ExecuteAction` | `actions` | `PluginExecuteActionRequest` | `PluginExecuteActionResponse` | unary | live | Führt eine Command-Step-Action aus, die dieses Plugin beigesteuert hat. |
 | `GetPluginActionTypes` | `actions` | `Empty` | `PluginActionTypesResponse` | unary | live | Die Action-Typen, die dieses Plugin zum Befehlseditor hinzufügt, beim Start gelesen. |
 | `GetPluginTriggerTypes` | `triggers` | `Empty` | `PluginTriggerTypesResponse` | unary | live | Die Trigger-Typen, die dieses Plugin zum Befehlseditor hinzufügt, beim Start gelesen. |
@@ -149,6 +151,8 @@ Nutzer tatsächlich läuft.
 | `GetAllUiContributions` | `Empty` | `AllUiContributionsResponse` | unary | Holt alle UI-Contributions von allen laufenden Plugins |
 | `GetActiveThemes` | `Empty` | `ActiveThemesResponse` | unary | Holt aktive Theme-Contributions von Plugins |
 | `CallPluginFromUi` | `CallPluginFromUiRequest` | `CallPluginFromUiResponse` | unary | Leitet einen UI-Aufruf an das Backend eines Plugins weiter |
+| `SubscribeNativeWidgets` | `Empty` | `NativeWidgetsSnapshot` | server | Die Widgets, die laufende Plugins auf Astras Leiste und der Insel zeichnen (Manifest `[[native_widgets]]`): die ganze Menge beim Abonnieren und nach jeder Änderung. |
+| `NativeWidgetAction` | `NativeWidgetActionRequest` | `Empty` | unary | Ein Klick oder eine Drehung des Mausrads auf einem Plugin-Widget, für sein Plugin. |
 
 ## Der Rest des Ausschnitts
 
@@ -161,10 +165,10 @@ keine Capability impliziert sie.
 | Dienst | RPCs |
 |---|---|
 | `CoreService` | 11 |
-| `ChatService` | 17 |
+| `ChatService` | 19 |
 | `VoiceService` | 48 |
 | `CommandService` | 14 |
-| `ConfigService` | 31 |
+| `ConfigService` | 32 |
 | `MediaService` | 5 |
 | `MonitorService` | 3 |
 

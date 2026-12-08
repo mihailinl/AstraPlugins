@@ -2,21 +2,21 @@
 
 # Довідник протоколу
 
-Покоління протоколу **1**. 10 сервісів, 201 RPC. Джерело:
+Покоління протоколу **1**. 10 сервісів, 209 RPC. Джерело:
 [`proto/plugin.proto`](../../../proto/plugin.proto), згенерований зріз
-`astra.proto` Astra (`surface-sha256: c264634d92751256…` — дайджест
+`astra.proto` Astra (`surface-sha256: 28f39380ef7be1ad…` — дайджест
 оберненого до плагінів тіла, про яке тут і йдеться), закріплений
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) на
-`sha256:cb2d2cc2c878d8aa…`. У кожної завендореної копії в трьох SDK той
+`sha256:28fbd6feb3fc5421…`. У кожної завендореної копії в трьох SDK той
 самий хеш; `tools/check-proto.sh` — те, що це підтверджує.
 
 ## Три сервіси плагіна
 
 | Сервіс | Напрямок | RPC | Хто обслуговує |
 |---|---|---|---|
-| [`PluginCapabilityService`](#plugincapabilityservice) | демон → плагін | 33 | ваш плагін |
+| [`PluginCapabilityService`](#plugincapabilityservice) | демон → плагін | 35 | ваш плагін |
 | [`PluginHostService`](#pluginhostservice) | плагін → демон | 16 | демон |
-| [`PluginService`](#pluginservice) | UI → демон | 23 | демон |
+| [`PluginService`](#pluginservice) | UI → демон | 26 | демон |
 
 Покоління протоколу — це контракт. Плагін надсилає його в
 `PluginRegisterRequest.protocol_version`, а демон відповідає власною
@@ -56,6 +56,8 @@ RPC тут — хук, який ви реалізуєте, і `UNIMPLEMENTED` �
 | `MusicGetQueue` | `music_provider` | `PluginMusicQueueRequest` | `PluginMusicQueueResponse` | unary | live | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | `PluginMusicSearchRequest` | `PluginMusicSearchResponse` | unary | live | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | `PluginMusicPlayRequest` | `PluginMusicPlayResponse` | unary | live | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | `Empty` | `PluginNativeWidgets` | server | live | Send the trees of the widgets the plugin draws on Astra's taskbar and island — GPUI's building blocks as data — as a stream of WHOLE sets, one on every change. |
+| `NativeWidgetAction` | `native_widgets` | `PluginNativeWidgetAction` | `Empty` | unary | live | A click (no value) or a wheel turn (a value: notches, + up) on one of the plugin's widgets, with the on_click / on_wheel name its tree gave. |
 | `ExecuteAction` | `actions` | `PluginExecuteActionRequest` | `PluginExecuteActionResponse` | unary | live | Run one command-step action this plugin contributed. |
 | `GetPluginActionTypes` | `actions` | `Empty` | `PluginActionTypesResponse` | unary | live | The action types this plugin adds to the command editor, read at startup. |
 | `GetPluginTriggerTypes` | `triggers` | `Empty` | `PluginTriggerTypesResponse` | unary | live | The trigger types this plugin adds to the command editor, read at startup. |
@@ -144,6 +146,8 @@ RPC тут — хук, який ви реалізуєте, і `UNIMPLEMENTED` �
 | `GetAllUiContributions` | `Empty` | `AllUiContributionsResponse` | unary | Get all UI contributions from all running plugins |
 | `GetActiveThemes` | `Empty` | `ActiveThemesResponse` | unary | Get active theme contributions from plugins |
 | `CallPluginFromUi` | `CallPluginFromUiRequest` | `CallPluginFromUiResponse` | unary | Forward a UI call to a plugin's backend |
+| `SubscribeNativeWidgets` | `Empty` | `NativeWidgetsSnapshot` | server | The widgets running plugins draw on Astra's bar and the island (manifest `[[native_widgets]]`): the whole set on subscribe and after every change. |
+| `NativeWidgetAction` | `NativeWidgetActionRequest` | `Empty` | unary | A click or a turn of the wheel on a plugin widget, for its plugin. |
 
 ## Решта зрізу
 
@@ -155,10 +159,10 @@ Proto плагіна несе також власні звернені до кл
 | Сервіс | RPC |
 |---|---|
 | `CoreService` | 11 |
-| `ChatService` | 17 |
+| `ChatService` | 19 |
 | `VoiceService` | 48 |
 | `CommandService` | 14 |
-| `ConfigService` | 31 |
+| `ConfigService` | 32 |
 | `MediaService` | 5 |
 | `MonitorService` | 3 |
 

@@ -29,6 +29,7 @@
 | [`[platform]`](#platform) | нет | Требования к платформе — `[platform]` в `plugin.toml`. |
 | [`[build]`](#build) | нет | Метаданные сборки, добавляемые `astra-plugin build`. |
 | [`[ui]`](#ui) | нет | Определения UI-вкладов, объявленные в plugin.toml. |
+| [`[[native_widgets]]`](#native_widgets) | нет | Виджеты, которые он рисует на панели Astra и в острове (`[[native_widgets]]`); перечислены в настройках ещё до запуска плагина; вместе с `capabilities.native_widgets`. |
 | [`[tools]`](#tools) | нет | **Что плагин заявляет о своих инструментах** (`[tools]`), читается через [`PluginManifest::tool_danger`]. |
 
 Раздел, который эта Astra не знает, — **сохраняется, а не отклоняется** —
@@ -179,6 +180,7 @@ Validated by [`PluginManifest::validate`] everywhere, CLI included.
 | `web_search` | `WebSearch` |
 | `image_provider` | `ImageGenerate` |
 | `music_provider` | `MusicSubscribe`, `MusicControl` |
+| `native_widgets` | `NativeWidgetSubscribe` |
 | `client` | `SendChatMessage` |
 | `actions` | `ExecuteAction`, `GetPluginActionTypes` |
 | `triggers` | `GetPluginTriggerTypes`, `FireTrigger` |
@@ -408,6 +410,18 @@ JSON Schema для конфигурации плагина (авто-генер�
 | `z_index` | целое | нет | `0` | — |
 | `props` | таблица строк | нет | пусто | — |
 
+## `[[native_widgets]]`
+
+Виджеты, которые он рисует на панели Astra и в острове (`[[native_widgets]]`); перечислены в настройках ещё до запуска плагина; вместе с `capabilities.native_widgets`.
+
+Один виджет, который рисует плагин (`[[native_widgets]]`).
+
+| Ключ | Тип | Обязателен | По умолчанию | Что это |
+|---|---|---|---|---|
+| `id` | строка | **да** | — | Строчные латинские буквы, цифры и дефисы; уникален в плагине. |
+| `name` | строка | **да** | — | Как его называют настройки. |
+| `formats` | массив строк | **да** | — | Из [`NATIVE_WIDGET_FORMATS`]; хотя бы один, кроме `flyout`. |
+
 ## `[tools]`
 
 **Что плагин заявляет о своих инструментах** (`[tools]`), читается через [`PluginManifest::tool_danger`]. Хранится как сырой TOML намеренно: значение, которое эта сборка не понимает, игнорируется запись за записью и никогда не делает весь манифест неразбираемым — опечатка в `[tools.danger]` должна стоить одного объявления, а не плагина.
@@ -444,6 +458,10 @@ read_board = "low"
 | `target[..i].contains(key)` | plugin.target names '{key}' twice |
 | `matches!(spelling, Some(GameKeySpelling::Local))` | plugin.target '{key}' is a game added by hand; its key differs from machine to machine, so a plugin cannot name it |
 | `spelling.is_none() \|\| key.starts_with('0')` | plugin.target '{key}' is not a game key a plugin may name (expected {SPELLINGS}) |
+| `!id_ok` | native_widgets: id '{}' must be 1-32 lowercase letters, digits or hyphens |
+| `name.is_empty() \|\| name.chars().count() > 40` | native_widgets '{}': a name of 1-40 characters |
+| `let Some(bad) = self.formats.iter().find(\|f\| !NATIVE_WIDGET_FORMATS.contains(&f.as_str()))` | native_widgets '{}': unknown format '{bad}' (one of {}) |
+| `!self.formats.iter().any(\|f\| f != "flyout")` | native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.tile) |
 | `self.plugin.id.is_empty()` | plugin.id is required |
 | `self.plugin.name.is_empty()` | plugin.name is required |
 | `self.plugin.version.is_empty()` | plugin.version is required |
@@ -451,6 +469,8 @@ read_board = "low"
 | `!self.plugin.id.chars().all(\|c\| c.is_ascii_lowercase() \|\| c.is_ascii_digit() \|\| c == '-')` | plugin.id must be lowercase alphanumeric with hyphens: '{}' |
 | `self.plugin.id.ends_with('.') \|\| self.plugin.id.ends_with(' ')` | plugin.id must not end with a dot or space: '{}' |
 | `is_reserved_device_name(&self.plugin.id)` | plugin.id '{}' is a reserved Windows device name |
+| `self.native_widgets.len() > 16` | at most 16 [[native_widgets]] |
+| `!seen.insert(widget.id.as_str())` | native_widgets: the id '{}' is declared twice |
 | `not (running >= required)` | Plugin '{}' requires Astra {} or newer, but this is Astra {}. Update Astra, or install a build of the plugin that supports {}. |
 | ``semver::Version::parse(required)` returns Err` | plugin.min_astra_version '{}' is not a semver version (expected e.g. "0.9.0") |
 

@@ -2,7 +2,7 @@
 
 # 示例
 
-[`examples/`](../../../examples/) 中有十一个插件，全部都已移植到当前
+[`examples/`](../../../examples/) 中有十四个插件，全部都已移植到当前
 的 SDK，也全部都在 CI 中被构建。找到一个做的事情和你想做的相符的，
 读一读，然后从脚手架开始，而不是从这个示例本身开始 —— 脚手架里不带
 任何你还得删掉的示例专属内容。
@@ -30,7 +30,7 @@
 | [`echo-stt`](../../../examples/echo-stt/) | Rust | `stt` | 不转写任何内容，而是通过插件进程把你的麦克风原样播放回来。用来听清守护进程实际发给你的是什么 |
 
 `tone-tts` 和 `mock-stt` 是一致性测试(conformance)job 在每次 CI 运行
-时都会驱动的四个插件中的两个，恰恰因为它们行使了其他任何示例都没有
+时都会驱动的五个插件中的两个，恰恰因为它们行使了其他任何示例都没有
 覆盖到的钩子。
 
 ## UI 与 `dom_access`
@@ -48,6 +48,19 @@
 | [`doom`](../../../examples/doom/) | Rust | `ui_contributions`、`dom_access` | 一个运行 WebAssembly 引擎的 Doom 页面。一个 UI 贡献所能达到的最极端形态 |
 
 `companion` 是一致性测试 job 为 `ui_contributions` 驱动的第四个插件。
+
+## 原生小组件
+
+它们画在 Astra 的任务栏上，而不是它的窗口里：由 GPUI 构件组成的树，以数据形式
+发送，由 Astra 绘制。词汇表及其限制见[原生小组件指南](../native-widget-plugins.md)。
+
+| | 语言 | 能力 | 为什么读这个 |
+|---|---|---|---|
+| [`focus-timer`](../../../examples/focus-timer/) | Rust | `native_widgets` | 任务栏上的 25 分钟专注计时器（`bar.m`）：画在 `canvas` 上的圆环，点击开始或暂停，暂停时用滚轮改时间 |
+| [`water-tracker`](../../../examples/water-tracker/) | Python | `native_widgets` | 当天喝了几杯水（`bar.l`）：点击加一杯，滚轮修正杯数。杯数只保存在内存里 |
+| [`system-load`](../../../examples/system-load/) | TypeScript | `native_widgets` | CPU、内存和磁盘（`bar.l`），带一个由 Astra 自己打开的 `flyout` —— 来自 Node 的真实数字，完全没有动作钩子 |
+
+`focus-timer` 是一致性测试 job 为 `native_widgets` 驱动的第五个插件。
 
 ## 客户端
 
@@ -73,16 +86,16 @@
 
 ## 平台
 
-十一个示例中没有一个声明了 `[platform]` 段，这意味着守护进程会认为
-每一个都在任何地方兼容 —— 对那两个解释型的示例来说这是对的，但一个
+十四个示例中没有一个声明了 `[platform]` 段，这意味着守护进程会认为
+每一个都在任何地方兼容 —— 对那四个解释型的示例来说这是对的，但一个
 *已发布*的原生插件应该收紧这一点。参见
 [平台](../1-orientation/platforms.md)。
 
 | 语言 | 一次发布会构建出什么 |
 |---|---|
-| Rust（九个） | `linux-x64`, `windows-x64` **和** `macos-arm64`，各一个包 |
-| TypeScript（`json-tools`） | 一个 `noarch` 包 |
-| Python（`text-utils`） | 一个 `noarch` 包 |
+| Rust（十个） | `linux-x64`, `windows-x64` **和** `macos-arm64`，各一个包 |
+| TypeScript（`json-tools`、`system-load`） | 一个 `noarch` 包 |
+| Python（`text-utils`、`water-tracker`） | 一个 `noarch` 包 |
 
 `doom` 和 `bad-apple` 还额外携带了数据 —— 一个 WebAssembly 引擎、
 几兆字节的帧数据 —— 它们各自的 `SETUP.md` 说明了这些数据来自哪里，
@@ -92,12 +105,12 @@
 
 | 层级 | 运行了什么 | 涉及哪些示例 |
 |---|---|---|
-| 单元测试 | SDK 的进程内测试工具，在各示例自己的测试中 | `dice-roller`、`mock-stt`、`text-utils`、`json-tools` |
-| 构建 | 每次 CI 运行都会构建全部示例 | 全部十一个 |
-| 一致性测试 | `astra-plugin test` 针对一个模拟守护进程启动真实进程，驱动其能力所隐含的每一个钩子 | `dice-roller`、`mock-stt`、`tone-tts`、`companion` |
+| 单元测试 | SDK 的进程内测试工具，在各示例自己的测试中 | `dice-roller`、`mock-stt`、`text-utils`、`json-tools`、`water-tracker`、`system-load` |
+| 构建 | 每次 CI 运行都会构建全部示例 | 全部十四个 |
+| 一致性测试 | `astra-plugin test` 针对一个模拟守护进程启动真实进程，驱动其能力所隐含的每一个钩子 | `dice-roller`、`mock-stt`、`tone-tts`、`companion`、`focus-timer` |
 
 一致性测试的这个集合是为了覆盖钩子表而挑选的，不是为了多样性 ——
-工具/动作/触发器、STT 的双向流、TTS，以及 UI 贡献。**`ai_provider`
+工具/动作/触发器、STT 的双向流、TTS、UI 贡献，以及原生小组件。**`ai_provider`
 没有对应示例，因此没有被覆盖**，这一点值得明说出来：一个没有人点名
 的覆盖缺口，会变成一个人人都以为已经填上的缺口。
 

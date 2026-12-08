@@ -2,12 +2,12 @@
 
 # プロトコルリファレンス
 
-プロトコル世代 **1**。10 個のサービス、201 個の RPC。出典:
+プロトコル世代 **1**。10 個のサービス、209 個の RPC。出典:
 [`proto/plugin.proto`](../../../proto/plugin.proto)、Astra の
-`astra.proto` から生成された一部(`surface-sha256: c264634d92751256…`
+`astra.proto` から生成された一部(`surface-sha256: 28f39380ef7be1ad…`
 — このページが説明しているプラグイン向け本体のダイジェスト)、
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION)
-によって `sha256:cb2d2cc2c878d8aa…` に固定されています。3 つの SDK
+によって `sha256:28fbd6feb3fc5421…` に固定されています。3 つの SDK
 それぞれに vendor されたコピーはすべて同じハッシュを持っています;
 `tools/check-proto.sh` がそれを保証します。
 
@@ -15,9 +15,9 @@
 
 | サービス | 方向 | RPC 数 | 誰が提供するか |
 |---|---|---|---|
-| [`PluginCapabilityService`](#plugincapabilityservice) | デーモン → プラグイン | 33 | あなたのプラグイン |
+| [`PluginCapabilityService`](#plugincapabilityservice) | デーモン → プラグイン | 35 | あなたのプラグイン |
 | [`PluginHostService`](#pluginhostservice) | プラグイン → デーモン | 16 | デーモン |
-| [`PluginService`](#pluginservice) | UI → デーモン | 23 | デーモン |
+| [`PluginService`](#pluginservice) | UI → デーモン | 26 | デーモン |
 
 プロトコル世代が契約です。プラグインはそれを
 `PluginRegisterRequest.protocol_version` で送信し、デーモンは
@@ -58,6 +58,8 @@
 | `MusicGetQueue` | `music_provider` | `PluginMusicQueueRequest` | `PluginMusicQueueResponse` | unary | live | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | `PluginMusicSearchRequest` | `PluginMusicSearchResponse` | unary | live | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | `PluginMusicPlayRequest` | `PluginMusicPlayResponse` | unary | live | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | `Empty` | `PluginNativeWidgets` | server | live | プラグインが Astra のタスクバーとアイランドに描くウィジェットのツリー(データとしての GPUI の部品)を、セット全体のストリームとして、変更のたびに 1 つずつ送ります。 |
+| `NativeWidgetAction` | `native_widgets` | `PluginNativeWidgetAction` | `Empty` | unary | live | プラグインのウィジェットのどれかへのクリック(値なし)またはホイールの回転(値: ノッチ数、上が +)。ツリーが付けた on_click / on_wheel の名前が付きます。 |
 | `ExecuteAction` | `actions` | `PluginExecuteActionRequest` | `PluginExecuteActionResponse` | unary | live | このプラグインが提供したコマンドステップアクションを 1 回実行します。 |
 | `GetPluginActionTypes` | `actions` | `Empty` | `PluginActionTypesResponse` | unary | live | このプラグインがコマンドエディタに追加するアクション種別。起動時に読まれます。 |
 | `GetPluginTriggerTypes` | `triggers` | `Empty` | `PluginTriggerTypesResponse` | unary | live | このプラグインがコマンドエディタに追加するトリガー種別。起動時に読まれます。 |
@@ -149,6 +151,8 @@ UI に提供します: インストール、インポート、アンインスト
 | `GetAllUiContributions` | `Empty` | `AllUiContributionsResponse` | unary | 実行中のすべてのプラグインからすべての UI コントリビューションを取得します |
 | `GetActiveThemes` | `Empty` | `ActiveThemesResponse` | unary | プラグインからアクティブなテーマコントリビューションを取得します |
 | `CallPluginFromUi` | `CallPluginFromUiRequest` | `CallPluginFromUiResponse` | unary | UI 呼び出しをプラグインのバックエンドに転送します |
+| `SubscribeNativeWidgets` | `Empty` | `NativeWidgetsSnapshot` | server | 実行中のプラグインが Astra のバーとアイランドに描くウィジェット(マニフェストの `[[native_widgets]]`)。購読時と、その後の変更のたびにセット全体を送ります。 |
+| `NativeWidgetAction` | `NativeWidgetActionRequest` | `Empty` | unary | プラグインのウィジェットへのクリックまたはホイールの回転を、そのプラグインに届けます。 |
 
 ## それ以外の部分
 
@@ -161,10 +165,10 @@ UI に提供します: インストール、インポート、アンインスト
 | サービス | RPC 数 |
 |---|---|
 | `CoreService` | 11 |
-| `ChatService` | 17 |
+| `ChatService` | 19 |
 | `VoiceService` | 48 |
 | `CommandService` | 14 |
-| `ConfigService` | 31 |
+| `ConfigService` | 32 |
 | `MediaService` | 5 |
 | `MonitorService` | 3 |
 

@@ -30,6 +30,7 @@ rechazar el plugin. `[capabilities]` es la excepción, y
 | [`[platform]`](#platform) | no | Requisitos de plataforma — `[platform]` en `plugin.toml`. |
 | [`[build]`](#build) | no | Metadatos de compilación añadidos por `astra-plugin build`. |
 | [`[ui]`](#ui) | no | Definiciones de contribución de UI declaradas en plugin.toml. |
+| [`[[native_widgets]]`](#native_widgets) | no | Los widgets que dibuja en la barra de Astra y en la isla (`[[native_widgets]]`), listados en Ajustes antes de que el plugin se ejecute; junto con `capabilities.native_widgets`. |
 | [`[tools]`](#tools) | no | **Lo que el plugin declara sobre sus propias herramientas** (`[tools]`), leído mediante [`PluginManifest::tool_danger`]. |
 
 Una sección que este Astra no conoce se **conserva, no se rechaza** —
@@ -187,6 +188,7 @@ debe servir para que la capability funcione en absoluto. Los hooks
 | `web_search` | `WebSearch` |
 | `image_provider` | `ImageGenerate` |
 | `music_provider` | `MusicSubscribe`, `MusicControl` |
+| `native_widgets` | `NativeWidgetSubscribe` |
 | `client` | `SendChatMessage` |
 | `actions` | `ExecuteAction`, `GetPluginActionTypes` |
 | `triggers` | `GetPluginTriggerTypes`, `FireTrigger` |
@@ -423,6 +425,18 @@ Una definición estática de contribución de UI desde el manifiesto.
 | `z_index` | integer | no | `0` | — |
 | `props` | tabla de strings | no | vacío | — |
 
+## `[[native_widgets]]`
+
+Los widgets que dibuja en la barra de Astra y en la isla (`[[native_widgets]]`), listados en Ajustes antes de que el plugin se ejecute; junto con `capabilities.native_widgets`.
+
+Un widget que dibuja un plugin (`[[native_widgets]]`).
+
+| Clave | Tipo | Obligatoria | Por defecto | Qué es |
+|---|---|---|---|---|
+| `id` | string | **sí** | — | Letras minúsculas, dígitos y guiones; único en el plugin. |
+| `name` | string | **sí** | — | Cómo lo llaman los Ajustes. |
+| `formats` | array de strings | **sí** | — | De [`NATIVE_WIDGET_FORMATS`]; al menos uno que no sea `flyout`. |
+
 ## `[tools]`
 
 **Lo que el plugin declara sobre sus propias herramientas** (`[tools]`), leído mediante [`PluginManifest::tool_danger`]. Se guarda como TOML sin procesar a propósito: un valor que esta compilación no entiende se ignora entrada por entrada y nunca hace ilegible el manifiesto entero — una errata en `[tools.danger]` debe costar esa declaración, no el plugin.
@@ -460,6 +474,10 @@ se enuncia con palabras; se comprueban antes que cualquier otra fila.
 | `target[..i].contains(key)` | plugin.target names '{key}' twice |
 | `matches!(spelling, Some(GameKeySpelling::Local))` | plugin.target '{key}' is a game added by hand; its key differs from machine to machine, so a plugin cannot name it |
 | `spelling.is_none() \|\| key.starts_with('0')` | plugin.target '{key}' is not a game key a plugin may name (expected {SPELLINGS}) |
+| `!id_ok` | native_widgets: id '{}' must be 1-32 lowercase letters, digits or hyphens |
+| `name.is_empty() \|\| name.chars().count() > 40` | native_widgets '{}': a name of 1-40 characters |
+| `let Some(bad) = self.formats.iter().find(\|f\| !NATIVE_WIDGET_FORMATS.contains(&f.as_str()))` | native_widgets '{}': unknown format '{bad}' (one of {}) |
+| `!self.formats.iter().any(\|f\| f != "flyout")` | native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.tile) |
 | `self.plugin.id.is_empty()` | plugin.id is required |
 | `self.plugin.name.is_empty()` | plugin.name is required |
 | `self.plugin.version.is_empty()` | plugin.version is required |
@@ -467,6 +485,8 @@ se enuncia con palabras; se comprueban antes que cualquier otra fila.
 | `!self.plugin.id.chars().all(\|c\| c.is_ascii_lowercase() \|\| c.is_ascii_digit() \|\| c == '-')` | plugin.id must be lowercase alphanumeric with hyphens: '{}' |
 | `self.plugin.id.ends_with('.') \|\| self.plugin.id.ends_with(' ')` | plugin.id must not end with a dot or space: '{}' |
 | `is_reserved_device_name(&self.plugin.id)` | plugin.id '{}' is a reserved Windows device name |
+| `self.native_widgets.len() > 16` | at most 16 [[native_widgets]] |
+| `!seen.insert(widget.id.as_str())` | native_widgets: the id '{}' is declared twice |
 | `not (running >= required)` | Plugin '{}' requires Astra {} or newer, but this is Astra {}. Update Astra, or install a build of the plugin that supports {}. |
 | ``semver::Version::parse(required)` returns Err` | plugin.min_astra_version '{}' is not a semver version (expected e.g. "0.9.0") |
 

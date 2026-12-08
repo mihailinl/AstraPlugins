@@ -28,6 +28,7 @@
 | [`[platform]`](#platform) | 否 | 平台要求 —— `plugin.toml` 中的 `[platform]`。 |
 | [`[build]`](#build) | 否 | `astra-plugin build` 添加的构建元数据。 |
 | [`[ui]`](#ui) | 否 | 在 plugin.toml 中声明的 UI 贡献定义。 |
+| [`[[native_widgets]]`](#native_widgets) | 否 | 它在 Astra 栏和灵动岛上绘制的小组件（`[[native_widgets]]`），在插件运行之前就列在设置中；需配合 `capabilities.native_widgets`。 |
 | [`[tools]`](#tools) | 否 | **插件对自身工具的声明**（`[tools]`），通过 [`PluginManifest::tool_danger`] 读取。 |
 
 一个这个 Astra 不认识的段会被**保留，而不是拒绝**——各个段是随发布
@@ -143,6 +144,7 @@ Validated by [`PluginManifest::validate`] everywhere, CLI included.
 | `web_search` | `WebSearch` |
 | `image_provider` | `ImageGenerate` |
 | `music_provider` | `MusicSubscribe`, `MusicControl` |
+| `native_widgets` | `NativeWidgetSubscribe` |
 | `client` | `SendChatMessage` |
 | `actions` | `ExecuteAction`、`GetPluginActionTypes` |
 | `triggers` | `GetPluginTriggerTypes`、`FireTrigger` |
@@ -363,6 +365,18 @@ author says:"前缀）。它永远不是标签本身 —— 措辞的修正随 A
 | `z_index` | integer | 否 | `0` | — |
 | `props` | table of strings | 否 | 空 | — |
 
+## `[[native_widgets]]`
+
+它在 Astra 栏和灵动岛上绘制的小组件（`[[native_widgets]]`），在插件运行之前就列在设置中；需配合 `capabilities.native_widgets`。
+
+插件绘制的一个小组件（`[[native_widgets]]`）。
+
+| 键 | 类型 | 是否必需 | 默认值 | 是什么 |
+|---|---|---|---|---|
+| `id` | string | **是** | — | 小写字母、数字和连字符；在插件内唯一。 |
+| `name` | string | **是** | — | 设置中显示的名称。 |
+| `formats` | array of strings | **是** | — | 取自 [`NATIVE_WIDGET_FORMATS`]；至少有一个不是 `flyout`。 |
+
 ## `[tools]`
 
 **插件对自身工具的声明**（`[tools]`），通过 [`PluginManifest::tool_danger`] 读取。有意保存为原始 TOML：本构建不理解的值会逐条忽略，绝不会让整个清单无法解析——`[tools.danger]` 中的笔误只应损失那一条声明，而不是整个插件。
@@ -397,6 +411,10 @@ read_board = "low"
 | `target[..i].contains(key)` | plugin.target names '{key}' twice |
 | `matches!(spelling, Some(GameKeySpelling::Local))` | plugin.target '{key}' is a game added by hand; its key differs from machine to machine, so a plugin cannot name it |
 | `spelling.is_none() \|\| key.starts_with('0')` | plugin.target '{key}' is not a game key a plugin may name (expected {SPELLINGS}) |
+| `!id_ok` | native_widgets: id '{}' must be 1-32 lowercase letters, digits or hyphens |
+| `name.is_empty() \|\| name.chars().count() > 40` | native_widgets '{}': a name of 1-40 characters |
+| `let Some(bad) = self.formats.iter().find(\|f\| !NATIVE_WIDGET_FORMATS.contains(&f.as_str()))` | native_widgets '{}': unknown format '{bad}' (one of {}) |
+| `!self.formats.iter().any(\|f\| f != "flyout")` | native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.tile) |
 | `self.plugin.id.is_empty()` | plugin.id is required |
 | `self.plugin.name.is_empty()` | plugin.name is required |
 | `self.plugin.version.is_empty()` | plugin.version is required |
@@ -404,6 +422,8 @@ read_board = "low"
 | `!self.plugin.id.chars().all(\|c\| c.is_ascii_lowercase() \|\| c.is_ascii_digit() \|\| c == '-')` | plugin.id must be lowercase alphanumeric with hyphens: '{}' |
 | `self.plugin.id.ends_with('.') \|\| self.plugin.id.ends_with(' ')` | plugin.id must not end with a dot or space: '{}' |
 | `is_reserved_device_name(&self.plugin.id)` | plugin.id '{}' is a reserved Windows device name |
+| `self.native_widgets.len() > 16` | at most 16 [[native_widgets]] |
+| `!seen.insert(widget.id.as_str())` | native_widgets: the id '{}' is declared twice |
 | `not (running >= required)` | Plugin '{}' requires Astra {} or newer, but this is Astra {}. Update Astra, or install a build of the plugin that supports {}. |
 | ``semver::Version::parse(required)` returns Err` | plugin.min_astra_version '{}' is not a semver version (expected e.g. "0.9.0") |
 

@@ -20,7 +20,7 @@ UI，或者作为一个独立的聊天客户端运行。
 | [平台](1-orientation/platforms.md) | linux-x64、windows-x64 和 macos-arm64，各操作系统的路径，构建前置条件 |
 | **[快速上手](2-tutorial/getting-started.md)** | **从零到一个可运行的插件。从这里开始。** |
 | [Rust SDK](4-sdk/rust.md) · [Python SDK](4-sdk/python.md) · [TypeScript SDK](4-sdk/typescript.md) | 每个各一页，包括该 SDK 目前还做不到的事 |
-| [示例](7-examples/README.md) | 本仓库中的十一个插件，各自标明所支持的平台 |
+| [示例](7-examples/README.md) | 本仓库中的十四个插件，各自标明所支持的平台 |
 
 ## 发布插件
 
@@ -70,10 +70,11 @@ UI，或者作为一个独立的聊天客户端运行。
 | [CLI](reference/cli.md) | `clap` 的定义，通过运行 `astra-plugin --help` 生成 |
 | [协议](reference/protocol.md) | `proto/plugin.proto` |
 | [错误](reference/errors.md) | 三个 SDK 中共有的错误分类 |
-| [钩子对照表](reference/parity.md) | `spec/hooks.yaml` —— 三个 SDK 中全部 49 个钩子 |
+| [钩子对照表](reference/parity.md) | `spec/hooks.yaml` —— 三个 SDK 中全部 51 个钩子 |
 | [权限](3-reference/permissions.md) | 手写: 每个权限授予什么、如何写理由说明 |
 | [配置字段](3-reference/config-fields.md) | 手写: 设置界面、`[config]`，以及 TTS/STT 字段钩子 |
 | [唤醒词插件](wakeword-plugins.md) | 手写: 语音页面集成、插件设置以及音频调用约定 |
+| [原生小组件插件](native-widget-plugins.md) | 手写: Astra 任务栏和灵动岛上的小组件 —— `[[native_widgets]]` 清单、词汇表及其限制、点击和滚轮 |
 | [本地化](3-reference/localisation.md) | 手写: `locales/<code>.json`、`$key` 标记，以及英文校验在哪里生效 — **仅有英文版** |
 
 面向要实现校验器(verifier)或注册表(registry)的人，而非插件作者的规范性规格说明：

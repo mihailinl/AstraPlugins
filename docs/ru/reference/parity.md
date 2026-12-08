@@ -2,7 +2,7 @@
 
 # Паритет хуков
 
-Протокол **1** · **49** хуков · источник истины [`spec/hooks.yaml`](../../../spec/hooks.yaml).
+Протокол **1** · **51** хуков · источник истины [`spec/hooks.yaml`](../../../spec/hooks.yaml).
 
 *Хук* — это один RPC на одном из двух обращённых к плагину сервисов.
 `PluginCapabilityService` работает **демон → плагин**: ваш плагин его
@@ -59,6 +59,8 @@ Astra, и ни один плагин его никогда не трогает.
 | `MusicGetQueue` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicSearch` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicPlay` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
+| `NativeWidgetSubscribe` | `native_widgets` | required | live | server | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
+| `NativeWidgetAction` | `native_widgets` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
 | `ExecuteAction` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
 | `GetPluginActionTypes` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
 | `GetPluginTriggerTypes` | `triggers` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
@@ -105,6 +107,7 @@ Astra, и ни один плагин его никогда не трогает.
 | `web_search` | да | да | да |
 | `image_provider` | да | да | да |
 | `music_provider` | yes | yes | yes |
+| `native_widgets` | да | да | да |
 | `actions` | да | да | да |
 | `triggers` | да | да | да |
 | `ui_contributions` | да | да | да |
@@ -114,7 +117,7 @@ Astra, и ни один плагин его никогда не трогает.
 
 ## Покрытие проверкой соответствия
 
-24 входящих хука, которые обязан упражнять прогон проверки соответствия —
+34 входящих хука, которые обязан упражнять прогон проверки соответствия —
 каждый хук `демон → плагин`, который демон реально вызывает.
 `astra-plugin test` вызывает каждый из них, подразумеваемый объявленными
 возможностями плагина, и проверяет отсутствие `UNIMPLEMENTED` для
@@ -148,6 +151,8 @@ Astra, и ни один плагин его никогда не трогает.
 | `MusicGetQueue` | `music_provider` | optional | unary | probe |
 | `MusicSearch` | `music_provider` | optional | unary | probe |
 | `MusicPlay` | `music_provider` | optional | unary | probe |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | probe |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | probe |
 | `ExecuteAction` | `actions` | required | unary | probe |
 | `GetPluginActionTypes` | `actions` | required | unary | probe |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | probe |
@@ -169,6 +174,8 @@ Astra, и ни один плагин его никогда не трогает.
 - **`SttGetLoadState`** — Сообщить Loaded / NotLoaded / NotNeeded, чтобы демон мог управлять idle-unload. manager/voice.rs:530 отображает отсутствующий хук в NotNeeded, что и было поведением до появления хука.
 - **`AiComplete`** — Стримить завершение модели; единственный способ для плагина быть провайдером ИИ. Python и TypeScript привязывают его как асинхронный генератор; Rust — как серверный поток, питаемый каналом, который ждёт первый чанк, прежде чем открыть ответ, так что непереопределённый хук всё равно может ответить UNIMPLEMENTED. Все три SDK привязывают его начиная с 5.4, так что `ai_provider` реализуем на любом языке.
 - **`AiGetModels`** — Перечисляет модели, которые может запускать этот провайдер, и как каждую из них следует вести (её подсказки), для выбора модели в Astra. Запрашивается при запуске плагина вместе с остальными его определениями и снова, когда обновляется страница ИИ; UNIMPLEMENTED или ошибка означают «списка нет». Выбранная модель приходит в поле `model` запроса AiComplete, пустое значение означает `default_model`. `hints` модели (иначе `provider_hints` списка) меняют только ходы Astra на этой модели и только в демоне, собранном с `plugin-provider-slots`; плагин, заявивший `accepts_images`, должен принимать сообщения до 64 МиБ — capability-сервер каждого SDK это делает.
+- **`NativeWidgetSubscribe`** — Отправлять деревья виджетов, которые плагин рисует на панели задач Astra и в острове, — строительные блоки GPUI в виде данных — потоком ЦЕЛЫХ наборов, по одному на каждое изменение. SDK сам обслуживает этот поток из того, что публикует плагин (NativeWidgetPublisher): последний набор сразу, затем при каждой публикации. Astra проверяет каждый виджет по [[native_widgets]] манифеста и пределам словаря, целиком отклоняет нарушивший правило и пишет причину в лог плагина.
+- **`NativeWidgetAction`** — Щелчок (без значения) или поворот колеса (значение: шаги колеса, + вверх) по одному из виджетов плагина, с именем on_click / on_wheel, которое дало его дерево. Приходит только действие, которое текущие деревья виджета предлагают для этого жеста; `flyout` не приходит никогда (Astra сама открывает дерево flyout).
 - **`OnActiveTriggers`** — Какие из типов триггеров этого плагина сейчас слушает команда. manager/capabilities.rs:438 маршрутизирует его через `optional_hook`.
 - **`OnLanguageChanged`** — Изменился язык интерфейса Astra; перерисуйте всё, что видит пользователь. manager/ui_surface.rs:352 маршрутизирует его через `optional_hook`.
 - **`Shutdown`** — Остановиться чисто; группа процессов убивается после льготного периода. Отсрочка — spec/limits.yaml:plugin_stop_grace_secs. Ответьте, затем выйдите.

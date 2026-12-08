@@ -2,7 +2,7 @@
 
 # Hook-Parität
 
-Protokoll **1** · **49** Hooks · Source of Truth [`spec/hooks.yaml`](../../../spec/hooks.yaml).
+Protokoll **1** · **51** Hooks · Source of Truth [`spec/hooks.yaml`](../../../spec/hooks.yaml).
 
 Ein *Hook* ist ein RPC auf einem der beiden Plugin-seitigen Dienste.
 `PluginCapabilityService` läuft **Daemon → Plugin**: dein Plugin bedient
@@ -59,6 +59,8 @@ ein Weg, auf dem der Code eines Plugin-Autors heute scheitert.
 | `MusicGetQueue` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicSearch` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicPlay` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
+| `NativeWidgetSubscribe` | `native_widgets` | required | live | server | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
+| `NativeWidgetAction` | `native_widgets` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
 | `ExecuteAction` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
 | `GetPluginActionTypes` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
 | `GetPluginTriggerTypes` | `triggers` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
@@ -105,6 +107,7 @@ Kann ein in dieser Sprache geschriebenes Plugin diese Capability heute
 | `web_search` | ja | ja | ja |
 | `image_provider` | ja | ja | ja |
 | `music_provider` | yes | yes | yes |
+| `native_widgets` | ja | ja | ja |
 | `actions` | ja | ja | ja |
 | `triggers` | ja | ja | ja |
 | `ui_contributions` | ja | ja | ja |
@@ -114,7 +117,7 @@ Kann ein in dieser Sprache geschriebenes Plugin diese Capability heute
 
 ## Conformance-Abdeckung
 
-Die 24 eingehenden Hooks, die ein Conformance-Lauf ausüben muss — jeder
+Die 34 eingehenden Hooks, die ein Conformance-Lauf ausüben muss — jeder
 `Daemon → Plugin`-Hook, den der Daemon tatsächlich aufruft.
 `astra-plugin test` ruft jeden auf, den die deklarierten Capabilities
 des Plugins implizieren, und sichert kein `UNIMPLEMENTED` für die
@@ -148,6 +151,8 @@ Plugin zu unterscheiden wäre. Maschinenlesbare Kopie:
 | `MusicGetQueue` | `music_provider` | optional | unary | probe |
 | `MusicSearch` | `music_provider` | optional | unary | probe |
 | `MusicPlay` | `music_provider` | optional | unary | probe |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | probe |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | probe |
 | `ExecuteAction` | `actions` | required | unary | probe |
 | `GetPluginActionTypes` | `actions` | required | unary | probe |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | probe |
@@ -169,6 +174,8 @@ Plugin zu unterscheiden wäre. Maschinenlesbare Kopie:
 - **`SttGetLoadState`** — Meldet Loaded / NotLoaded / NotNeeded, damit der Daemon Idle-Unload steuern kann. manager/voice.rs:530 bildet einen fehlenden Hook auf NotNeeded ab, was das Verhalten vor dem Hook ist.
 - **`AiComplete`** — Streamt eine Model-Completion; der einzige Weg, wie ein Plugin ein AI-Provider sein kann. Python und TypeScript binden es als Async-Generator; Rust als kanalgespeister Server-Stream, der auf den ersten Chunk wartet, bevor die Antwort geöffnet wird, sodass ein nicht überschriebener Hook weiterhin UNIMPLEMENTED beantworten kann. Alle drei SDKs binden es seit 5.4, `ai_provider` ist also in jeder Sprache implementierbar.
 - **`AiGetModels`** — Listet die Modelle, die dieser Provider ausführen kann, und wie jedes gefahren werden will (seine Hints), für Astras Modellauswahl. Wird beim Start des Plugins zusammen mit seinen anderen Definitionen abgefragt und erneut, wenn die KI-Seite aktualisiert; UNIMPLEMENTED oder ein Fehler bedeutet keine Liste. Das gewählte Modell kommt in `model` von AiComplete an, ein leeres bedeutet `default_model`. Die `hints` eines Modells (sonst die `provider_hints` der Liste) ändern nur Astras Turns auf diesem Modell und nur in einem mit `plugin-provider-slots` gebauten Daemon; ein Plugin, das `accepts_images` angibt, muss Nachrichten bis 64 MiB annehmen, was der Capability-Server jedes SDK tut.
+- **`NativeWidgetSubscribe`** — Sendet die Bäume der Widgets, die das Plugin auf Astras Taskleiste und der Insel zeichnet — GPUIs Bausteine als Daten — als Stream GANZER Mengen, eine bei jeder Änderung. Das SDK bedient diesen Stream selbst aus dem, was das Plugin veröffentlicht (NativeWidgetPublisher): sofort die neueste Menge, danach bei jeder Veröffentlichung. Astra prüft jedes Widget gegen die [[native_widgets]] des Manifests und die Grenzen des Vokabulars, lehnt eines, das eine Regel bricht, ganz ab und schreibt den Grund ins Log des Plugins.
+- **`NativeWidgetAction`** — Ein Klick (ohne Wert) oder eine Drehung des Mausrads (ein Wert: Rasten, + nach oben) auf einem der Widgets des Plugins, mit dem on_click- / on_wheel-Namen, den sein Baum vergab. Es kommt nur eine Aktion an, die die aktuellen Bäume des Widgets für diese Geste anbieten; `flyout` nie (Astra öffnet den Flyout-Baum selbst).
 - **`OnActiveTriggers`** — Auf welche Trigger-Typen dieses Plugins ein Befehl gerade hört. manager/capabilities.rs:438 routet es über `optional_hook`.
 - **`OnLanguageChanged`** — Die Astra-UI-Sprache hat sich geändert; render alles Nutzersichtbare neu. manager/ui_surface.rs:352 routet es über `optional_hook`.
 - **`Shutdown`** — Sauber stoppen; die Prozessgruppe wird nach der Frist getötet. Die Frist ist spec/limits.yaml:plugin_stop_grace_secs. Antworten, dann beenden.

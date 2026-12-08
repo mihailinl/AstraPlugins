@@ -2,7 +2,7 @@
 
 # サンプル
 
-[`examples/`](../../../examples/) にある 11 個のプラグイン、すべて
+[`examples/`](../../../examples/) にある 14 個のプラグイン、すべて
 現行の SDK に移植され、すべて CI でビルドされています。あなたがやりたい
 ことをしているものを読んでから、そのサンプルからではなく雛形から始めて
 ください — サンプルには、あなたが削除しなければならないような雛形部分
@@ -33,7 +33,7 @@ SDK で利用可能です。
 | [`echo-stt`](../../../examples/echo-stt/) | Rust | `stt` | 何も書き起こさず、あなたのマイクをプラグインプロセス経由で再生します。デーモンが実際に何を送ってくるかを聞くためのものです |
 
 `tone-tts` と `mock-stt` は、適合性テストジョブがすべての CI 実行で
-駆動する 4 つのプラグインのうちの 2 つです。まさに、他の何も行使しない
+駆動する 5 つのプラグインのうちの 2 つです。まさに、他の何も行使しない
 フックを行使するからです。
 
 ## UI と `dom_access`
@@ -52,6 +52,21 @@ SDK で利用可能です。
 
 `companion` は、適合性テストジョブが `ui_contributions` のために駆動
 する 4 番目のプラグインです。
+
+## ネイティブウィジェット
+
+これらは Astra のウィンドウの中ではなく、タスクバーに描きます。GPUI の部品の
+ツリーをデータとして送り、Astra が描きます。語彙と上限は
+[ネイティブウィジェットのガイド](../native-widget-plugins.md)にあります。
+
+| | 言語 | ケーパビリティ | これを読む理由 |
+|---|---|---|---|
+| [`focus-timer`](../../../examples/focus-timer/) | Rust | `native_widgets` | バー(`bar.m`)に置く 25 分の集中タイマー。`canvas` に描くリング、クリックで開始と一時停止、一時停止中はホイールで時間を変更 |
+| [`water-tracker`](../../../examples/water-tracker/) | Python | `native_widgets` | 今日飲んだ水のコップの数(`bar.l`)。クリックで 1 杯足し、ホイールで数を直します。数はメモリにだけ保持されます |
+| [`system-load`](../../../examples/system-load/) | TypeScript | `native_widgets` | CPU、メモリ、ディスク(`bar.l`)と、Astra が自分で開く `flyout`。Node から取る実際の数値で、アクションフックはまったくありません |
+
+`focus-timer` は、適合性テストジョブが `native_widgets` のために駆動
+する 5 番目のプラグインです。
 
 ## クライアント
 
@@ -81,17 +96,17 @@ SDK で利用可能です。
 
 ## プラットフォーム
 
-11 個のうちどれも `[platform]` ブロックを宣言していません。つまり、
+14 個のうちどれも `[platform]` ブロックを宣言していません。つまり、
 デーモンは各プラグインをどこでも互換性があるとみなします — インタプ
-リタ型の 2 つには正しいですが、*公開された*ネイティブプラグインは
+リタ型の 4 つには正しいですが、*公開された*ネイティブプラグインは
 これを絞り込むべきです。[プラットフォーム](../1-orientation/platforms.md)
 を参照してください。
 
 | 言語 | リリースが何をビルドするか |
 |---|---|
-| Rust(9 個) | `linux-x64`, `windows-x64` **と** `macos-arm64`、それぞれ 1 バンドルずつ |
-| TypeScript(`json-tools`) | `noarch` バンドル 1 つ |
-| Python(`text-utils`) | `noarch` バンドル 1 つ |
+| Rust(10 個) | `linux-x64`, `windows-x64` **と** `macos-arm64`、それぞれ 1 バンドルずつ |
+| TypeScript(`json-tools`、`system-load`) | `noarch` バンドル 1 つ |
+| Python(`text-utils`、`water-tracker`) | `noarch` バンドル 1 つ |
 
 `doom` と `bad-apple` はさらにデータ — WebAssembly エンジン、数
 メガバイトのフレーム — を出荷しており、その `SETUP.md` に、それが
@@ -101,13 +116,13 @@ SDK で利用可能です。
 
 | レベル | 何が実行されるか | どのサンプルか |
 |---|---|---|
-| ユニット | SDK のインプロセスハーネス、各サンプル自身のテスト内で | `dice-roller`、`mock-stt`、`text-utils`、`json-tools` |
-| ビルド | すべての CI 実行で、すべてのサンプルがビルドされる | 11 個すべて |
-| 適合性 | `astra-plugin test` が実プロセスをモックデーモンに対して起動し、そのケーパビリティが含意するすべてのフックを駆動する | `dice-roller`、`mock-stt`、`tone-tts`、`companion` |
+| ユニット | SDK のインプロセスハーネス、各サンプル自身のテスト内で | `dice-roller`、`mock-stt`、`text-utils`、`json-tools`、`water-tracker`、`system-load` |
+| ビルド | すべての CI 実行で、すべてのサンプルがビルドされる | 14 個すべて |
+| 適合性 | `astra-plugin test` が実プロセスをモックデーモンに対して起動し、そのケーパビリティが含意するすべてのフックを駆動する | `dice-roller`、`mock-stt`、`tone-tts`、`companion`、`focus-timer` |
 
 適合性の集合は、多様性のためではなく、フック表のカバレッジのために
 選ばれています — tools/actions/triggers、STT の bidi ストリーム、
-TTS、UI コントリビューション。**`ai_provider` にはサンプルがなく、
+TTS、UI コントリビューション、ネイティブウィジェット。**`ai_provider` にはサンプルがなく、
 そのためカバーされていません**。これは声に出して言う価値があります:
 誰も名指ししないカバレッジの穴は、誰もが埋まっていると思い込む穴に
 なります。

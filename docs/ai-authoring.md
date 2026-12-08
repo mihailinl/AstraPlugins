@@ -42,6 +42,7 @@ reusing it. Do not copy a manifest instead of running the CLI scaffold. Keep the
 | Provide an AI completion backend | `ai_provider` | [hook parity](en/reference/parity.md) | Scaffold with `--template ai-provider` |
 | Be a web search provider for the assistant | `web_search` | [web search guide](en/web-search-plugins.md) | Scaffold with `--template blank --capabilities web_search`; [duckduckgo-search](../examples/duckduckgo-search/) shows the shape but scrapes an unofficial page and is not for the catalogue |
 | Draw the pictures the assistant makes | `image_provider` | [image provider guide](en/image-provider-plugins.md) | Scaffold with `--template blank --capabilities image_provider`; Astra calls it only when built with `plugin-provider-slots`, which no release is yet |
+| Draw a widget on Astra's taskbar and island | `native_widgets` | [native widget guide](en/native-widget-plugins.md) | Scaffold with `--template native-widget` |
 | Connect another chat surface | `client` | [SDK host calls](en/4-sdk/rust.md) | [telegram-client](../examples/telegram-client/) |
 | Add an automation step | `actions` | [hooks](en/reference/parity.md) | [dice-roller](../examples/dice-roller/) |
 | Start an automation | `triggers` | [permissions](en/3-reference/permissions.md) | [dice-roller](../examples/dice-roller/) |
@@ -55,7 +56,7 @@ table. A public branch can be ahead of or behind that build. Compare its
 manifest and hooks with the build information in the copied assignment.
 If a needed capability or hook is absent from the public docs, obtain the
 matching checkout or the build's offline instructions before implementing it.
-Do not guess based on another capability. For any page, settings section or desktop widget, use the Plugin UI Kit (`astra.loadUi`, scaffolded by `astra-plugin new --template ui` or `--template desktop-widget`, CLI 0.5.1+, Astra 0.2.7+) instead of hand-drawn controls; the published SDKs (Rust 0.7.5, Python 0.6.5, TypeScript 0.7.4) include widgets. The [widget guide](en/4-sdk/desktop-widgets.md) provides local dependency setup, exact modules in all SDKs and compiled Kit props; runtime source is not needed for authoring. In particular, a local development
+Do not guess based on another capability. A widget on Astra's taskbar or island is not a desktop widget: it is a native widget, drawn by Astra from trees the plugin sends, with no page and no UI Kit (`--template native-widget`, [native widget guide](en/native-widget-plugins.md)). For any page, settings section or desktop widget, use the Plugin UI Kit (`astra.loadUi`, scaffolded by `astra-plugin new --template ui` or `--template desktop-widget`, CLI 0.5.1+, Astra 0.2.7+) instead of hand-drawn controls; the published SDKs (Rust 0.7.5, Python 0.6.5, TypeScript 0.7.4) include widgets. The [widget guide](en/4-sdk/desktop-widgets.md) provides local dependency setup, exact modules in all SDKs and compiled Kit props; runtime source is not needed for authoring. In particular, a local development
 build may expose wake-word support before this page is published.
 
 ## 3. Build and prove it
@@ -69,7 +70,9 @@ build may expose wake-word support before this page is published.
 3. Add focused tests for the plugin's behaviour, including the unhappy path.
    Run `astra-plugin check . --strict` and `astra-plugin test .`; fix failures.
 4. If you made a page, panel, desktop widget or overlay, load it through `astra-plugin dev .`
-   and inspect it in the running Astra window. Verify the states in the
+   and inspect it in the running Astra window. A native widget shows on the
+   taskbar once it is turned on in Settings → Astra taskbar → On the bar;
+   `astra-plugin dev` prints a tree Astra refused. Verify the states in the
    [UI authoring guide](ui-authoring.md). A green build cannot prove layout.
 5. Produce `astra-plugin build .` output. The recipient should not need your SDK source checkout; Python still requires its declared interpreter and installed runtime dependencies. Do not accept a guessed author/license from scaffold defaults; an explicitly local test may leave author empty and licence omitted until the owner decides before publication. Report which checks actually ran, remaining limitations, and the absolute
    path to the plugin folder. The user loads that folder in Plugins → Dev.

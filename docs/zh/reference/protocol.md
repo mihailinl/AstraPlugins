@@ -2,21 +2,21 @@
 
 # 协议参考手册
 
-协议世代 **1**。10 个服务，201 个 RPC。来源：
+协议世代 **1**。10 个服务，209 个 RPC。来源：
 [`proto/plugin.proto`](../../../proto/plugin.proto)，从 Astra 的
-`astra.proto` 生成出的一部分（`surface-sha256: c264634d92751256…`，
+`astra.proto` 生成出的一部分（`surface-sha256: 28f39380ef7be1ad…`，
 即本页所讲述的面向插件主体的摘要），由
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) 固定为
-`sha256:cb2d2cc2c878d8aa…`。三个 SDK 中每一份 vendor 的拷贝都携带同样
+`sha256:28fbd6feb3fc5421…`。三个 SDK 中每一份 vendor 的拷贝都携带同样
 的哈希值；`tools/check-proto.sh` 就是用来确认这一点的。
 
 ## 三个面向插件的服务
 
 | 服务 | 方向 | RPC 数 | 由谁提供 |
 |---|---|---|---|
-| [`PluginCapabilityService`](#plugincapabilityservice) | 守护进程 → 插件 | 33 | 你的插件 |
+| [`PluginCapabilityService`](#plugincapabilityservice) | 守护进程 → 插件 | 35 | 你的插件 |
 | [`PluginHostService`](#pluginhostservice) | 插件 → 守护进程 | 16 | 守护进程 |
-| [`PluginService`](#pluginservice) | UI → 守护进程 | 23 | 守护进程 |
+| [`PluginService`](#pluginservice) | UI → 守护进程 | 26 | 守护进程 |
 
 协议世代就是那份契约。插件会在
 `PluginRegisterRequest.protocol_version` 中把它发送出去，守护进程会在
@@ -55,6 +55,8 @@
 | `MusicGetQueue` | `music_provider` | `PluginMusicQueueRequest` | `PluginMusicQueueResponse` | unary | live | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | `PluginMusicSearchRequest` | `PluginMusicSearchResponse` | unary | live | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | `PluginMusicPlayRequest` | `PluginMusicPlayResponse` | unary | live | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | `Empty` | `PluginNativeWidgets` | server | live | 把插件在 Astra 任务栏和灵动岛上绘制的小组件的树（以数据形式表达的 GPUI 构件）作为完整集合的流发送，每次变化发送一次。 |
+| `NativeWidgetAction` | `native_widgets` | `PluginNativeWidgetAction` | `Empty` | unary | live | 对插件某个小组件的一次点击（无值）或一次滚轮转动（有值：格数，向上为 +），附带其树给出的 on_click / on_wheel 名称。 |
 | `ExecuteAction` | `actions` | `PluginExecuteActionRequest` | `PluginExecuteActionResponse` | unary | live | 运行这个插件贡献的一个命令步骤动作。 |
 | `GetPluginActionTypes` | `actions` | `Empty` | `PluginActionTypesResponse` | unary | live | 这个插件添加到命令编辑器中的动作类型，在启动时读取。 |
 | `GetPluginTriggerTypes` | `triggers` | `Empty` | `PluginTriggerTypesResponse` | unary | live | 这个插件添加到命令编辑器中的触发器类型，在启动时读取。 |
@@ -140,6 +142,8 @@ trailer 来结束这个流。因此，一次被撤销的权限，是可以和一
 | `GetAllUiContributions` | `Empty` | `AllUiContributionsResponse` | unary | 获取所有正在运行的插件的全部 UI 贡献 |
 | `GetActiveThemes` | `Empty` | `ActiveThemesResponse` | unary | 获取插件贡献的处于激活状态的主题 |
 | `CallPluginFromUi` | `CallPluginFromUiRequest` | `CallPluginFromUiResponse` | unary | 把一次 UI 调用转发给插件的后端 |
+| `SubscribeNativeWidgets` | `Empty` | `NativeWidgetsSnapshot` | server | 正在运行的插件在 Astra 栏和灵动岛上绘制的小组件（清单中的 `[[native_widgets]]`）：订阅时以及每次变化后发送完整集合。 |
+| `NativeWidgetAction` | `NativeWidgetActionRequest` | `Empty` | unary | 插件小组件上的一次点击或一次滚轮转动，转交给它的插件。 |
 
 ## 其余部分
 
@@ -151,10 +155,10 @@ trailer 来结束这个流。因此，一次被撤销的权限，是可以和一
 | 服务 | RPC 数 |
 |---|---|
 | `CoreService` | 11 |
-| `ChatService` | 17 |
+| `ChatService` | 19 |
 | `VoiceService` | 48 |
 | `CommandService` | 14 |
-| `ConfigService` | 31 |
+| `ConfigService` | 32 |
 | `MediaService` | 5 |
 | `MonitorService` | 3 |
 

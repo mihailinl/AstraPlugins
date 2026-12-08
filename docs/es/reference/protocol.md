@@ -2,22 +2,22 @@
 
 # Referencia del protocolo
 
-Generación de protocolo **1**. 10 servicios, 201 RPC. Fuente:
+Generación de protocolo **1**. 10 servicios, 209 RPC. Fuente:
 [`proto/plugin.proto`](../../../proto/plugin.proto), un recorte
 generado del `astra.proto` de Astra
-(`surface-sha256: c264634d92751256…`, el digest del cuerpo orientado a
+(`surface-sha256: 28f39380ef7be1ad…`, el digest del cuerpo orientado a
 plugins del que trata esta página), fijado por
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) en
-`sha256:cb2d2cc2c878d8aa…`. Cada copia vendorizada en los tres SDK tiene
+`sha256:28fbd6feb3fc5421…`. Cada copia vendorizada en los tres SDK tiene
 ese mismo hash; `tools/check-proto.sh` es lo que lo confirma.
 
 ## Los tres servicios de plugin
 
 | Servicio | Dirección | RPC | Quién lo sirve |
 |---|---|---|---|
-| [`PluginCapabilityService`](#plugincapabilityservice) | daemon → plugin | 33 | tu plugin |
+| [`PluginCapabilityService`](#plugincapabilityservice) | daemon → plugin | 35 | tu plugin |
 | [`PluginHostService`](#pluginhostservice) | plugin → daemon | 16 | el daemon |
-| [`PluginService`](#pluginservice) | UI → daemon | 23 | el daemon |
+| [`PluginService`](#pluginservice) | UI → daemon | 26 | el daemon |
 
 La generación de protocolo es el contrato. Un plugin la envía en
 `PluginRegisterRequest.protocol_version`, y el daemon responde con su
@@ -56,6 +56,8 @@ protocolo para *este plugin no tiene ese hook* — no para un error.
 | `MusicGetQueue` | `music_provider` | `PluginMusicQueueRequest` | `PluginMusicQueueResponse` | unary | live | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | `PluginMusicSearchRequest` | `PluginMusicSearchResponse` | unary | live | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | `PluginMusicPlayRequest` | `PluginMusicPlayResponse` | unary | live | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | `Empty` | `PluginNativeWidgets` | server | live | Envía los árboles de los widgets que el plugin dibuja en la barra de tareas y la isla de Astra — los bloques de construcción de GPUI como datos — como un stream de conjuntos COMPLETOS, uno en cada cambio. |
+| `NativeWidgetAction` | `native_widgets` | `PluginNativeWidgetAction` | `Empty` | unary | live | Un clic (sin valor) o un giro de la rueda (un valor: muescas, + hacia arriba) en uno de los widgets del plugin, con el nombre on_click / on_wheel que le dio su árbol. |
 | `ExecuteAction` | `actions` | `PluginExecuteActionRequest` | `PluginExecuteActionResponse` | unary | live | Ejecuta una acción de paso de comando que aportó este plugin. |
 | `GetPluginActionTypes` | `actions` | `Empty` | `PluginActionTypesResponse` | unary | live | Los tipos de action que este plugin añade al editor de comandos, leídos al arrancar. |
 | `GetPluginTriggerTypes` | `triggers` | `Empty` | `PluginTriggerTypesResponse` | unary | live | Los tipos de trigger que este plugin añade al editor de comandos, leídos al arrancar. |
@@ -147,6 +149,8 @@ plugin en un usuario.
 | `GetAllUiContributions` | `Empty` | `AllUiContributionsResponse` | unary | Obtiene todas las contribuciones de UI de todos los plugins en ejecución |
 | `GetActiveThemes` | `Empty` | `ActiveThemesResponse` | unary | Obtiene las contribuciones de tema activas de los plugins |
 | `CallPluginFromUi` | `CallPluginFromUiRequest` | `CallPluginFromUiResponse` | unary | Reenvía una llamada de UI al backend de un plugin |
+| `SubscribeNativeWidgets` | `Empty` | `NativeWidgetsSnapshot` | server | Los widgets que los plugins en ejecución dibujan en la barra de Astra y en la isla (manifiesto `[[native_widgets]]`): el conjunto completo al suscribirse y después de cada cambio. |
+| `NativeWidgetAction` | `NativeWidgetActionRequest` | `Empty` | unary | Un clic o un giro de la rueda en un widget de plugin, para su plugin. |
 
 ## El resto del recorte
 
@@ -160,10 +164,10 @@ implica.
 | Servicio | RPC |
 |---|---|
 | `CoreService` | 11 |
-| `ChatService` | 17 |
+| `ChatService` | 19 |
 | `VoiceService` | 48 |
 | `CommandService` | 14 |
-| `ConfigService` | 31 |
+| `ConfigService` | 32 |
 | `MediaService` | 5 |
 | `MonitorService` | 3 |
 

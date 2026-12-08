@@ -35,6 +35,8 @@
 | `MusicGetQueue` | `music_provider` | optional | unary | stable | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | optional | unary | stable | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | optional | unary | stable | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | обов'язковий | server | stable | Надсилати дерева віджетів, які плагін малює на панелі завдань Astra та в острові, — будівельні блоки GPUI у вигляді даних — потоком ЦІЛИХ наборів, по одному на кожну зміну. |
+| `NativeWidgetAction` | `native_widgets` | опціональний | unary | stable | Клік (без значення) або поворот коліщатка (значення: кроки коліщатка, + вгору) по одному з віджетів плагіна, з іменем on_click / on_wheel, яке дало його дерево. |
 | `ExecuteAction` | `actions` | обов'язковий | unary | stable | Виконати одну дію-крок команди, додану цим плагіном. |
 | `GetPluginActionTypes` | `actions` | обов'язковий | unary | stable | Типи дій, які цей плагін додає до редактора команд, читаються при старті. |
 | `GetPluginTriggerTypes` | `triggers` | обов'язковий | unary | stable | Типи тригерів, які цей плагін додає до редактора команд, читаються при старті. |

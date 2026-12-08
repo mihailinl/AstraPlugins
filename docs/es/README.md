@@ -22,7 +22,7 @@ Aquí hay dos recorridos, y todo en esta página pertenece a uno de los dos.
 | [Plataformas](1-orientation/platforms.md) | linux-x64, windows-x64 y macos-arm64, rutas por sistema operativo, requisitos de compilación |
 | **[Primeros pasos](2-tutorial/getting-started.md)** | **De cero a un plugin en marcha. Empieza aquí.** |
 | [SDK de Rust](4-sdk/rust.md) · [SDK de Python](4-sdk/python.md) · [SDK de TypeScript](4-sdk/typescript.md) | Una página cada uno, incluyendo lo que ese SDK todavía no puede hacer |
-| [Ejemplos](7-examples/README.md) | Once plugins en este repositorio, cada uno con su plataforma |
+| [Ejemplos](7-examples/README.md) | Catorce plugins en este repositorio, cada uno con su plataforma |
 
 ## Publicar un plugin
 
@@ -77,10 +77,11 @@ está equivocada.
 | [CLI](reference/cli.md) | las definiciones de `clap`, ejecutando `astra-plugin --help` |
 | [Protocolo](reference/protocol.md) | `proto/plugin.proto` |
 | [Errores](reference/errors.md) | la taxonomía de errores en los tres SDK |
-| [Paridad de hooks](reference/parity.md) | `spec/hooks.yaml` — los 49 hooks en los tres SDK |
+| [Paridad de hooks](reference/parity.md) | `spec/hooks.yaml` — los 51 hooks en los tres SDK |
 | [Permisos](3-reference/permissions.md) | escrito a mano: cada permiso, qué otorga, cómo escribir un motivo |
 | [Campos de configuración](3-reference/config-fields.md) | escrito a mano: interfaz de ajustes, `[config]`, y los hooks de campo TTS/STT |
 | [Plugins de palabra de activación](wakeword-plugins.md) | escrito a mano: integración en Voz, ajustes del plugin y el contrato de las llamadas de audio |
+| [Plugins de widgets nativos](native-widget-plugins.md) | escrito a mano: widgets en la barra de tareas y la isla de Astra — el manifiesto `[[native_widgets]]`, el vocabulario y sus límites, los clics y la rueda |
 | [Localización](3-reference/localisation.md) | escrito a mano: `locales/<code>.json`, el marcador `$key`, y dónde actúa la verificación de inglés — **solo en inglés** |
 
 Especificaciones normativas, para quien implemente un verificador o un

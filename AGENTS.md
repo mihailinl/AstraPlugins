@@ -62,7 +62,7 @@ astra-plugin new my-plugin --lang rust --template tool
 ```
 
 `--lang` is `rust` (default), `python` or `typescript`. `--template` — one of
-`tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank` — picks
+`tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank native-widget` — picks
 the capabilities and the example code; `--capabilities` overrides that set.
 
 For UI and desktop-widget templates, choose `--ui vanilla` (default) or `--ui react`

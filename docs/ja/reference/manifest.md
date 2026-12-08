@@ -30,6 +30,7 @@ Astra のコピーとバイト同一に保たれています — から生成さ
 | [`[platform]`](#platform) | いいえ | プラットフォーム要件 — `plugin.toml` 内の `[platform]`。 |
 | [`[build]`](#build) | いいえ | `astra-plugin build` が追加するビルドメタデータ。 |
 | [`[ui]`](#ui) | いいえ | plugin.toml で宣言される UI コントリビューションの定義。 |
+| [`[[native_widgets]]`](#native_widgets) | いいえ | Astra のバーとアイランドに描くウィジェット(`[[native_widgets]]`)。プラグインが動く前から設定に一覧されます。`capabilities.native_widgets` と組で使います。 |
 | [`[tools]`](#tools) | いいえ | **プラグインが自身のツールについて宣言する内容**（`[tools]`）。[`PluginManifest::tool_danger`] で読み取ります。 |
 
 この Astra が知らないセクションは**保持され、拒否されません** —
@@ -153,6 +154,7 @@ Validated by [`PluginManifest::validate`] everywhere, CLI included.
 | `web_search` | `WebSearch` |
 | `image_provider` | `ImageGenerate` |
 | `music_provider` | `MusicSubscribe`, `MusicControl` |
+| `native_widgets` | `NativeWidgetSubscribe` |
 | `client` | `SendChatMessage` |
 | `actions` | `ExecuteAction`、`GetPluginActionTypes` |
 | `triggers` | `GetPluginTriggerTypes`、`FireTrigger` |
@@ -386,6 +388,18 @@ plugin.toml で宣言される UI コントリビューションの定義。
 | `z_index` | integer | いいえ | `0` | — |
 | `props` | table of strings | いいえ | 空 | — |
 
+## `[[native_widgets]]`
+
+Astra のバーとアイランドに描くウィジェット(`[[native_widgets]]`)。プラグインが動く前から設定に一覧されます。`capabilities.native_widgets` と組で使います。
+
+プラグインが描く 1 つのウィジェット(`[[native_widgets]]`)。
+
+| キー | 型 | 必須 | デフォルト | 何であるか |
+|---|---|---|---|---|
+| `id` | string | **はい** | — | 小文字、数字、ハイフン。プラグイン内で一意。 |
+| `name` | string | **はい** | — | 設定での呼び名。 |
+| `formats` | array of strings | **はい** | — | [`NATIVE_WIDGET_FORMATS`] のうちから。`flyout` 以外を少なくとも 1 つ。 |
+
 ## `[tools]`
 
 **プラグインが自身のツールについて宣言する内容**（`[tools]`）。[`PluginManifest::tool_danger`] で読み取ります。意図的に生の TOML として保持します。このビルドが理解できない値はエントリ単位で無視され、マニフェスト全体が解析不能になることはありません。`[tools.danger]` のタイプミスで失うのはその宣言ひとつであり、プラグインではありません。
@@ -421,6 +435,10 @@ read_board = "low"
 | `target[..i].contains(key)` | plugin.target names '{key}' twice |
 | `matches!(spelling, Some(GameKeySpelling::Local))` | plugin.target '{key}' is a game added by hand; its key differs from machine to machine, so a plugin cannot name it |
 | `spelling.is_none() \|\| key.starts_with('0')` | plugin.target '{key}' is not a game key a plugin may name (expected {SPELLINGS}) |
+| `!id_ok` | native_widgets: id '{}' must be 1-32 lowercase letters, digits or hyphens |
+| `name.is_empty() \|\| name.chars().count() > 40` | native_widgets '{}': a name of 1-40 characters |
+| `let Some(bad) = self.formats.iter().find(\|f\| !NATIVE_WIDGET_FORMATS.contains(&f.as_str()))` | native_widgets '{}': unknown format '{bad}' (one of {}) |
+| `!self.formats.iter().any(\|f\| f != "flyout")` | native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.tile) |
 | `self.plugin.id.is_empty()` | plugin.id is required |
 | `self.plugin.name.is_empty()` | plugin.name is required |
 | `self.plugin.version.is_empty()` | plugin.version is required |
@@ -428,6 +446,8 @@ read_board = "low"
 | `!self.plugin.id.chars().all(\|c\| c.is_ascii_lowercase() \|\| c.is_ascii_digit() \|\| c == '-')` | plugin.id must be lowercase alphanumeric with hyphens: '{}' |
 | `self.plugin.id.ends_with('.') \|\| self.plugin.id.ends_with(' ')` | plugin.id must not end with a dot or space: '{}' |
 | `is_reserved_device_name(&self.plugin.id)` | plugin.id '{}' is a reserved Windows device name |
+| `self.native_widgets.len() > 16` | at most 16 [[native_widgets]] |
+| `!seen.insert(widget.id.as_str())` | native_widgets: the id '{}' is declared twice |
 | `not (running >= required)` | Plugin '{}' requires Astra {} or newer, but this is Astra {}. Update Astra, or install a build of the plugin that supports {}. |
 | ``semver::Version::parse(required)` returns Err` | plugin.min_astra_version '{}' is not a semver version (expected e.g. "0.9.0") |
 

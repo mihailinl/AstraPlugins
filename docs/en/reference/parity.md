@@ -6,7 +6,7 @@
 
 # Hook parity
 
-Protocol **1** · **49** hooks · source of truth [`spec/hooks.yaml`](../../../spec/hooks.yaml).
+Protocol **1** · **51** hooks · source of truth [`spec/hooks.yaml`](../../../spec/hooks.yaml).
 
 A *hook* is one RPC on one of the two plugin-facing services. `PluginCapabilityService` runs **daemon → plugin**: your plugin serves it and the daemon calls in. `PluginHostService` runs **plugin → daemon**: the daemon serves it and your plugin calls out. `PluginService` is not here — the daemon serves it to the Astra UI and no plugin ever touches it.
 
@@ -54,6 +54,8 @@ Derived from the rows below, not written by hand. Each one is a way a plugin aut
 | `MusicGetQueue` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicSearch` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicPlay` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
+| `NativeWidgetSubscribe` | `native_widgets` | required | live | server | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
+| `NativeWidgetAction` | `native_widgets` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
 | `ExecuteAction` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
 | `GetPluginActionTypes` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
 | `GetPluginTriggerTypes` | `triggers` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
@@ -99,6 +101,7 @@ Can a plugin written in this language implement this capability at all today?
 | `web_search` | yes | yes | yes |
 | `image_provider` | yes | yes | yes |
 | `music_provider` | yes | yes | yes |
+| `native_widgets` | yes | yes | yes |
 | `actions` | yes | yes | yes |
 | `triggers` | yes | yes | yes |
 | `ui_contributions` | yes | yes | yes |
@@ -108,7 +111,7 @@ Can a plugin written in this language implement this capability at all today?
 
 ## Conformance coverage
 
-The 32 inbound hooks a conformance run must exercise — every `daemon → plugin` hook the daemon actually calls. `astra-plugin test` calls each one implied by the plugin's declared capabilities and asserts no `UNIMPLEMENTED` for the `required` ones; `optional` hooks are exempt, because `Unimplemented → hook absent` is the forward-compat contract and a scaffold declaring everything would otherwise be indistinguishable from a broken plugin. Machine-readable copy: [`spec/generated/conformance.json`](../../../spec/generated/conformance.json).
+The 34 inbound hooks a conformance run must exercise — every `daemon → plugin` hook the daemon actually calls. `astra-plugin test` calls each one implied by the plugin's declared capabilities and asserts no `UNIMPLEMENTED` for the `required` ones; `optional` hooks are exempt, because `Unimplemented → hook absent` is the forward-compat contract and a scaffold declaring everything would otherwise be indistinguishable from a broken plugin. Machine-readable copy: [`spec/generated/conformance.json`](../../../spec/generated/conformance.json).
 
 | RPC | Capability | Req | Stream | Phase |
 |---|---|---|---|---|
@@ -134,6 +137,8 @@ The 32 inbound hooks a conformance run must exercise — every `daemon → plugi
 | `MusicGetQueue` | `music_provider` | optional | unary | probe |
 | `MusicSearch` | `music_provider` | optional | unary | probe |
 | `MusicPlay` | `music_provider` | optional | unary | probe |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | probe |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | probe |
 | `ExecuteAction` | `actions` | required | unary | probe |
 | `GetPluginActionTypes` | `actions` | required | unary | probe |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | probe |
@@ -160,6 +165,8 @@ The 32 inbound hooks a conformance run must exercise — every `daemon → plugi
 - **`ImageGetModels`** — List the image models this provider offers, for the picker, and which of them take pictures to edit. UNIMPLEMENTED is no list: the model the user typed, or an empty string, arrives on ImageGenerate's `model`, and no picture the person attached is ever sent, because no model says it accepts one.
 - **`MusicSubscribe`** — Report what the music services the plugin reaches are playing, as a stream of WHOLE snapshots the media hub merges into the player widget, the island and the AI media tools. The SDK serves this stream itself from what the plugin publishes (MusicPublisher): the latest snapshot at once, again on every publish, and every music_snapshot_heartbeat_secs. A session missing from a snapshot has ended.
 - **`MusicControl`** — Carry out one verb on one session: play, pause, next, previous, seek, like, unlike, shuffle, repeat, volume. A refusal the plugin means (not_supported, no_active_device, auth, premium_required, rate_limited, ...) is an ANSWER in `error_code`, not a gRPC error.
+- **`NativeWidgetSubscribe`** — Send the trees of the widgets the plugin draws on Astra's taskbar and island — GPUI's building blocks as data — as a stream of WHOLE sets, one on every change. The SDK serves this stream itself from what the plugin publishes (NativeWidgetPublisher): the latest set at once, then on every publish. Astra checks each widget against the manifest's [[native_widgets]] and the vocabulary's limits, refuses one that breaks a rule whole, and writes why into the plugin's log.
+- **`NativeWidgetAction`** — A click (no value) or a wheel turn (a value: notches, + up) on one of the plugin's widgets, with the on_click / on_wheel name its tree gave. Only an action the widget's current trees offer for that gesture arrives; `flyout` never does (Astra opens the flyout tree itself).
 - **`OnActiveTriggers`** — Which of this plugin's trigger types a command is currently listening for. manager/capabilities.rs:438 routes it through `optional_hook`.
 - **`OnLanguageChanged`** — The Astra UI language changed; re-render anything user-visible. manager/ui_surface.rs:352 routes it through `optional_hook`.
 - **`Shutdown`** — Stop cleanly; the process group is killed after the grace period. Grace is spec/limits.yaml:plugin_stop_grace_secs. Answer, then exit.

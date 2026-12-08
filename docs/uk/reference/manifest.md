@@ -29,6 +29,7 @@
 | [`[platform]`](#platform) | ні | Вимоги до платформи — `[platform]` у `plugin.toml`. |
 | [`[build]`](#build) | ні | Метадані збірки, додані `astra-plugin build`. |
 | [`[ui]`](#ui) | ні | Визначення UI-внесків, оголошені в plugin.toml. |
+| [`[[native_widgets]]`](#native_widgets) | ні | Віджети, які він малює на панелі Astra та в острові (`[[native_widgets]]`); перелічені в налаштуваннях ще до запуску плагіна; разом із `capabilities.native_widgets`. |
 | [`[tools]`](#tools) | ні | **Що плагін заявляє про свої інструменти** (`[tools]`), читається через [`PluginManifest::tool_danger`]. |
 
 Розділ, якого ця Astra не знає, — **зберігається, а не відхиляється** —
@@ -178,6 +179,7 @@ check` друкував «No capabilities enabled».
 | `web_search` | `WebSearch` |
 | `image_provider` | `ImageGenerate` |
 | `music_provider` | `MusicSubscribe`, `MusicControl` |
+| `native_widgets` | `NativeWidgetSubscribe` |
 | `client` | `SendChatMessage` |
 | `actions` | `ExecuteAction`, `GetPluginActionTypes` |
 | `triggers` | `GetPluginTriggerTypes`, `FireTrigger` |
@@ -406,6 +408,18 @@ check` перелічує оголошене і попереджає, коли �
 | `z_index` | ціле | ні | `0` | — |
 | `props` | таблиця рядків | ні | порожньо | — |
 
+## `[[native_widgets]]`
+
+Віджети, які він малює на панелі Astra та в острові (`[[native_widgets]]`); перелічені в налаштуваннях ще до запуску плагіна; разом із `capabilities.native_widgets`.
+
+Один віджет, який малює плагін (`[[native_widgets]]`).
+
+| Ключ | Тип | Обов'язковий | За замовчуванням | Що це |
+|---|---|---|---|---|
+| `id` | рядок | **так** | — | Малі латинські літери, цифри та дефіси; унікальний у плагіні. |
+| `name` | рядок | **так** | — | Як його називають налаштування. |
+| `formats` | масив рядків | **так** | — | З [`NATIVE_WIDGET_FORMATS`]; хоча б один, крім `flyout`. |
+
 ## `[tools]`
 
 **Що плагін заявляє про свої інструменти** (`[tools]`), читається через [`PluginManifest::tool_danger`]. Зберігається як сирий TOML навмисно: значення, якого ця збірка не розуміє, ігнорується запис за записом і ніколи не робить весь маніфест нерозбірним — помилка в `[tools.danger]` має коштувати одного оголошення, а не плагіна.
@@ -442,6 +456,10 @@ read_board = "low"
 | `target[..i].contains(key)` | plugin.target names '{key}' twice |
 | `matches!(spelling, Some(GameKeySpelling::Local))` | plugin.target '{key}' is a game added by hand; its key differs from machine to machine, so a plugin cannot name it |
 | `spelling.is_none() \|\| key.starts_with('0')` | plugin.target '{key}' is not a game key a plugin may name (expected {SPELLINGS}) |
+| `!id_ok` | native_widgets: id '{}' must be 1-32 lowercase letters, digits or hyphens |
+| `name.is_empty() \|\| name.chars().count() > 40` | native_widgets '{}': a name of 1-40 characters |
+| `let Some(bad) = self.formats.iter().find(\|f\| !NATIVE_WIDGET_FORMATS.contains(&f.as_str()))` | native_widgets '{}': unknown format '{bad}' (one of {}) |
+| `!self.formats.iter().any(\|f\| f != "flyout")` | native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.tile) |
 | `self.plugin.id.is_empty()` | plugin.id is required |
 | `self.plugin.name.is_empty()` | plugin.name is required |
 | `self.plugin.version.is_empty()` | plugin.version is required |
@@ -449,6 +467,8 @@ read_board = "low"
 | `!self.plugin.id.chars().all(\|c\| c.is_ascii_lowercase() \|\| c.is_ascii_digit() \|\| c == '-')` | plugin.id must be lowercase alphanumeric with hyphens: '{}' |
 | `self.plugin.id.ends_with('.') \|\| self.plugin.id.ends_with(' ')` | plugin.id must not end with a dot or space: '{}' |
 | `is_reserved_device_name(&self.plugin.id)` | plugin.id '{}' is a reserved Windows device name |
+| `self.native_widgets.len() > 16` | at most 16 [[native_widgets]] |
+| `!seen.insert(widget.id.as_str())` | native_widgets: the id '{}' is declared twice |
 | `not (running >= required)` | Plugin '{}' requires Astra {} or newer, but this is Astra {}. Update Astra, or install a build of the plugin that supports {}. |
 | ``semver::Version::parse(required)` returns Err` | plugin.min_astra_version '{}' is not a semver version (expected e.g. "0.9.0") |
 

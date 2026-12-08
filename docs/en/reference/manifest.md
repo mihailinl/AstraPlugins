@@ -32,6 +32,7 @@ Deliberately **not** `deny_unknown_fields`: sections are added over releases —
 | [`[platform]`](#platform) | no | Platform requirements — `[platform]` in `plugin.toml`. |
 | [`[build]`](#build) | no | Build metadata added by `astra-plugin build`. |
 | [`[ui]`](#ui) | no | UI contribution definitions declared in plugin.toml. |
+| [`[[native_widgets]]`](#native_widgets) | no | The widgets it draws on Astra's bar and the island (`[[native_widgets]]`), listed in Settings before the plugin runs; with `capabilities.native_widgets`. |
 | [`[tools]`](#tools) | no | **What the plugin declares about its own tools** (`[tools]`), read through [`PluginManifest::tool_danger`]. |
 
 A section this Astra does not know is **kept, not refused** — sections are added over releases and an older daemon has to be able to skip one. `[capabilities]` is the single exception and the reason is below. An unknown top-level key is kept too, except the two [reserved](#reserved-top-level-keys) ones.
@@ -123,6 +124,7 @@ Every key is a boolean and defaults to `false`. The right-hand column is the joi
 | `web_search` | `WebSearch` |
 | `image_provider` | `ImageGenerate` |
 | `music_provider` | `MusicSubscribe`, `MusicControl` |
+| `native_widgets` | `NativeWidgetSubscribe` |
 | `client` | `SendChatMessage` |
 | `actions` | `ExecuteAction`, `GetPluginActionTypes` |
 | `triggers` | `GetPluginTriggerTypes`, `FireTrigger` |
@@ -291,6 +293,18 @@ A static UI contribution definition from the manifest.
 | `z_index` | integer | no | `0` | — |
 | `props` | table of strings | no | empty | — |
 
+## `[[native_widgets]]`
+
+The widgets it draws on Astra's bar and the island (`[[native_widgets]]`), listed in Settings before the plugin runs; with `capabilities.native_widgets`.
+
+One widget a plugin draws (`[[native_widgets]]`).
+
+| Key | Type | Required | Default | What it is |
+|---|---|---|---|---|
+| `id` | string | **yes** | — | Lowercase letters, digits and hyphens; unique in the plugin. |
+| `name` | string | **yes** | — | What Settings calls it. |
+| `formats` | array of strings | **yes** | — | Of [`NATIVE_WIDGET_FORMATS`]; at least one that is not `flyout`. |
+
 ## `[tools]`
 
 **What the plugin declares about its own tools** (`[tools]`), read through [`PluginManifest::tool_danger`]. Kept as raw TOML on purpose: a value this build does not understand is ignored entry by entry, and never makes the whole manifest unparseable — a typo in `[tools.danger]` must cost that one declaration, not the plugin.
@@ -321,6 +335,10 @@ Every refusal `PluginManifest::validate` can produce, with the condition that tr
 | `target[..i].contains(key)` | plugin.target names '{key}' twice |
 | `matches!(spelling, Some(GameKeySpelling::Local))` | plugin.target '{key}' is a game added by hand; its key differs from machine to machine, so a plugin cannot name it |
 | `spelling.is_none() \|\| key.starts_with('0')` | plugin.target '{key}' is not a game key a plugin may name (expected {SPELLINGS}) |
+| `!id_ok` | native_widgets: id '{}' must be 1-32 lowercase letters, digits or hyphens |
+| `name.is_empty() \|\| name.chars().count() > 40` | native_widgets '{}': a name of 1-40 characters |
+| `let Some(bad) = self.formats.iter().find(\|f\| !NATIVE_WIDGET_FORMATS.contains(&f.as_str()))` | native_widgets '{}': unknown format '{bad}' (one of {}) |
+| `!self.formats.iter().any(\|f\| f != "flyout")` | native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.tile) |
 | `self.plugin.id.is_empty()` | plugin.id is required |
 | `self.plugin.name.is_empty()` | plugin.name is required |
 | `self.plugin.version.is_empty()` | plugin.version is required |
@@ -328,6 +346,8 @@ Every refusal `PluginManifest::validate` can produce, with the condition that tr
 | `!self.plugin.id.chars().all(\|c\| c.is_ascii_lowercase() \|\| c.is_ascii_digit() \|\| c == '-')` | plugin.id must be lowercase alphanumeric with hyphens: '{}' |
 | `self.plugin.id.ends_with('.') \|\| self.plugin.id.ends_with(' ')` | plugin.id must not end with a dot or space: '{}' |
 | `is_reserved_device_name(&self.plugin.id)` | plugin.id '{}' is a reserved Windows device name |
+| `self.native_widgets.len() > 16` | at most 16 [[native_widgets]] |
+| `!seen.insert(widget.id.as_str())` | native_widgets: the id '{}' is declared twice |
 | `not (running >= required)` | Plugin '{}' requires Astra {} or newer, but this is Astra {}. Update Astra, or install a build of the plugin that supports {}. |
 | ``semver::Version::parse(required)` returns Err` | plugin.min_astra_version '{}' is not a semver version (expected e.g. "0.9.0") |
 

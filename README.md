@@ -21,14 +21,14 @@ gRPC on loopback. Two services run in opposite directions:
 - `PluginHostService` — **plugin → daemon**. Astra serves it; your plugin calls
   out to log, fire a trigger, set a variable, push to the UI.
 
-49 hooks across the two, protocol version 1, one source of truth in
-[`spec/hooks.yaml`](spec/hooks.yaml). All three SDKs implement all 49 — see
+51 hooks across the two, protocol version 1, one source of truth in
+[`spec/hooks.yaml`](spec/hooks.yaml). All three SDKs implement all 51 — see
 the generated hook-parity page under [`docs/en/`](docs/en/README.md), which
 `tools/parity` renders from that file and CI drift-checks.
 
 ### What a plugin can do
 
-Fourteen capabilities. A plugin declares the ones it implements in `[capabilities]`
+Fifteen capabilities. A plugin declares the ones it implements in `[capabilities]`
 in its `plugin.toml`; the list is closed, and an unknown key is a hard parse
 error rather than a silently-dropped line
 (`astra-plugin-cli/vendor/astra-plugin-manifest/src/capabilities.rs`).
@@ -45,6 +45,7 @@ error rather than a silently-dropped line
 | `web_search` | Be a web search provider the user can pick for the assistant's searches ([docs/en/web-search-plugins.md](docs/en/web-search-plugins.md)) |
 | `image_provider` | Draw the pictures the assistant's `generate_image` tool makes, in an Astra built with `plugin-provider-slots` — no release yet ([docs/en/image-provider-plugins.md](docs/en/image-provider-plugins.md)) |
 | `music_provider` | Connect music services Astra's player and the assistant can drive: like, queue, search and play ([docs/en/music-provider-plugins.md](docs/en/music-provider-plugins.md)) |
+| `native_widgets` | Draw widgets on Astra's taskbar and island from trees of GPUI's building blocks, with clicks and wheel turns coming back — in no Astra release yet ([docs/en/native-widget-plugins.md](docs/en/native-widget-plugins.md)) |
 | `client` | Be a chat front-end of your own, with its own session |
 | `ui_contributions` | Add pages, panels and overlays to the Astra window |
 | `event_handlers` | Subscribe to daemon events |
@@ -413,7 +414,7 @@ marker it did not record itself.
 | [`astra-plugin-sdk-ts/`](astra-plugin-sdk-ts/README.md) | TypeScript SDK |
 | [`astra-plugin-cli/`](astra-plugin-cli/README.md) | The `astra-plugin` command |
 | [`astra-plugin-macros/`](astra-plugin-macros/README.md) | `#[astra::plugin]` and friends — an implementation detail of the Rust SDK |
-| [`examples/`](examples/README.md) | Eleven plugins, from 15 lines to a WebAssembly Doom |
+| [`examples/`](examples/README.md) | Fourteen plugins, from 15 lines to a WebAssembly Doom |
 | [`proto/plugin.proto`](proto/plugin.proto) | The protocol, single source; each SDK vendors a checked copy |
 | [`spec/hooks.yaml`](spec/hooks.yaml) | The hook table every parity check reads |
 | [`docs/en/`](docs/en/README.md) | The documentation |
