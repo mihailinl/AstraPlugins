@@ -73,7 +73,7 @@ are installed with `bun install --frozen-lockfile`. Start with
 
 **Do not hand-write `plugin.toml`, and do not copy one out of `examples/`.** The
 scaffold writes a correct manifest with commented, ready-to-uncomment permission
-lines. `[capabilities]` is what Astra may call **into** your plugin (fourteen keys);
+lines. `[capabilities]` is what Astra may call **into** your plugin (fifteen keys);
 `[permissions]` is what your plugin may call **out** to Astra (fourteen ids,
 default-deny, each needing a `reason` the user reads before consenting). They are
 independent — declaring `tools` does not grant `fire_trigger` — and both are
@@ -164,7 +164,7 @@ opens it when none is open. A change that needs the new protocol runs
 `tools/resync-astra.sh` on its own branch as its first commits.
 
 **[`spec/hooks.yaml`](spec/hooks.yaml) and [`spec/limits.yaml`](spec/limits.yaml)
-are the source of truth** — for the 49 hooks, and for the numbers that must be
+are the source of truth** — for the 51 hooks, and for the numbers that must be
 identical in the daemon and the SDKs. Both are shared with `Astra`, so changing
 either is an *issue first* change (§6).
 

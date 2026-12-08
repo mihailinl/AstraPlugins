@@ -21,7 +21,7 @@
  *   .gap(8)
  *   .px(12)
  *   .bg(linearGradient(120, "#ff7a59", "#f2416b"))
- *   .child(icon("pause").size(16).textColor("#ffffff"))
+ *   .child(icon("media-pause").size(16).textColor("#ffffff"))
  *   .child(text("16:05").textSize(15).fontWeight(600).textColor("#ffffff"))
  *   .onClick("toggle");
  * const timer = new Widget("timer").barM(bar);
@@ -35,7 +35,7 @@
  * opens the widget's `flyout` tree.
  *
  * Astra checks every tree (300 nodes, depth 24, 200 characters a text, 8
- * pictures of at most 512 px and 1 MiB — PNG, JPEG, WebP or GIF) and refuses
+ * pictures of at most 512 px and 1 MiB — PNG, JPEG or WebP) and refuses
  * one that breaks a rule whole; the reason is written to the plugin's log.
  * Things that change with time alone need no new tree: {@link clock} shows the
  * time, a {@link progress} with a `perSecond` rate runs on by itself, `pulse`
@@ -538,7 +538,7 @@ export function img(src: string): Img {
 }
 
 /**
- * One of Astra's icons by name (`"play"`, `"pause"`, `"cpu"`, `"droplet"`…),
+ * One of Astra's icons by name (`"media-play"`, `"media-pause"`, `"music"`, `"droplet"`…),
  * coloured by `textColor` and sized by `size`.
  */
 export class Icon extends WidgetNode {
@@ -720,7 +720,7 @@ export class Widget {
     return this;
   }
 
-  /** A picture an `img(name)` shows: PNG, JPEG, WebP or GIF bytes, at most 512 px a side. */
+  /** A picture an `img(name)` shows: PNG, JPEG or WebP bytes, at most 512 px a side. */
   image(name: string, bytes: Uint8Array): this {
     this.images.set(name, bytes);
     return this;

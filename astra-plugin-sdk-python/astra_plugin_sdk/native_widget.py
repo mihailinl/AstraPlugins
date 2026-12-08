@@ -19,7 +19,7 @@ builds each widget's trees with GPUI's own names — ::
         .gap(8)
         .px(12)
         .bg(linear_gradient(120, "#ff7a59", "#f2416b"))
-        .child(icon("pause").size(16).text_color("#ffffff"))
+        .child(icon("media-pause").size(16).text_color("#ffffff"))
         .child(text("16:05").text_size(15).font_weight(600).text_color("#ffffff"))
         .on_click("toggle")
     )
@@ -37,7 +37,7 @@ a hover look or a tree is copied when it is handed over: changing an element
 afterwards does not change the tree it was put in.
 
 Astra checks every tree (300 nodes, depth 24, 200 characters a text, 8 pictures
-of at most 512 px and 1 MiB — PNG, JPEG, WebP or GIF) and refuses one that
+of at most 512 px and 1 MiB — PNG, JPEG or WebP) and refuses one that
 breaks a rule whole; the reason is written to the plugin's log. Things that
 change with time alone need no new tree: :func:`clock` shows the time, a
 :func:`progress` with a ``per_second`` rate runs on by itself, ``pulse`` and
@@ -619,7 +619,7 @@ def img(src: str) -> Img:
 
 
 class Icon(Element):
-    """One of Astra's icons by name (``"play"``, ``"pause"``, ``"cpu"``,
+    """One of Astra's icons by name (``"media-play"``, ``"media-pause"``, ``"music"``,
     ``"droplet"``…), coloured by ``text_color`` and sized by ``size``."""
 
     _type = "icon"
@@ -782,7 +782,7 @@ class Widget:
         return self
 
     def image(self, name: str, data: bytes) -> "Widget":
-        """A picture an ``img(name)`` shows: PNG, JPEG, WebP or GIF bytes, at most 512 px a side."""
+        """A picture an ``img(name)`` shows: PNG, JPEG or WebP bytes, at most 512 px a side."""
         self.images[str(name)] = bytes(data)
         return self
 

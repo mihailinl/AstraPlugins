@@ -15,6 +15,19 @@ than two minors and one quarter; a deprecation note names its replacement; and a
 what replaced it. Deprecations live under `### Deprecated`, with the release they
 are removable in.
 
+## [Unreleased]
+
+### Added
+
+- **Native widgets** (`[capabilities] native_widgets`, `[[native_widgets]]`): widgets Astra
+  draws on its taskbar and island from trees of GPUI's building blocks, with clicks and wheel
+  turns coming back. `astra_plugin_sdk.native_widget`: `div`, `text`, `img`, `icon`, `canvas`,
+  `progress`, `clock`, the style methods with GPUI's names, `relative`, `linear_gradient`,
+  `Widget` and `NativeWidgetPublisher`; `Plugin.native_widgets` (publish the whole set) and the
+  `native_widget_action(action)` hook; harness `native_widgets()` / `native_widget_action(...)`.
+  One tree is written the same way by all three SDKs
+  (`testdata/native-widget/kitchen-sink.json`). Astra reads the trees on its `feat/dock` branch, in no Astra release yet; the proto here is synced from that branch, and `ASTRA_PROTO.lock` moves when it reaches Astra's `main`.
+
 ## [0.6.5] — 2026-11-14
 
 **What the powers do, as Astra's `main` enforces them (Astra PR #190, 2026-11-14).** `fire_trigger` fires only the calling plugin's own triggers, a bare name meaning its own `plugin__<id>__<name>`, and a built-in type (`text`, `hotkey`, `reminder`, `calendar_event`, `schedule`, `random_result`) or another plugin's trigger is refused; a command offered with `propose_commands` and kept never runs at the person's own full trust — Astra asks before each dangerous action it takes, and its AI steps are not trusted automation; `request_settings_change` cannot ask for `ai.system_prompt`, and its card shows every value whole, a value over 2,000 characters being refused before any card. The protocol itself did not change in that PR.

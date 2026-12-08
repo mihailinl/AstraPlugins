@@ -41,16 +41,30 @@ let timerRunning = false;
  * runs on by itself, so nothing is sent while it counts.
  */
 function timer(running: boolean): Widget {
+  // The round button starts and stops the timer; a click anywhere else on the
+  // bar opens the flyout (`flyout` is Astra's own action). The innermost
+  // element takes a click.
+  const button = div()
+    .flex()
+    .itemsCenter()
+    .justifyCenter()
+    .size(28)
+    .flexNone()
+    .roundedFull()
+    .bg("#ffffff33")
+    .hover((s) => s.bg("#ffffff59"))
+    .onClick("toggle")
+    .child(icon(running ? "media-pause" : "media-play").size(14).textColor("#ffffff"));
   const bar = div()
     .flex()
     .itemsCenter()
     .gap(10)
-    .px(14)
+    .px(10)
     .sizeFull()
     .bg(linearGradient(120, "#ff7a59", "#f2416b"))
     .hover((s) => s.opacity(0.92))
-    .onClick("toggle")
-    .child(icon(running ? "pause" : "play").size(16).textColor("#ffffff"))
+    .onClick("flyout")
+    .child(button)
     .child(
       div()
         .flexCol()
@@ -74,7 +88,7 @@ function timer(running: boolean): Widget {
     .h(160)
     .child(text("Focus timer").textSize(16).fontWeight(600))
     .child(clock("%H:%M").textSize(32).fontMono())
-    .child(text("Click the bar to start or stop.").textColor("ink_muted"));
+    .child(text("The round button on the bar starts and stops it.").textColor("ink_muted"));
   return new Widget("timer").barM(bar).flyout(flyout);
 }
 

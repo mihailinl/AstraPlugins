@@ -20,7 +20,7 @@
 //!     .gap(8.0)
 //!     .px(12.0)
 //!     .bg(linear_gradient(120.0, "#ff7a59", "#f2416b"))
-//!     .child(icon("pause").size(16.0).text_color("#ffffff"))
+//!     .child(icon("media-pause").size(16.0).text_color("#ffffff"))
 //!     .child(text("16:05").text_size(15.0).font_weight(600).text_color("#ffffff"))
 //!     .on_click("toggle");
 //! let timer = Widget::new("timer").bar_m(bar);
@@ -33,7 +33,7 @@
 //! the action `"flyout"` is Astra's own and opens the widget's `flyout` tree.
 //!
 //! Astra checks every tree (300 nodes, depth 24, 200 characters a text, 8
-//! pictures of at most 512 px and 1 MiB — PNG, JPEG, WebP or GIF) and refuses
+//! pictures of at most 512 px and 1 MiB — PNG, JPEG or WebP) and refuses
 //! one that breaks a rule whole; the reason is written to the plugin's log.
 //! Things that change with time alone need no new tree: [`clock`] shows the
 //! time, a [`progress`] with a `per_second` rate runs on by itself, `pulse` and
@@ -621,8 +621,9 @@ impl Img {
 }
 element!(Img);
 
-/// One of Astra's icons by name (`"play"`, `"pause"`, `"cpu"`, `"droplet"`…), coloured by
-/// `text_color` and sized by `size`.
+/// One of Astra's icons by name (`"media-play"`, `"media-pause"`, `"music"`, `"droplet"`…),
+/// coloured by `text_color` and sized by `size`. A name this Astra does not have draws its room,
+/// empty.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Icon {
     key: Option<String>,
@@ -836,7 +837,7 @@ impl Widget {
         self
     }
 
-    /// A picture an `img(name)` shows: PNG, JPEG, WebP or GIF bytes, at most 512 px a side.
+    /// A picture an `img(name)` shows: PNG, JPEG or WebP bytes, at most 512 px a side.
     pub fn image(mut self, name: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
         self.images.insert(name.into(), bytes.into());
         self
@@ -965,7 +966,7 @@ mod tests {
                     .w(relative(0.5)),
             )
             .child(clock("%H:%M"))
-            .child(icon("pause").spin(1200))
+            .child(icon("media-pause").spin(1200))
             .child(img("art").object_contain().key("cover"));
         let widget = Widget::new("timer")
             .bar_m(bar)

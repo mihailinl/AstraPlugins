@@ -455,16 +455,33 @@ pub fn generate_main_rs(name: &str, capabilities: &[&str]) -> String {
     fn timer(running: bool) -> Widget {
         use astra_plugin_sdk::native_widget::*;
         const MINUTES: f32 = 25.0;
+        // The round button starts and stops the timer; a click anywhere else on the bar opens
+        // the flyout (`flyout` is Astra's own action). The innermost element takes a click.
+        let button = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(28.0)
+            .flex_none()
+            .rounded_full()
+            .bg("#ffffff33")
+            .hover(|s| s.bg("#ffffff59"))
+            .on_click("toggle")
+            .child(
+                icon(if running { "media-pause" } else { "media-play" })
+                    .size(14.0)
+                    .text_color("#ffffff"),
+            );
         let bar = div()
             .flex()
             .items_center()
             .gap(10.0)
-            .px(14.0)
+            .px(10.0)
             .size_full()
             .bg(linear_gradient(120.0, "#ff7a59", "#f2416b"))
             .hover(|s| s.opacity(0.92))
-            .on_click("toggle")
-            .child(icon(if running { "pause" } else { "play" }).size(16.0).text_color("#ffffff"))
+            .on_click("flyout")
+            .child(button)
             .child(
                 div()
                     .flex_col()
@@ -488,7 +505,7 @@ pub fn generate_main_rs(name: &str, capabilities: &[&str]) -> String {
             .h(160.0)
             .child(text("Focus timer").text_size(16.0).font_weight(600))
             .child(clock("%H:%M").text_size(32.0).font_mono())
-            .child(text("Click the bar to start or stop.").text_color("ink_muted"));
+            .child(text("The round button on the bar starts and stops it.").text_color("ink_muted"));
         Widget::new("timer").bar_m(bar).flyout(flyout)
     }"##,
         ));

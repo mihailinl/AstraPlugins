@@ -14,6 +14,19 @@ than two minors and one quarter; a deprecation note names its replacement; and a
 what replaced it. Deprecations live under `### Deprecated`, with the release they
 are removable in.
 
+## [Unreleased]
+
+### Added
+
+- **Native widgets** (`[capabilities] native_widgets`, `[[native_widgets]]`): widgets Astra
+  draws on its taskbar and island from trees of GPUI's building blocks, with clicks and wheel
+  turns coming back. `astra_plugin_sdk::native_widget`: `div`, `text`, `img`, `icon`, `canvas`,
+  `progress`, `clock`, the style methods with GPUI's names, `relative`, `linear_gradient`,
+  `Widget` (one tree per format, pictures as bytes) and `NativeWidgetPublisher` (publish the
+  whole set; the latest goes to every subscriber). Hooks `native_widgets()` and
+  `native_widget_action(ctx, WidgetAction)`. One tree is written the same way by all three
+  SDKs (`testdata/native-widget/kitchen-sink.json`). Astra reads the trees on its `feat/dock` branch, in no Astra release yet; the proto here is synced from that branch, and `ASTRA_PROTO.lock` moves when it reaches Astra's `main`.
+
 ## [0.7.5] — 2026-11-14
 
 Proto re-synced to Astra `c42d091b2` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.4` and this release the protocol gained 69 fields on

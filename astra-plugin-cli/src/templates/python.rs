@@ -297,17 +297,33 @@ pub fn generate_plugin_py(name: &str, capabilities: &[&str]) -> String {
         # The timer's trees: GPUI's names, drawn by Astra. A `progress` with a
         # rate runs on by itself, so nothing is sent while it counts.
         minutes = 25
+        # The round button starts and stops the timer; a click anywhere else on
+        # the bar opens the flyout (`flyout` is Astra's own action). The
+        # innermost element takes a click.
+        button = (
+            div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(28)
+            .flex_none()
+            .rounded_full()
+            .bg("#ffffff33")
+            .hover(lambda s: s.bg("#ffffff59"))
+            .on_click("toggle")
+            .child(icon("media-pause" if self.running else "media-play").size(14).text_color("#ffffff"))
+        )
         bar = (
             div()
             .flex()
             .items_center()
             .gap(10)
-            .px(14)
+            .px(10)
             .size_full()
             .bg(linear_gradient(120, "#ff7a59", "#f2416b"))
             .hover(lambda s: s.opacity(0.92))
-            .on_click("toggle")
-            .child(icon("pause" if self.running else "play").size(16).text_color("#ffffff"))
+            .on_click("flyout")
+            .child(button)
             .child(
                 div()
                 .flex_col()
@@ -333,7 +349,7 @@ pub fn generate_plugin_py(name: &str, capabilities: &[&str]) -> String {
             .h(160)
             .child(text("Focus timer").text_size(16).font_weight(600))
             .child(clock("%H:%M").text_size(32).font_mono())
-            .child(text("Click the bar to start or stop.").text_color("ink_muted"))
+            .child(text("The round button on the bar starts and stops it.").text_color("ink_muted"))
         )
         return Widget("timer").bar_m(bar).flyout(flyout)
 "##,

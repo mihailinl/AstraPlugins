@@ -32,6 +32,11 @@ reads to find out how to get the tool.
 
 ### Added
 
+- **Native widgets.** `astra-plugin new --template native-widget` (Rust, Python, TypeScript):
+  a focus timer on the bar with a flyout, started and stopped by a click. `astra-plugin test`
+  probes `NativeWidgetSubscribe` (the first set at once, every tree readable) and
+  `NativeWidgetAction`. `astra-plugin dev` names each declared widget as Settings lists it and
+  says where to turn it on: Astra draws a plugin's widget only once it is on the bar.
 - **Agent keys (contract 6.46.0, ID-78).** An author creates a key (`mak_…`)
   on the Minice site and hands it to an agent; with it the CLI does the two
   things a key may do. `init-ci --agent-key` mints a binding token for the
