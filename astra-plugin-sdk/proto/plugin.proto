@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: c264634d927512569c3c9d694dafd4e58715c513db095e16b06610ceb61531a1
+// surface-sha256: 8477aeb77bbb34e26d3a93072bd8a06ef1cba78cd90944957a237e131c9e92a7
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -7310,7 +7310,10 @@ message PluginMusicSession {
     // of an app that plays nothing but this service: a match pairs on its own.
     repeated string exclusive_app_hints = 5;
 
-    // Hosts of many things (browsers): a match pairs only when the song agrees.
+    // Hosts of many things (browsers). A this-device session with only these is one TAB of
+    // that browser: shown on its own and never paired, and the browser's one OS session —
+    // a pointer that moves between tabs — is hidden while it carries this tab's track
+    // (`astra_player::tabs`).
     repeated string shared_app_hints = 6;
     string status = 7;  // "playing" | "paused" | "stopped" | "buffering"
     string title = 8;
