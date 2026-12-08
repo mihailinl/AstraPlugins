@@ -36,10 +36,11 @@ additions needs one (merged §2.2; R12 in §1 of the merged plan keeps
 engine-only foundations on schema 1 with a mandatory `[target].engine`, never
 the schema-2 the earlier marketplace plan proposed).
 
-**No new `${var}` placeholder.** A manifest that references one answers
-`unknown-placeholder` at Play (`v0.3.1:src/launch.rs:142,210`), so nothing
-below introduces one; the AI-facing data (`[integration.link]`) travels over
-the Astra Link socket instead, never through `[launch].args`.
+**No new `${var}` placeholder in the tables below.** A manifest that references
+one answers `unknown-placeholder` at Play (`v0.3.1:src/launch.rs:142,210`), so
+nothing in §2.1–§2.8 introduces one; the AI-facing data (`[integration.link]`)
+travels over the Astra Link socket instead, never through `[launch].args`. The
+one destination placeholder this document does add is a `[[files]]` one, §2.9.
 
 ## 2. The five new tables
 
@@ -835,6 +836,35 @@ by id and version range, the way a package manifest names a dependency.
 Reserving the key now means a schema that specifies it later does not have
 to ask "did anyone already ship something under this name, and what did
 they mean by it."
+
+### 2.9 `${astra_accessories}` — things she can wear
+
+**Launcher 0.8.0 / Astra 0.2.9 — not in a released Astra yet.** It sits beside
+`${astra_pack_inbox}` (launcher 0.5, Astra 0.2.8: an integration's own
+animation packs, placed in the player's pack inbox); both are resolved by the
+launcher, which is told the player's user pack root by the Astra that runs it.
+
+```toml
+[[files]]
+from = "accessories/armor/**"
+to   = "${astra_accessories}/armor/"
+```
+
+- **Resolves to** `<user pack root>/accessories/`, so the example places the
+  folder at `<user pack root>/accessories/armor/`. The pack id is the folder's
+  name (`[a-z0-9._-]`, 1–64 characters, not dot-led); the game then puts an item
+  on her by `<pack>/<item>` (the bridge's `wear` / `unwear` / `outfit`, in
+  astra-bepinex's `docs/PROTOCOL.md`; the pack format is its
+  `docs/INTEGRATION-PACKS.md`).
+- **Which keys may name it:** `[[files]]` `to` only; no other table takes it.
+- **What may go in the folder:** `accessories.toml` and the `.glb` / `.vrm`
+  files it names; nothing else.
+- **Refused:** a folder the person made, or another integration placed, under
+  that name. The launcher only ever writes a folder it owns.
+- **Uninstall** removes the folder.
+- **Needs Astra 0.2.9.** A release that uses it states `min_astra = "0.2.9"` in
+  its catalogue entry ([`games-index-v1.md`](games-index-v1.md)); an older launcher
+  answers `unknown-placeholder`, so the floor keeps it from them.
 
 ## 3. Reserved names and ids
 
