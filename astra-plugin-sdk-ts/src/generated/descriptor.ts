@@ -6882,6 +6882,14 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "after": {
               "type": "string",
               "id": 5
+            },
+            "providerId": {
+              "type": "string",
+              "id": 6
+            },
+            "providerName": {
+              "type": "string",
+              "id": 7
             }
           }
         },
