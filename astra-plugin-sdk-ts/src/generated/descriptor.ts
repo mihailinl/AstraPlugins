@@ -4471,6 +4471,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "requestType": "ProviderRuleUpdateRef",
               "responseType": "Empty"
             },
+            "ListIslandMonitors": {
+              "requestType": "Empty",
+              "responseType": "IslandMonitors"
+            },
             "GetImageModels": {
               "requestType": "GetImageModelsRequest",
               "responseType": "GetImageModelsResponse"
@@ -6434,6 +6438,11 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "oneof": [
                 "islandPillY"
               ]
+            },
+            "_islandMonitor": {
+              "oneof": [
+                "islandMonitor"
+              ]
             }
           },
           "fields": {
@@ -6516,6 +6525,13 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "islandPillY": {
               "type": "float",
               "id": 14,
+              "options": {
+                "proto3_optional": true
+              }
+            },
+            "islandMonitor": {
+              "type": "string",
+              "id": 15,
               "options": {
                 "proto3_optional": true
               }
@@ -6759,6 +6775,51 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "apiBaseUrl": {
               "type": "string",
               "id": 2
+            }
+          }
+        },
+        "IslandMonitors": {
+          "fields": {
+            "monitors": {
+              "rule": "repeated",
+              "type": "IslandMonitor",
+              "id": 1
+            },
+            "supported": {
+              "type": "bool",
+              "id": 2
+            },
+            "current": {
+              "type": "string",
+              "id": 3
+            },
+            "chosenMissing": {
+              "type": "bool",
+              "id": 4
+            }
+          }
+        },
+        "IslandMonitor": {
+          "fields": {
+            "id": {
+              "type": "string",
+              "id": 1
+            },
+            "name": {
+              "type": "string",
+              "id": 2
+            },
+            "width": {
+              "type": "uint32",
+              "id": 3
+            },
+            "height": {
+              "type": "uint32",
+              "id": 4
+            },
+            "primary": {
+              "type": "bool",
+              "id": 5
             }
           }
         },
