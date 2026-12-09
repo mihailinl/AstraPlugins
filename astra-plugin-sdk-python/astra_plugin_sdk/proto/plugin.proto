@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 349f35991fa191529e07402b6feec4c803243a5e12637fc2622aae574ab3f108
+// surface-sha256: 655d15f69cc0b4a8b40c9cfc9754212c6d26b7326a0f96c7c7ca8f983b5988b6
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -4072,6 +4072,13 @@ message ProviderRuleChange {
     string field_label = 3;
     string before = 4;
     string after = 5;
+
+    // The provider whose facts change: the card's own, or another set-up provider the same
+    // sections change (Apply applies those too).
+    string provider_id = 6;
+
+    // That other provider's name in the person's language; empty for the card's own provider.
+    string provider_name = 7;
 }
 
 // Which card an Apply or «Not now» answers.
