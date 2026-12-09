@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 8477aeb77bbb34e26d3a93072bd8a06ef1cba78cd90944957a237e131c9e92a7
+// surface-sha256: 349f35991fa191529e07402b6feec4c803243a5e12637fc2622aae574ab3f108
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -2862,6 +2862,10 @@ service ConfigService {
     // «Not now»: hide the provider's card until a newer serial. Refused like Apply.
     rpc DismissProviderRuleUpdate(ProviderRuleUpdateRef) returns (Empty);
 
+    // The monitors the island may stand on, for its settings row (`appearance.island_monitor`).
+    // Windows only for now: elsewhere `supported` is false and the list is empty.
+    rpc ListIslandMonitors(Empty) returns (IslandMonitors);
+
     // The IMAGE models a provider draws with, for the image-generation picker —
     // a different list from GetModels, whose models are chat models. For
     // `astra` it is the server's own list with this account's prices and
@@ -3916,6 +3920,10 @@ message AppearanceSettings {
     // monitor's work area. Presence for the reason above.
     optional float island_pill_x = 13;
     optional float island_pill_y = 14;
+
+    // The monitor the GPUI island stands on: an id from `astra_core::displays` ("" is the
+    // primary), from ConfigService.ListIslandMonitors. Presence for the reason above.
+    optional string island_monitor = 15;
 }
 
 message WidgetVisibilitySettings {
@@ -4004,6 +4012,33 @@ message ImportSettingsRequest {
 message GetModelsRequest {
     string provider = 1;  // astra, openai, claude, gemini, ollama, lmstudio, custom
     string api_base_url = 2;  // current unsaved UI value; empty -> provider default
+}
+
+// The island's settings row (ConfigService.ListIslandMonitors).
+message IslandMonitors {
+    // The connected monitors, the primary first.
+    repeated IslandMonitor monitors = 1;
+
+    // False where the island cannot be moved: the row is not shown.
+    bool supported = 2;
+
+    // The monitor the island stands on now: an id from `monitors`.
+    string current = 3;
+
+    // The saved choice names a monitor that is not connected now (the island waits on the
+    // primary and goes back when it returns).
+    bool chosen_missing = 4;
+}
+
+message IslandMonitor {
+    // `astra_core::displays` id: what `appearance.island_monitor` stores.
+    string id = 1;
+
+    // The monitor's own name, or the system's when it gives none.
+    string name = 2;
+    uint32 width = 3;
+    uint32 height = 4;
+    bool primary = 5;
 }
 
 // The provider rules cards (ConfigService.ListProviderRuleUpdates).

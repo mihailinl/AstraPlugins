@@ -4387,6 +4387,11 @@ class ConfigServiceStub(object):
                 request_serializer=plugin__pb2.ProviderRuleUpdateRef.SerializeToString,
                 response_deserializer=plugin__pb2.Empty.FromString,
                 _registered_method=True)
+        self.ListIslandMonitors = channel.unary_unary(
+                '/astra.ConfigService/ListIslandMonitors',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.IslandMonitors.FromString,
+                _registered_method=True)
         self.GetImageModels = channel.unary_unary(
                 '/astra.ConfigService/GetImageModels',
                 request_serializer=plugin__pb2.GetImageModelsRequest.SerializeToString,
@@ -4590,6 +4595,14 @@ class ConfigServiceServicer(object):
 
     def DismissProviderRuleUpdate(self, request, context):
         """«Not now»: hide the provider's card until a newer serial. Refused like Apply.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListIslandMonitors(self, request, context):
+        """The monitors the island may stand on, for its settings row (`appearance.island_monitor`).
+        Windows only for now: elsewhere `supported` is false and the list is empty.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -4847,6 +4860,11 @@ def add_ConfigServiceServicer_to_server(servicer, server):
                     servicer.DismissProviderRuleUpdate,
                     request_deserializer=plugin__pb2.ProviderRuleUpdateRef.FromString,
                     response_serializer=plugin__pb2.Empty.SerializeToString,
+            ),
+            'ListIslandMonitors': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListIslandMonitors,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.IslandMonitors.SerializeToString,
             ),
             'GetImageModels': grpc.unary_unary_rpc_method_handler(
                     servicer.GetImageModels,
@@ -5305,6 +5323,33 @@ class ConfigService(object):
             '/astra.ConfigService/DismissProviderRuleUpdate',
             plugin__pb2.ProviderRuleUpdateRef.SerializeToString,
             plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListIslandMonitors(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/ListIslandMonitors',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.IslandMonitors.FromString,
             options,
             channel_credentials,
             insecure,
