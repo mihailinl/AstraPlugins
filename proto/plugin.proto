@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 655d15f69cc0b4a8b40c9cfc9754212c6d26b7326a0f96c7c7ca8f983b5988b6
+// surface-sha256: dd6ef1e38dcda25ac060125696a7a1cd4ec15ff723bf4bc55a18099e9d560a07
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -896,6 +896,10 @@ service ChatService {
     // assistant_message_id no longer exists.
     rpc RegenerateAssistantMessage(RegenerateAssistantMessageRequest) returns (RegenerateAssistantMessageResponse);
 
+    // Report an AI reply or a generated image to Astra's moderators (Steam's
+    // rules for live-generated AI content). Sends text only, never image bytes.
+    rpc ReportAiContent(ReportAiContentRequest) returns (Empty);
+
     // Edit a previously sent user message: drop the addressed UserMessage and
     // every event after it, emit Truncate, append a new UserMessage with the
     // replacement text/images, and start an AI turn.
@@ -1359,6 +1363,30 @@ message SubmitUserMessageResponse {
     // `conversation_id` and tell the user their chat was deleted. Empty for
     // every ordinary send.
     string replaced_conversation_id = 5;
+}
+
+// One person's report of an AI reply or a generated image.
+message ReportAiContentRequest {
+    string conversation_id = 1;
+
+    // The chat message id; for an image, the assistant message that holds it.
+    string message_id = 2;
+
+    // "reply" | "image"
+    string kind = 3;
+
+    // sexual_minors | sexual | hate | self_harm | illegal | other
+    string reason = 4;
+
+    // Optional, at most 1000 characters (the daemon cuts the rest).
+    string note = 5;
+
+    // A reply's text, or the prompt an image was drawn from.
+    string content = 6;
+
+    // Empty for a reply: the daemon reads the current AI settings.
+    string provider = 7;
+    string model = 8;
 }
 
 // Re-roll an assistant response. The daemon truncates the log at the

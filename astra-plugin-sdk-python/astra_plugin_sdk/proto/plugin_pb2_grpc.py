@@ -648,6 +648,11 @@ class ChatServiceStub(object):
                 request_serializer=plugin__pb2.RegenerateAssistantMessageRequest.SerializeToString,
                 response_deserializer=plugin__pb2.RegenerateAssistantMessageResponse.FromString,
                 _registered_method=True)
+        self.ReportAiContent = channel.unary_unary(
+                '/astra.ChatService/ReportAiContent',
+                request_serializer=plugin__pb2.ReportAiContentRequest.SerializeToString,
+                response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
         self.EditUserMessage = channel.unary_unary(
                 '/astra.ChatService/EditUserMessage',
                 request_serializer=plugin__pb2.EditUserMessageRequest.SerializeToString,
@@ -788,6 +793,14 @@ class ChatServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ReportAiContent(self, request, context):
+        """Report an AI reply or a generated image to Astra's moderators (Steam's
+        rules for live-generated AI content). Sends text only, never image bytes.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def EditUserMessage(self, request, context):
         """Edit a previously sent user message: drop the addressed UserMessage and
         every event after it, emit Truncate, append a new UserMessage with the
@@ -903,6 +916,11 @@ def add_ChatServiceServicer_to_server(servicer, server):
                     servicer.RegenerateAssistantMessage,
                     request_deserializer=plugin__pb2.RegenerateAssistantMessageRequest.FromString,
                     response_serializer=plugin__pb2.RegenerateAssistantMessageResponse.SerializeToString,
+            ),
+            'ReportAiContent': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReportAiContent,
+                    request_deserializer=plugin__pb2.ReportAiContentRequest.FromString,
+                    response_serializer=plugin__pb2.Empty.SerializeToString,
             ),
             'EditUserMessage': grpc.unary_unary_rpc_method_handler(
                     servicer.EditUserMessage,
@@ -1289,6 +1307,33 @@ class ChatService(object):
             '/astra.ChatService/RegenerateAssistantMessage',
             plugin__pb2.RegenerateAssistantMessageRequest.SerializeToString,
             plugin__pb2.RegenerateAssistantMessageResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ReportAiContent(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ChatService/ReportAiContent',
+            plugin__pb2.ReportAiContentRequest.SerializeToString,
+            plugin__pb2.Empty.FromString,
             options,
             channel_credentials,
             insecure,
