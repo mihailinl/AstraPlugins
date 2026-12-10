@@ -11,7 +11,7 @@
 
 # Protocol reference
 
-Protocol generation **1**. 10 services, 208 RPCs. Source: [`proto/plugin.proto`](../../../proto/plugin.proto), a generated slice of Astra's `astra.proto` (`surface-sha256: 655d15f69cc0b4a8…`, the digest of the plugin-facing body you are reading about), pinned by [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) at `sha256:b043a8fa5c88e090…`. Every vendored copy in the three SDKs has that same hash; `tools/check-proto.sh` is what says so.
+Protocol generation **1**. 10 services, 209 RPCs. Source: [`proto/plugin.proto`](../../../proto/plugin.proto), a generated slice of Astra's `astra.proto` (`surface-sha256: dd6ef1e38dcda25a…`, the digest of the plugin-facing body you are reading about), pinned by [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) at `sha256:14b248acc9f5b52b…`. Every vendored copy in the three SDKs has that same hash; `tools/check-proto.sh` is what says so.
 
 ## The three plugin services
 
@@ -128,7 +128,7 @@ The plugin proto carries Astra's own client-facing services too, because a `clie
 | Service | RPCs |
 |---|---|
 | `CoreService` | 11 |
-| `ChatService` | 19 |
+| `ChatService` | 20 |
 | `VoiceService` | 48 |
 | `CommandService` | 14 |
 | `ConfigService` | 35 |

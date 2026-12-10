@@ -1145,6 +1145,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "requestType": "RegenerateAssistantMessageRequest",
               "responseType": "RegenerateAssistantMessageResponse"
             },
+            "ReportAiContent": {
+              "requestType": "ReportAiContentRequest",
+              "responseType": "Empty"
+            },
             "EditUserMessage": {
               "requestType": "EditUserMessageRequest",
               "responseType": "EditUserMessageResponse"
@@ -1758,6 +1762,42 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "replacedConversationId": {
               "type": "string",
               "id": 5
+            }
+          }
+        },
+        "ReportAiContentRequest": {
+          "fields": {
+            "conversationId": {
+              "type": "string",
+              "id": 1
+            },
+            "messageId": {
+              "type": "string",
+              "id": 2
+            },
+            "kind": {
+              "type": "string",
+              "id": 3
+            },
+            "reason": {
+              "type": "string",
+              "id": 4
+            },
+            "note": {
+              "type": "string",
+              "id": 5
+            },
+            "content": {
+              "type": "string",
+              "id": 6
+            },
+            "provider": {
+              "type": "string",
+              "id": 7
+            },
+            "model": {
+              "type": "string",
+              "id": 8
             }
           }
         },
