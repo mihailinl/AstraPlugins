@@ -379,7 +379,8 @@
                 "voiceConversationMoved",
                 "phoneTransfer",
                 "phoneLink",
-                "providerRuleUpdatesChanged"
+                "providerRuleUpdatesChanged",
+                "steamPurchase"
               ]
             }
           },
@@ -583,6 +584,10 @@
             "providerRuleUpdatesChanged": {
               "type": "ProviderRuleUpdatesChangedEvt",
               "id": 54
+            },
+            "steamPurchase": {
+              "type": "SteamPurchaseEvent",
+              "id": 55
             },
             "capabilityEpoch": {
               "type": "string",
@@ -6939,6 +6944,26 @@
         },
         "ProviderRuleUpdatesChangedEvt": {
           "fields": {}
+        },
+        "SteamPurchaseEvent": {
+          "fields": {
+            "tier": {
+              "type": "string",
+              "id": 1
+            },
+            "stage": {
+              "type": "string",
+              "id": 2
+            },
+            "outcome": {
+              "type": "string",
+              "id": 3
+            },
+            "error": {
+              "type": "string",
+              "id": 4
+            }
+          }
         },
         "GetModelsResponse": {
           "fields": {
