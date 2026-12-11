@@ -882,7 +882,7 @@ author's own words for what the player gets **in this game**; it is not
   "what changed" table that becomes the entry's `notes`, same locale-to-string
   shape): `^[a-z]{2}(-[A-Z]{2})?$`, for example `en`, `ru`, `pt-BR`. **`en` is required** once the table exists; a
   client without the player's locale falls back to it.
-- **Each text:** at most 600 code points, plain text (no Markdown, no HTML).
+- **Each text:** at most 600 code points, plain text (no Markdown, no HTML); newlines allowed, no other C0 control character, DEL or bidi override/isolate (U+202A–U+202E, U+2066–U+2069). At most 32 locales.
   Newlines are allowed; three paragraphs at most is a guideline.
 - **Write what the player gets:** features, voice commands, what she can do or
   notice in this game. Never the generic "acts in the game", "talks about what

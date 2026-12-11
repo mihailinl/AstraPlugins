@@ -62,7 +62,8 @@
       "type": "object",
       "description": "games-index-v1.md §2.1 `description`: locale -> plain text of what the integration gives in this game, copied by ingest from the manifest's [integration.description]. {} when the manifest has none. Not required of an entry: entries signed before this member lack it. maxLength counts code points.",
       "propertyNames": { "pattern": "^[a-z]{2}(-[A-Z]{2})?$" },
-      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 600 }
+      "maxProperties": 32,
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 600, "pattern": "^[^\\u0000-\\u0009\\u000B-\\u001F\\u007F\\u202A-\\u202E\\u2066-\\u2069]*$" }
     },
 
     "publisherIdentity": {

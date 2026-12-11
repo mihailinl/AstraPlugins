@@ -41,6 +41,8 @@
       { "name": "unknown-top-level-key", "file": "manifests/invalid/unknown-top-level-key.toml", "verdict": "refuse", "check": "schema" },
       { "name": "description-missing-en", "file": "manifests/invalid/description-missing-en.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.10: en is required once the table exists" },
       { "name": "description-over-600", "file": "manifests/invalid/description-over-600.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.10: at most 600 code points" },
+      { "name": "description-bidi-override", "file": "manifests/invalid/description-bidi-override.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.10: no bidi override/isolate characters" },
+      { "name": "description-too-many-locales", "file": "manifests/invalid/description-too-many-locales.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.10: at most 32 locales" },
       { "name": "content-kind-not-allowed", "file": "manifests/invalid/content-kind-not-allowed.toml", "verdict": "refuse", "check": "schema" },
       { "name": "content-path-traversal", "file": "manifests/invalid/content-path-traversal.toml", "verdict": "refuse", "check": "schema" },
       { "name": "integration-uses-reserved", "file": "manifests/invalid/integration-uses-reserved.toml", "verdict": "refuse", "check": "schema" },
