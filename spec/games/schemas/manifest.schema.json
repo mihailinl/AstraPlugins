@@ -44,6 +44,13 @@
         "foundation": { "$ref": "#/$defs/integrationFoundation" },
         "link": { "$ref": "#/$defs/integrationLink" },
         "content": { "$ref": "#/$defs/integrationContent" },
+        "description": {
+          "type": "object",
+          "description": "manifest.md §2.10: locale -> plain text of what the integration gives the player in this game. en is required once the table exists. maxLength counts code points. Old clients ignore it (this table has no key check).",
+          "required": ["en"],
+          "propertyNames": { "pattern": "^[a-z]{2}(-[A-Z]{2})?$" },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 600 }
+        },
         "uses": false
       }
     },
