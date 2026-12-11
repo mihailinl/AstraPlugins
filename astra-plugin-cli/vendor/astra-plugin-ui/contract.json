@@ -10,7 +10,7 @@
     "react/jsx-runtime": "jsx-runtime.js",
     "react/jsx-dev-runtime": "jsx-dev-runtime.js"
   },
-  "minimumAstraVersion": "0.2.8",
+  "minimumAstraVersion": "0.2.9",
   "components": [
     "Button",
     "IconButton",
