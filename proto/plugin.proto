@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: d345352d35edfba38c335b45a77f270fd0ece5cb2996901bd186a0b88b46eb96
+// surface-sha256: 8e85e4513da17ffbf1226c9e96cb47a216f89d3da0100e493f72f25852d21b3f
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -4846,6 +4846,9 @@ message VoiceModelInfo {
     bool is_downloaded = 7;
     bool is_active = 8;
     bool recommended = 9;
+
+    // i18n key of the quality pill shown beside the name (voice.modelBadgeBest / voice.modelBadgeLight); "" = none.
+    string badge = 10;
 }
 
 message VoiceModelsResponse {

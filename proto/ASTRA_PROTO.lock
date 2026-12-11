@@ -34,6 +34,6 @@
 #                        still compare against live main regardless of this.
 #
 protocol=1
-plugin_proto_sha256=186c2a3f7cf85666cf0b64a85f4d069dddf84de9f3eb4585e9c62f134f67fbf5
-surface_sha256=d345352d35edfba38c335b45a77f270fd0ece5cb2996901bd186a0b88b46eb96
-astra_commit=58b5b383f1403f8d016ca05cbec2131501ddb868
+plugin_proto_sha256=094e76f94ec7b7c98143c9fb7f69cf546f53d05865cd79dba88878451e70cc05
+surface_sha256=8e85e4513da17ffbf1226c9e96cb47a216f89d3da0100e493f72f25852d21b3f
+astra_commit=dc9ae93a1c3739ed6326985e9989c3103cc56093
