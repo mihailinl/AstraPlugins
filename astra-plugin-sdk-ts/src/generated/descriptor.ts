@@ -8342,6 +8342,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "recommended": {
               "type": "bool",
               "id": 9
+            },
+            "badge": {
+              "type": "string",
+              "id": 10
             }
           }
         },
