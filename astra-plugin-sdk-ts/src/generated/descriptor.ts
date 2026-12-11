@@ -387,7 +387,8 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
                 "voiceConversationMoved",
                 "phoneTransfer",
                 "phoneLink",
-                "providerRuleUpdatesChanged"
+                "providerRuleUpdatesChanged",
+                "steamPurchase"
               ]
             }
           },
@@ -591,6 +592,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "providerRuleUpdatesChanged": {
               "type": "ProviderRuleUpdatesChangedEvt",
               "id": 54
+            },
+            "steamPurchase": {
+              "type": "SteamPurchaseEvent",
+              "id": 55
             },
             "capabilityEpoch": {
               "type": "string",
@@ -6947,6 +6952,26 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
         },
         "ProviderRuleUpdatesChangedEvt": {
           "fields": {}
+        },
+        "SteamPurchaseEvent": {
+          "fields": {
+            "tier": {
+              "type": "string",
+              "id": 1
+            },
+            "stage": {
+              "type": "string",
+              "id": 2
+            },
+            "outcome": {
+              "type": "string",
+              "id": 3
+            },
+            "error": {
+              "type": "string",
+              "id": 4
+            }
+          }
         },
         "GetModelsResponse": {
           "fields": {

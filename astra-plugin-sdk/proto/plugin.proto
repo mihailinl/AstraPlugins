@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: dd6ef1e38dcda25ac060125696a7a1cd4ec15ff723bf4bc55a18099e9d560a07
+// surface-sha256: d345352d35edfba38c335b45a77f270fd0ece5cb2996901bd186a0b88b46eb96
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -451,6 +451,9 @@ message AstraEvent {
         // The provider rules cards changed: re-read ConfigService.ListProviderRuleUpdates. A
         // doorbell (`ProviderRuleUpdatesChangedEvt`). Never delivered to plugins.
         ProviderRuleUpdatesChangedEvt provider_rule_updates_changed = 54;
+        // A Steam Wallet purchase (`AuthService.BuyWithSteam`) moved a step or ended. Main window
+        // only; never delivered to plugins.
+        SteamPurchaseEvent steam_purchase = 55;
     }
 
     // Which set of capabilities the daemon could serve when this event was
@@ -4118,6 +4121,26 @@ message ProviderRuleUpdateRef {
 // The provider rules cards changed (a newer document arrived, or one was applied or put off):
 // re-read ConfigService.ListProviderRuleUpdates. Empty by design: the list is the document.
 message ProviderRuleUpdatesChangedEvt {}
+
+// One step of a Steam Wallet purchase (`AuthService.BuyWithSteam`, `steam_wallet::flow`).
+message SteamPurchaseEvent {
+    // "plus" | "pro" — what is being bought.
+    string tier = 1;
+
+    // "checking" (Steam and the account) → "opening" (the order is being made) →
+    // "awaiting_steam" (Steam's dialog is open: the person confirms there) → "finalizing" (paid;
+    // the access is being granted) → "done".
+    string stage = 2;
+
+    // Set on "done" only: "granted" (the pass is active; `AuthChanged` and `CreditsChanged`
+    // follow), "pending" (paid; the access arrives within minutes), "sandbox" (a test purchase,
+    // nothing granted), "cancelled" (the person declined in Steam's dialog), "failed" (see `error`).
+    string outcome = 3;
+
+    // On "failed": a keyed refusal (`error.steamPurchase.*`, `server::user_error::keyed_text`) the
+    // UI translates as it does a refused call's message. Empty otherwise.
+    string error = 4;
+}
 
 message GetModelsResponse {
     repeated ModelInfo models = 1;
