@@ -10,6 +10,7 @@
       { "name": "foundation-dependency-claim", "file": "manifests/valid/foundation-dependency-claim.toml", "verdict": "accept" },
       { "name": "runner-builtin", "file": "manifests/valid/runner-builtin.toml", "verdict": "accept" },
       { "name": "content-parts", "file": "manifests/valid/content-parts.toml", "verdict": "accept" },
+      { "name": "integration-description", "file": "manifests/valid/integration-description.toml", "verdict": "accept", "note": "manifest.md §2.10" },
       { "name": "link-danger-speaks-talk", "file": "manifests/valid/link-danger-speaks-talk.toml", "verdict": "accept" },
       { "name": "link-danger-game", "file": "manifests/valid/link-danger-game.toml", "verdict": "accept" },
       { "name": "link-knowledge", "file": "manifests/valid/link-knowledge.toml", "verdict": "accept" },
@@ -38,6 +39,10 @@
       { "name": "link-context-boolean", "file": "manifests/invalid/link-context-boolean.toml", "verdict": "refuse", "check": "schema" },
       { "name": "link-tool-no-result", "file": "manifests/invalid/link-tool-no-result.toml", "verdict": "refuse", "check": "schema" },
       { "name": "unknown-top-level-key", "file": "manifests/invalid/unknown-top-level-key.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "description-missing-en", "file": "manifests/invalid/description-missing-en.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.10: en is required once the table exists" },
+      { "name": "description-over-600", "file": "manifests/invalid/description-over-600.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.10: at most 600 code points" },
+      { "name": "description-bidi-override", "file": "manifests/invalid/description-bidi-override.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.10: no bidi override/isolate characters" },
+      { "name": "description-too-many-locales", "file": "manifests/invalid/description-too-many-locales.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.10: at most 32 locales" },
       { "name": "content-kind-not-allowed", "file": "manifests/invalid/content-kind-not-allowed.toml", "verdict": "refuse", "check": "schema" },
       { "name": "content-path-traversal", "file": "manifests/invalid/content-path-traversal.toml", "verdict": "refuse", "check": "schema" },
       { "name": "integration-uses-reserved", "file": "manifests/invalid/integration-uses-reserved.toml", "verdict": "refuse", "check": "schema" },
@@ -284,7 +289,8 @@
     "schema": "spec/games/schemas/games-index-v1.schema.json",
     "valid": [
       { "name": "valid-index", "file": "index/valid-index.json", "verdict": "accept" },
-      { "name": "valid-index-wikis", "file": "index/valid-index-wikis.json", "verdict": "accept", "note": "games-index-v1.md §2.6: a wikis[] row" }
+      { "name": "valid-index-wikis", "file": "index/valid-index-wikis.json", "verdict": "accept", "note": "games-index-v1.md §2.6: a wikis[] row" },
+      { "name": "valid-index-publishers", "file": "index/valid-index-publishers.json", "verdict": "accept", "note": "games-index-v1.md §2.7 publishers and §2.1 description" }
     ],
     "invalid": [
       { "name": "issued-at-too-far-ahead", "file": "index/invalid-issued-at-too-far-ahead.json", "verdict": "refuse", "check": "semantic", "rule": "issued-at-too-far-ahead" },
@@ -297,6 +303,9 @@
       { "name": "knowledge-digest-missing", "file": "index/invalid-knowledge-digest-missing.json", "verdict": "refuse", "check": "semantic", "rule": "knowledge-digest-missing", "note": "link-v1.md §5 'Knowledge': a knowledge licence with no knowledge_digest (ingest and the daemon refuse it)" },
       { "name": "wiki-api-http", "file": "index/invalid-wiki-api-http.json", "verdict": "refuse", "check": "schema", "note": "games-index-v1.md §2.6: a wiki's api is https only" },
       { "name": "wiki-api-query", "file": "index/invalid-wiki-api-query.json", "verdict": "refuse", "check": "schema", "note": "games-index-v1.md §2.6: no query, user info or fragment; the path ends in /api.php" },
+      { "name": "publishers-missing-github-id", "file": "index/invalid-publishers-missing-github-id.json", "verdict": "refuse", "check": "schema", "note": "games-index-v1.md §2.7: github_id is required in a games publishers row" },
+      { "name": "description-over-600", "file": "index/invalid-description-over-600.json", "verdict": "refuse", "check": "schema", "note": "games-index-v1.md §2.1: a description text is at most 600 code points" },
+      { "name": "description-bad-locale-key", "file": "index/invalid-description-bad-locale-key.json", "verdict": "refuse", "check": "schema", "note": "games-index-v1.md §2.1: a description key is a locale, not `english`" },
       { "name": "wiki-row-duplicate", "file": "index/invalid-wiki-row-duplicate.json", "verdict": "refuse", "check": "semantic", "rule": "wiki-row-duplicate", "note": "games-index-v1.md §2.6: at most one wikis[] row per game" }
     ]
   },

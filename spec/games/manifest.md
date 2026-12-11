@@ -866,6 +866,33 @@ to   = "${astra_accessories}/armor/"
   its catalogue entry ([`games-index-v1.md`](games-index-v1.md)); an older launcher
   answers `unknown-placeholder`, so the floor keeps it from them.
 
+### 2.10 `[integration.description]` — what it gives in this game
+
+```toml
+[integration.description]
+en = "Climb ledges together: she calls out the next hold and cheers when you reach the summit."
+ru = "Лазайте вместе: она подсказывает следующую зацепку и радуется, когда вы на вершине."
+```
+
+A table of locale to string, shown on the integration's card. It is the
+author's own words for what the player gets **in this game**; it is not
+`[integration.notes]`, which is what changed in one release.
+
+- **Keys:** the same locale keys as `[integration.notes]` (the per-release
+  "what changed" table that becomes the entry's `notes`, same locale-to-string
+  shape): `^[a-z]{2}(-[A-Z]{2})?$`, for example `en`, `ru`, `pt-BR`. **`en` is required** once the table exists; a
+  client without the player's locale falls back to it.
+- **Each text:** at most 600 code points, plain text (no Markdown, no HTML); newlines allowed, no other C0 control character, DEL or bidi override/isolate (U+202A–U+202E, U+2066–U+2069). At most 32 locales.
+  Newlines are allowed; three paragraphs at most is a guideline.
+- **Write what the player gets:** features, voice commands, what she can do or
+  notice in this game. Never the generic "acts in the game", "talks about what
+  happens", "knows the game": those already show as tags from `capabilities`.
+- **Old clients ignore it**, because `[integration]` has no key check (§1).
+- **Catalogue:** ingest copies it into the entry's `description`
+  ([`games-index-v1.md`](games-index-v1.md) §2.1). `gi-probe check` refuses a
+  missing `en`, a malformed locale key and an over-long text; those rules are
+  schema rules, carried by `manifest.schema.json` (§4's goldens).
+
 ## 3. Reserved names and ids
 
 **An `[integration] id` is 1 to 100 characters of `[A-Za-z0-9._-]`**
