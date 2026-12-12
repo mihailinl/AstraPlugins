@@ -321,6 +321,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "assistantModesCompiledIn": {
               "type": "bool",
               "id": 31
+            },
+            "chatListProblem": {
+              "type": "string",
+              "id": 32
             }
           }
         },

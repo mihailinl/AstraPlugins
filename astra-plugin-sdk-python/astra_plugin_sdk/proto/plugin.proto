@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 01142e1e9940633f0225a6e395fc2de48c090d5c0a58fea8760a0a654fca98de
+// surface-sha256: 7ede2d123afa18f35c3640e0a77062decffacddcfca24c3031a750e68a0275cb
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -336,6 +336,13 @@ message CoreStateResponse {
     // `ai::assistant_mode::COMPILED_IN`). False: the composer offers no mode switch, the AI page
     // no Work model, and every conversation is the one assistant whatever its row says.
     bool assistant_modes_compiled_in = 31;
+
+    // What this daemon's start could not read of the chat list (`chat_history/index.json`,
+    // `ConfigStorage::conversations_index_problem`): "unreadable" — the file did not read at all,
+    // so the list is empty and the daemon refuses to write over the file; "rows" — some rows did
+    // not read, so those chats are missing; "" — it read whole, or there is no file yet. The
+    // window says it once, with «Собрать логи» (support review A4).
+    string chat_list_problem = 32;
 }
 
 enum CoreState {
