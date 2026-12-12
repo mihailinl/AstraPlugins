@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 8e85e4513da17ffbf1226c9e96cb47a216f89d3da0100e493f72f25852d21b3f
+// surface-sha256: 01142e1e9940633f0225a6e395fc2de48c090d5c0a58fea8760a0a654fca98de
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -3179,6 +3179,13 @@ message SettingsResponse {
     WidgetPanelSettings widget_panel = 24;
     RemindersSettings reminders = 25;
     BuiltinPhrasesSettings builtin_phrases = 26;
+
+    // Whether `general.language` is the language THIS daemon run decided for a brand-new settings
+    // file (`ConfigStorage::language_decided_this_run`: Steam's in the Steam build, else the
+    // system's, else English — `astra_core::config::default_language_with`). Read-only, not a
+    // setting. The window's first language sync adopts such a language even when it is "en", which
+    // it otherwise reads as a leftover default (`astra-ui` `firstLocaleSync`).
+    bool language_decided_this_run = 27;
 }
 
 // The built-in phrases' families switched off, by key ("apps", "folders", "sites",

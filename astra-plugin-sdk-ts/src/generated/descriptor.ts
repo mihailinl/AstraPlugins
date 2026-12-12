@@ -5059,6 +5059,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "builtinPhrases": {
               "type": "BuiltinPhrasesSettings",
               "id": 26
+            },
+            "languageDecidedThisRun": {
+              "type": "bool",
+              "id": 27
             }
           }
         },
