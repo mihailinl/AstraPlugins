@@ -30,6 +30,10 @@
    进程侧不存在任何调用点 —— 尽管如此，Rust、Python、TypeScript 都各自
    绑定了它。要么把它接上线，要么把它淘汰；目前它是一个守护进程没有兑现
    的承诺。
+2. **`TtsActivate` 是 unrouted 的。** proto 中声明了它，但守护
+   进程侧不存在任何调用点 —— 尽管如此，Rust、Python、TypeScript 都各自
+   绑定了它。要么把它接上线，要么把它淘汰；目前它是一个守护进程没有兑现
+   的承诺。
 
 ## PluginCapabilityService —— 守护进程 → 插件
 
@@ -41,7 +45,7 @@
 | `TtsSynthesizeStream` | `tts` | optional | unrouted | server | stable | stable | stable | **none** |
 | `TtsListVoices` | `tts` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `TtsGetConfigFields` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
-| `TtsActivate` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `TtsActivate` | `tts` | optional | unrouted | unary | stable | stable | stable | **none** |
 | `SttProcess` | `stt` | required | live | bidi | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetLanguages` | `stt` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetConfigFields` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
@@ -115,7 +119,7 @@
 
 ## 一致性测试覆盖范围
 
-一次一致性测试运行必须行使的 34 个入站钩子 —— 也就是守护进程真正会调用的
+一次一致性测试运行必须行使的 33 个入站钩子 —— 也就是守护进程真正会调用的
 每一个 `daemon → plugin` 钩子。`astra-plugin test` 会调用插件所声明的
 capabilities 隐含的每一个钩子，并断言 `required` 的那些不会返回
 `UNIMPLEMENTED`；`optional` 的钩子则被豁免，因为 `Unimplemented → 钩子
@@ -130,7 +134,6 @@ capabilities 隐含的每一个钩子，并断言 `required` 的那些不会返�
 | `TtsSynthesize` | `tts` | required | unary | probe |
 | `TtsListVoices` | `tts` | required | unary | probe |
 | `TtsGetConfigFields` | `tts` | optional | unary | probe |
-| `TtsActivate` | `tts` | optional | unary | probe |
 | `SttProcess` | `stt` | required | bidi | probe |
 | `SttGetLanguages` | `stt` | required | unary | probe |
 | `SttGetConfigFields` | `stt` | optional | unary | probe |
@@ -171,10 +174,7 @@ capabilities 隐含的每一个钩子，并断言 `required` 的那些不会返�
   （manager/voice.rs:450）路由，所以 UNIMPLEMENTED 意味着不存在，而真正的
   故障依然是故障。
 - **`TtsActivate`** —— 为一次性的、绑定到机器的封装，交付已授权语音的
-  内容密钥。proto 中的说明是 UNIMPLEMENTED 会被视为"不需要激活"，但
-  守护进程**没有**通过 `optional_hook` 路由它 —— manager/voice.rs:131 会把
-  错误继续传播，vox_activation.rs:319 会让激活失败。proto 里的注释才是
-  错的那一方。
+  内容密钥。检测结果：自 Astra 3f17e58c6（2026-12-12）移除已授权语音的激活（vox_activation.rs 及其在 manager/voice.rs 中的调用）以来，守护进程侧不再有任何调用点。该 rpc 仍留在 proto 中，各 SDK 也仍提供它；但没有人调用。
 - **`SttProcess`** —— 音频块进，转写事件出；同时承载单次和流式两种
   STT。也在 manager/voice.rs:342 处被实时驱动。两端的通道容量都是
   spec/limits.yaml:stt_audio_channel_capacity。

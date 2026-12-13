@@ -237,12 +237,12 @@ hooks:
     direction: "daemon->plugin"
     capability: tts
     requirement: optional
-    routing: live
+    routing: unrouted
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager/voice.rs:125"
+    daemon_calls: none
     summary: "Deliver a licensed-voice content key for one-time machine-bound sealing."
-    note: "The proto says UNIMPLEMENTED is treated as 'no activation needed'; the daemon does NOT route it through `optional_hook` — manager/voice.rs:131 propagates the error and vox_activation.rs:319 fails the activation. The proto comment is the one that is wrong."
+    note: "FINDING: no daemon call site since Astra 3f17e58c6 (2026-12-12) removed the licensed-voice activation (vox_activation.rs and its call in manager/voice.rs). The rpc stays in the proto and the SDKs still serve it; nothing calls it."
     rust: stable
     python: stable
     typescript: stable
