@@ -31,6 +31,10 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
    точки виклику в демона не існує — тим не менш він прив'язаний у Rust,
    Python, TypeScript. Або підключіть його, або виведіть з обігу; сьогодні
    це обіцянка, яку демон не виконує.
+2. **`TtsActivate` не маршрутизований.** Proto його оголошує, і
+   точки виклику в демона не існує — тим не менш він прив'язаний у Rust,
+   Python, TypeScript. Або підключіть його, або виведіть з обігу; сьогодні
+   це обіцянка, яку демон не виконує.
 
 ## PluginCapabilityService — демон → плагін
 
@@ -42,7 +46,7 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
 | `TtsSynthesizeStream` | `tts` | optional | unrouted | server | stable | stable | stable | **немає** |
 | `TtsListVoices` | `tts` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `TtsGetConfigFields` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
-| `TtsActivate` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `TtsActivate` | `tts` | optional | unrouted | unary | stable | stable | stable | **немає** |
 | `SttProcess` | `stt` | required | live | bidi | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetLanguages` | `stt` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetConfigFields` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
@@ -117,7 +121,7 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
 
 ## Покриття перевіркою відповідності
 
-34 вхідних хука, які зобов'язаний вправляти прогін перевірки
+33 вхідних хука, які зобов'язаний вправляти прогін перевірки
 відповідності — кожен хук `демон → плагін`, який демон реально викликає.
 `astra-plugin test` викликає кожен з них, передбачений оголошеними
 можливостями плагіна, і перевіряє відсутність `UNIMPLEMENTED` для
@@ -134,7 +138,6 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
 | `TtsSynthesize` | `tts` | required | unary | probe |
 | `TtsListVoices` | `tts` | required | unary | probe |
 | `TtsGetConfigFields` | `tts` | optional | unary | probe |
-| `TtsActivate` | `tts` | optional | unary | probe |
 | `SttProcess` | `stt` | required | bidi | probe |
 | `SttGetLanguages` | `stt` | required | unary | probe |
 | `SttGetConfigFields` | `stt` | optional | unary | probe |
@@ -168,7 +171,7 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
 
 - **`TtsSynthesizeStream`** — Синтезувати одне висловлювання як потік чанків, для затримки першого звуку. ЗНАХІДКА: точки виклику в демона в astra-rs не існує. Усі три SDK тепер його обслуговують, і ніхто його не викликає — розбіжність, для відлову якої існує цей файл, зникла, а немаршрутизований rpc — ні.
 - **`TtsGetConfigFields`** — Додаткові поля налаштувань TTS, що рендеряться DynamicField на сторінці голосу. Маршрутизується через хелпер демона `optional_hook` (manager/voice.rs:450), тож UNIMPLEMENTED означає «відсутній», а справжній збій залишається збоєм.
-- **`TtsActivate`** — Доставити ключ контенту ліцензованого голосу для одноразової прив'язки до машини. Proto стверджує, що UNIMPLEMENTED трактується як «активація не потрібна»; демон НЕ маршрутизує його через `optional_hook` — manager/voice.rs:131 пробрасує помилку, а vox_activation.rs:319 валить активацію. Неправий тут саме коментар у proto.
+- **`TtsActivate`** — Доставити ключ контенту ліцензованого голосу для одноразової прив'язки до машини. ЗНАХІДКА: точки виклику в демона немає відтоді, як Astra 3f17e58c6 (2026-12-12) прибрала активацію ліцензованого голосу (vox_activation.rs і її виклик у manager/voice.rs). Rpc залишається в proto, і SDK досі його обслуговують; ніхто його не викликає.
 - **`SttProcess`** — Аудіо-чанки на вході, події транскрипту на виході; несе і одноразовий, і потоковий STT. Також вживу керується в manager/voice.rs:342. Місткість каналу на обох кінцях — spec/limits.yaml:stt_audio_channel_capacity.
 - **`SttLoad`** — Завантажити модель розпізнавача, зі шляхом, визначеним демоном, і перемикачем GPU. manager/voice.rs:488 маршрутизує його через `optional_hook`, тому він опціональний.
 - **`SttGetLoadState`** — Повідомити Loaded / NotLoaded / NotNeeded, щоб демон міг керувати idle-unload. manager/voice.rs:530 відображає відсутній хук у NotNeeded, що й було поведінкою до появи хука.

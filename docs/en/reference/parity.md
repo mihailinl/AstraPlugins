@@ -26,6 +26,7 @@ A *hook* is one RPC on one of the two plugin-facing services. `PluginCapabilityS
 Derived from the rows below, not written by hand. Each one is a way a plugin author's code fails today.
 
 1. **`TtsSynthesizeStream` is unrouted.** The proto declares it and no daemon call site exists — bound anyway in Rust, Python, TypeScript. Either wire it or retire it; today it is a promise the daemon does not keep.
+2. **`TtsActivate` is unrouted.** The proto declares it and no daemon call site exists — bound anyway in Rust, Python, TypeScript. Either wire it or retire it; today it is a promise the daemon does not keep.
 
 ## PluginCapabilityService — daemon → plugin
 
@@ -37,7 +38,7 @@ Derived from the rows below, not written by hand. Each one is a way a plugin aut
 | `TtsSynthesizeStream` | `tts` | optional | unrouted | server | stable | stable | stable | **none** |
 | `TtsListVoices` | `tts` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `TtsGetConfigFields` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
-| `TtsActivate` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `TtsActivate` | `tts` | optional | unrouted | unary | stable | stable | stable | **none** |
 | `SttProcess` | `stt` | required | live | bidi | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetLanguages` | `stt` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetConfigFields` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
@@ -111,7 +112,7 @@ Can a plugin written in this language implement this capability at all today?
 
 ## Conformance coverage
 
-The 34 inbound hooks a conformance run must exercise — every `daemon → plugin` hook the daemon actually calls. `astra-plugin test` calls each one implied by the plugin's declared capabilities and asserts no `UNIMPLEMENTED` for the `required` ones; `optional` hooks are exempt, because `Unimplemented → hook absent` is the forward-compat contract and a scaffold declaring everything would otherwise be indistinguishable from a broken plugin. Machine-readable copy: [`spec/generated/conformance.json`](../../../spec/generated/conformance.json).
+The 33 inbound hooks a conformance run must exercise — every `daemon → plugin` hook the daemon actually calls. `astra-plugin test` calls each one implied by the plugin's declared capabilities and asserts no `UNIMPLEMENTED` for the `required` ones; `optional` hooks are exempt, because `Unimplemented → hook absent` is the forward-compat contract and a scaffold declaring everything would otherwise be indistinguishable from a broken plugin. Machine-readable copy: [`spec/generated/conformance.json`](../../../spec/generated/conformance.json).
 
 | RPC | Capability | Req | Stream | Phase |
 |---|---|---|---|---|
@@ -120,7 +121,6 @@ The 34 inbound hooks a conformance run must exercise — every `daemon → plugi
 | `TtsSynthesize` | `tts` | required | unary | probe |
 | `TtsListVoices` | `tts` | required | unary | probe |
 | `TtsGetConfigFields` | `tts` | optional | unary | probe |
-| `TtsActivate` | `tts` | optional | unary | probe |
 | `SttProcess` | `stt` | required | bidi | probe |
 | `SttGetLanguages` | `stt` | required | unary | probe |
 | `SttGetConfigFields` | `stt` | optional | unary | probe |
@@ -154,7 +154,7 @@ The 34 inbound hooks a conformance run must exercise — every `daemon → plugi
 
 - **`TtsSynthesizeStream`** — Synthesize one utterance as a chunk stream, for first-audio latency. FINDING: no daemon call site exists in astra-rs. All three SDKs now serve it and nothing calls it — the drift this file exists to catch is gone, the unrouted rpc is not.
 - **`TtsGetConfigFields`** — Extra TTS settings fields, rendered by DynamicField on the Voice page. Routed through the daemon's `optional_hook` helper (manager/voice.rs:450), so UNIMPLEMENTED means absent and a real fault is still a fault.
-- **`TtsActivate`** — Deliver a licensed-voice content key for one-time machine-bound sealing. The proto says UNIMPLEMENTED is treated as 'no activation needed'; the daemon does NOT route it through `optional_hook` — manager/voice.rs:131 propagates the error and vox_activation.rs:319 fails the activation. The proto comment is the one that is wrong.
+- **`TtsActivate`** — Deliver a licensed-voice content key for one-time machine-bound sealing. FINDING: no daemon call site since Astra 3f17e58c6 (2026-12-12) removed the licensed-voice activation (vox_activation.rs and its call in manager/voice.rs). The rpc stays in the proto and the SDKs still serve it; nothing calls it.
 - **`SttProcess`** — Audio chunks in, transcript events out; carries both one-shot and streaming STT. Also driven live at manager/voice.rs:342. Channel capacity on both ends is spec/limits.yaml:stt_audio_channel_capacity.
 - **`SttLoad`** — Load the recognizer model, with the daemon-resolved path and GPU toggle. manager/voice.rs:488 routes it through `optional_hook`, which is why this is optional.
 - **`SttGetLoadState`** — Report Loaded / NotLoaded / NotNeeded so the daemon can drive idle-unload. manager/voice.rs:530 maps an absent hook to NotNeeded, which is the pre-hook behaviour.

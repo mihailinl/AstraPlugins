@@ -33,6 +33,11 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
    Rust、Python、TypeScript のいずれでも結びつけられています。配線する
    か廃止するかのどちらかにしてください。今のところ、これはデーモンが
    守っていない約束です。
+2. **`TtsActivate` は unrouted です。** proto では宣言されている
+   ものの、デーモン側の呼び出し箇所は存在しません — それにもかかわらず
+   Rust、Python、TypeScript のいずれでも結びつけられています。配線する
+   か廃止するかのどちらかにしてください。今のところ、これはデーモンが
+   守っていない約束です。
 
 ## PluginCapabilityService — デーモン → プラグイン
 
@@ -44,7 +49,7 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
 | `TtsSynthesizeStream` | `tts` | optional | unrouted | server | stable | stable | stable | **none** |
 | `TtsListVoices` | `tts` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `TtsGetConfigFields` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
-| `TtsActivate` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `TtsActivate` | `tts` | optional | unrouted | unary | stable | stable | stable | **none** |
 | `SttProcess` | `stt` | required | live | bidi | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetLanguages` | `stt` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetConfigFields` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
@@ -119,7 +124,7 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
 
 ## 適合性テストのカバレッジ
 
-適合性テストの実行が行使すべき 34 個の受信側フック — デーモンが実際に
+適合性テストの実行が行使すべき 33 個の受信側フック — デーモンが実際に
 呼び出すすべての `daemon → plugin` フックです。`astra-plugin test` は
 プラグインが宣言している capabilities から暗黙に決まる各フックを呼び出し、
 `required` のものについて `UNIMPLEMENTED` が返らないことをアサートします。
@@ -135,7 +140,6 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
 | `TtsSynthesize` | `tts` | required | unary | probe |
 | `TtsListVoices` | `tts` | required | unary | probe |
 | `TtsGetConfigFields` | `tts` | optional | unary | probe |
-| `TtsActivate` | `tts` | optional | unary | probe |
 | `SttProcess` | `stt` | required | bidi | probe |
 | `SttGetLanguages` | `stt` | required | unary | probe |
 | `SttGetConfigFields` | `stt` | optional | unary | probe |
@@ -178,11 +182,7 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
   UNIMPLEMENTED は「存在しない」ことを意味し、本物の障害は今も障害の
   ままです。
 - **`TtsActivate`** — ライセンス済みボイスのコンテンツキーを、1 回限りの
-  マシン固定シーリングのために渡します。proto の説明では UNIMPLEMENTED
-  は「有効化不要」として扱われるとされていますが、デーモンはこれを
-  `optional_hook` 経由でルーティングしていません — manager/voice.rs:131 は
-  エラーを伝播させ、vox_activation.rs:319 は有効化を失敗させます。proto
-  のコメントのほうが間違っています。
+  マシン固定シーリングのために渡します。検出事項: Astra 3f17e58c6 (2026-12-12) がライセンス済みボイスの有効化 (vox_activation.rs と manager/voice.rs 内のその呼び出し) を削除して以来、デーモン側の呼び出し箇所はありません。rpc は proto に残り、SDK も引き続き提供していますが、誰も呼んでいません。
 - **`SttProcess`** — 音声チャンクが入り、書き起こしイベントが出ます。
   単発と ストリーミング両方の STT を担います。manager/voice.rs:342 でも
   実際に駆動されています。両端のチャンネル容量は

@@ -3303,15 +3303,18 @@ mod tests {
     fn required_and_optional_are_read_from_the_spec_not_hardcoded() {
         let hooks = conformance_hooks().unwrap();
         let list_tools = hooks.iter().find(|h| h.rpc == "ListTools").unwrap();
-        let tts_activate = hooks.iter().find(|h| h.rpc == "TtsActivate").unwrap();
+        let tts_config = hooks
+            .iter()
+            .find(|h| h.rpc == "TtsGetConfigFields")
+            .unwrap();
         assert!(
             list_tools.required,
             "ListTools is `required` in spec/hooks.yaml"
         );
         assert!(
-            !tts_activate.required,
-            "TtsActivate is `optional` in spec/hooks.yaml — the exemption that keeps a scaffold \
-             declaring every capability from looking broken"
+            !tts_config.required,
+            "TtsGetConfigFields is `optional` in spec/hooks.yaml — the exemption that keeps a \
+             scaffold declaring every capability from looking broken"
         );
         assert!(hooks.iter().any(|h| h.teardown && h.rpc == "Shutdown"));
     }

@@ -31,6 +31,10 @@ forma en que el código de un autor de plugin falla hoy.
    existe ningún punto de llamada en el daemon — vinculado de todos
    modos en Rust, Python, TypeScript. O se cablea o se retira; hoy es
    una promesa que el daemon no cumple.
+2. **`TtsActivate` no está enrutado.** El proto lo declara y no
+   existe ningún punto de llamada en el daemon — vinculado de todos
+   modos en Rust, Python, TypeScript. O se cablea o se retira; hoy es
+   una promesa que el daemon no cumple.
 
 ## PluginCapabilityService — daemon → plugin
 
@@ -42,7 +46,7 @@ forma en que el código de un autor de plugin falla hoy.
 | `TtsSynthesizeStream` | `tts` | optional | unrouted | server | stable | stable | stable | **ninguno** |
 | `TtsListVoices` | `tts` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `TtsGetConfigFields` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
-| `TtsActivate` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `TtsActivate` | `tts` | optional | unrouted | unary | stable | stable | stable | **ninguno** |
 | `SttProcess` | `stt` | required | live | bidi | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetLanguages` | `stt` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetConfigFields` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
@@ -117,7 +121,7 @@ capability en absoluto?
 
 ## Cobertura de conformidad
 
-Los 34 hooks entrantes que una corrida de conformidad debe ejercitar —
+Los 33 hooks entrantes que una corrida de conformidad debe ejercitar —
 cada hook `daemon → plugin` que el daemon realmente llama.
 `astra-plugin test` llama a cada uno que impliquen las capabilities
 declaradas del plugin y verifica que no haya `UNIMPLEMENTED` para los
@@ -134,7 +138,6 @@ de un plugin roto. Copia legible por máquina:
 | `TtsSynthesize` | `tts` | required | unary | probe |
 | `TtsListVoices` | `tts` | required | unary | probe |
 | `TtsGetConfigFields` | `tts` | optional | unary | probe |
-| `TtsActivate` | `tts` | optional | unary | probe |
 | `SttProcess` | `stt` | required | bidi | probe |
 | `SttGetLanguages` | `stt` | required | unary | probe |
 | `SttGetConfigFields` | `stt` | optional | unary | probe |
@@ -168,7 +171,7 @@ de un plugin roto. Copia legible por máquina:
 
 - **`TtsSynthesizeStream`** — Sintetiza una expresión como un stream de chunks, para reducir la latencia del primer audio. HALLAZGO: no existe ningún punto de llamada en el daemon dentro de astra-rs. Los tres SDK ya lo sirven y nada lo llama — la desviación que este archivo existe para detectar ya no está, el rpc sin enrutar sí.
 - **`TtsGetConfigFields`** — Campos de ajustes TTS adicionales, renderizados por DynamicField en la página Voice. Enrutado a través del helper `optional_hook` del daemon (manager/voice.rs:450), así que UNIMPLEMENTED significa ausente, y un fallo real sigue siendo un fallo.
-- **`TtsActivate`** — Entrega una clave de contenido de voz licenciada para sellado único vinculado a la máquina. El proto dice que UNIMPLEMENTED se trata como "no se necesita activación"; el daemon NO lo enruta a través de `optional_hook` — manager/voice.rs:131 propaga el error y vox_activation.rs:319 hace fallar la activación. El comentario del proto es el que está equivocado.
+- **`TtsActivate`** — Entrega una clave de contenido de voz licenciada para sellado único vinculado a la máquina. HALLAZGO: no hay punto de llamada en el daemon desde que Astra 3f17e58c6 (2026-12-12) eliminó la activación de voces licenciadas (vox_activation.rs y su llamada en manager/voice.rs). El rpc sigue en el proto y los SDK todavía lo sirven; nada lo llama.
 - **`SttProcess`** — Chunks de audio entran, eventos de transcripción salen; cubre STT tanto de una sola vez como en streaming. También se ejercita en vivo en manager/voice.rs:342. La capacidad del canal en ambos extremos es spec/limits.yaml:stt_audio_channel_capacity.
 - **`SttLoad`** — Carga el modelo del reconocedor, con la ruta resuelta por el daemon y el interruptor de GPU. manager/voice.rs:488 lo enruta a través de `optional_hook`, por eso es opcional.
 - **`SttGetLoadState`** — Reporta Loaded / NotLoaded / NotNeeded para que el daemon pueda gestionar idle-unload. manager/voice.rs:530 mapea un hook ausente a NotNeeded, que es el comportamiento previo al hook.

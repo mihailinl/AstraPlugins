@@ -39,13 +39,6 @@
       "phase": "probe"
     },
     {
-      "rpc": "TtsActivate",
-      "capability": "tts",
-      "requirement": "optional",
-      "streaming": "unary",
-      "phase": "probe"
-    },
-    {
       "rpc": "SttProcess",
       "capability": "stt",
       "requirement": "required",
