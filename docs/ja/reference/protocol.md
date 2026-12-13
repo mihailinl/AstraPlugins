@@ -41,7 +41,7 @@
 | `TtsSynthesizeStream` | `tts` | `PluginTtsSynthesizeRequest` | `PluginAudioChunk` | server | unrouted | 発話 1 件を、初回音声のレイテンシのためにチャンクストリームとして合成します。 |
 | `TtsListVoices` | `tts` | `Empty` | `PluginTtsVoicesResponse` | unary | live | このプロバイダが Voice 設定のピッカーに公開する音声。 |
 | `TtsGetConfigFields` | `tts` | `Empty` | `PluginConfigFieldsResponse` | unary | live | Voice ページで DynamicField によって描画される、追加の TTS 設定フィールド。 |
-| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | live | ライセンス済みボイスのコンテンツキーを、1 回限りのマシン固定シーリングのために渡します。 |
+| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | unrouted | ライセンス済みボイスのコンテンツキーを、1 回限りのマシン固定シーリングのために渡します。 |
 | `SttProcess` | `stt` | `PluginAudioChunk` | `PluginSttEvent` | bidi | live | 音声チャンクが入り、書き起こしイベントが出ます。単発とストリーミング両方の STT を担います。 |
 | `SttGetLanguages` | `stt` | `Empty` | `PluginSttLanguagesResponse` | unary | live | この認識器が受け付ける言語コード。 |
 | `SttGetConfigFields` | `stt` | `Empty` | `PluginConfigFieldsResponse` | unary | live | Voice ページで DynamicField によって描画される、追加の STT 設定フィールド。 |

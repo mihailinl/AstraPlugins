@@ -39,7 +39,7 @@ protocolo para *este plugin no tiene ese hook* — no para un error.
 | `TtsSynthesizeStream` | `tts` | `PluginTtsSynthesizeRequest` | `PluginAudioChunk` | server | unrouted | Sintetiza un enunciado como un stream de chunks, para reducir la latencia del primer audio. |
 | `TtsListVoices` | `tts` | `Empty` | `PluginTtsVoicesResponse` | unary | live | Las voces que este proveedor expone en el selector de ajustes de Voice. |
 | `TtsGetConfigFields` | `tts` | `Empty` | `PluginConfigFieldsResponse` | unary | live | Campos de ajustes TTS adicionales, renderizados por DynamicField en la página Voice. |
-| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | live | Entrega una clave de contenido de voz licenciada para sellado único vinculado a la máquina. |
+| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | unrouted | Entrega una clave de contenido de voz licenciada para sellado único vinculado a la máquina. |
 | `SttProcess` | `stt` | `PluginAudioChunk` | `PluginSttEvent` | bidi | live | Chunks de audio entran, eventos de transcripción salen; cubre STT tanto de una sola vez como en streaming. |
 | `SttGetLanguages` | `stt` | `Empty` | `PluginSttLanguagesResponse` | unary | live | Los códigos de idioma que acepta este reconocedor. |
 | `SttGetConfigFields` | `stt` | `Empty` | `PluginConfigFieldsResponse` | unary | live | Campos de ajustes STT adicionales, renderizados por DynamicField en la página Voice. |

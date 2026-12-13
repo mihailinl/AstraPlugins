@@ -38,7 +38,7 @@
 | `TtsSynthesizeStream` | `tts` | `PluginTtsSynthesizeRequest` | `PluginAudioChunk` | server | unrouted | 将一段语音以分块流的形式合成，用于降低首个音频片段的延迟。 |
 | `TtsListVoices` | `tts` | `Empty` | `PluginTtsVoicesResponse` | unary | live | 这个提供者在 Voice 设置选择器中暴露的声音列表。 |
 | `TtsGetConfigFields` | `tts` | `Empty` | `PluginConfigFieldsResponse` | unary | live | 在 Voice 页面上由 DynamicField 渲染的额外 TTS 设置字段。 |
-| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | live | 为一次性的、绑定到机器的封装，交付已授权语音的内容密钥。 |
+| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | unrouted | 为一次性的、绑定到机器的封装，交付已授权语音的内容密钥。 |
 | `SttProcess` | `stt` | `PluginAudioChunk` | `PluginSttEvent` | bidi | live | 音频块进，转写事件出；同时承载单次和流式两种 STT。 |
 | `SttGetLanguages` | `stt` | `Empty` | `PluginSttLanguagesResponse` | unary | live | 这个识别器接受的语言代码。 |
 | `SttGetConfigFields` | `stt` | `Empty` | `PluginConfigFieldsResponse` | unary | live | 在 Voice 页面上由 DynamicField 渲染的额外 STT 设置字段。 |
