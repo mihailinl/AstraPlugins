@@ -2,7 +2,7 @@
 
 # フックの対応表(Hook parity)
 
-プロトコル **1** · **49** 個のフック · 正典は [`spec/hooks.yaml`](../../spec/hooks.yaml)。
+プロトコル **1** · **51** 個のフック · 正典は [`spec/hooks.yaml`](../../spec/hooks.yaml)。
 
 *フック* とは、プラグイン向けの 2 つのサービスのどちらか一方にある 1 つの
 RPC のことです。`PluginCapabilityService` は **デーモン → プラグイン**方向
@@ -33,6 +33,11 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
    Rust、Python、TypeScript のいずれでも結びつけられています。配線する
    か廃止するかのどちらかにしてください。今のところ、これはデーモンが
    守っていない約束です。
+2. **`TtsActivate` は unrouted です。** proto では宣言されている
+   ものの、デーモン側の呼び出し箇所は存在しません — それにもかかわらず
+   Rust、Python、TypeScript のいずれでも結びつけられています。配線する
+   か廃止するかのどちらかにしてください。今のところ、これはデーモンが
+   守っていない約束です。
 
 ## PluginCapabilityService — デーモン → プラグイン
 
@@ -44,7 +49,7 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
 | `TtsSynthesizeStream` | `tts` | optional | unrouted | server | stable | stable | stable | **none** |
 | `TtsListVoices` | `tts` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `TtsGetConfigFields` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
-| `TtsActivate` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `TtsActivate` | `tts` | optional | unrouted | unary | stable | stable | stable | **none** |
 | `SttProcess` | `stt` | required | live | bidi | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetLanguages` | `stt` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetConfigFields` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
@@ -61,6 +66,8 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
 | `MusicGetQueue` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicSearch` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicPlay` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
+| `NativeWidgetSubscribe` | `native_widgets` | required | live | server | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
+| `NativeWidgetAction` | `native_widgets` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
 | `ExecuteAction` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
 | `GetPluginActionTypes` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
 | `GetPluginTriggerTypes` | `triggers` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
@@ -107,6 +114,7 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
 | `web_search` | yes | yes | yes |
 | `image_provider` | yes | yes | yes |
 | `music_provider` | yes | yes | yes |
+| `native_widgets` | yes | yes | yes |
 | `actions` | yes | yes | yes |
 | `triggers` | yes | yes | yes |
 | `ui_contributions` | yes | yes | yes |
@@ -116,7 +124,7 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
 
 ## 適合性テストのカバレッジ
 
-適合性テストの実行が行使すべき 24 個の受信側フック — デーモンが実際に
+適合性テストの実行が行使すべき 33 個の受信側フック — デーモンが実際に
 呼び出すすべての `daemon → plugin` フックです。`astra-plugin test` は
 プラグインが宣言している capabilities から暗黙に決まる各フックを呼び出し、
 `required` のものについて `UNIMPLEMENTED` が返らないことをアサートします。
@@ -132,7 +140,6 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
 | `TtsSynthesize` | `tts` | required | unary | probe |
 | `TtsListVoices` | `tts` | required | unary | probe |
 | `TtsGetConfigFields` | `tts` | optional | unary | probe |
-| `TtsActivate` | `tts` | optional | unary | probe |
 | `SttProcess` | `stt` | required | bidi | probe |
 | `SttGetLanguages` | `stt` | required | unary | probe |
 | `SttGetConfigFields` | `stt` | optional | unary | probe |
@@ -149,6 +156,8 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
 | `MusicGetQueue` | `music_provider` | optional | unary | probe |
 | `MusicSearch` | `music_provider` | optional | unary | probe |
 | `MusicPlay` | `music_provider` | optional | unary | probe |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | probe |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | probe |
 | `ExecuteAction` | `actions` | required | unary | probe |
 | `GetPluginActionTypes` | `actions` | required | unary | probe |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | probe |
@@ -173,11 +182,7 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
   UNIMPLEMENTED は「存在しない」ことを意味し、本物の障害は今も障害の
   ままです。
 - **`TtsActivate`** — ライセンス済みボイスのコンテンツキーを、1 回限りの
-  マシン固定シーリングのために渡します。proto の説明では UNIMPLEMENTED
-  は「有効化不要」として扱われるとされていますが、デーモンはこれを
-  `optional_hook` 経由でルーティングしていません — manager/voice.rs:131 は
-  エラーを伝播させ、vox_activation.rs:319 は有効化を失敗させます。proto
-  のコメントのほうが間違っています。
+  マシン固定シーリングのために渡します。検出事項: Astra 3f17e58c6 (2026-12-12) がライセンス済みボイスの有効化 (vox_activation.rs と manager/voice.rs 内のその呼び出し) を削除して以来、デーモン側の呼び出し箇所はありません。rpc は proto に残り、SDK も引き続き提供していますが、誰も呼んでいません。
 - **`SttProcess`** — 音声チャンクが入り、書き起こしイベントが出ます。
   単発と ストリーミング両方の STT を担います。manager/voice.rs:342 でも
   実際に駆動されています。両端のチャンネル容量は
@@ -197,6 +202,8 @@ RPC のことです。`PluginCapabilityService` は **デーモン → プラグ
   ます。3 つの SDK すべてが 5.4 の時点でこれを結びつけているため、
   `ai_provider` はどの言語でも実装可能です。
 - **`AiGetModels`** — このプロバイダが動かせるモデルと、それぞれをどう動かしてほしいか(ヒント)を、Astra のモデル選択のために一覧します。 プラグインの起動時に他の定義と一緒に、そして AI ページが更新されるたびに問い合わせられます。UNIMPLEMENTED またはエラーは「リストなし」です。選ばれたモデルは AiComplete の `model` で届き、空なら `default_model` を意味します。モデルの `hints`(なければリストの `provider_hints`)が変えるのは、そのモデルでの Astra のターンだけで、しかも `plugin-provider-slots` 付きでビルドされたデーモンでだけです。`accepts_images` を宣言するプラグインは 64 MiB のメッセージを受け取れなければならず、各 SDK の capability サーバーはそうなっています。
+- **`NativeWidgetSubscribe`** — プラグインが Astra のタスクバーとアイランドに描くウィジェットのツリー(データとしての GPUI の部品)を、セット全体のストリームとして、変更のたびに 1 つずつ送ります。 SDK は、プラグインが公開したもの(NativeWidgetPublisher)からこのストリームを自分で提供します。最新のセットをすぐに送り、その後は公開のたびに送ります。Astra は各ウィジェットをマニフェストの [[native_widgets]] と語彙の上限に照らして検査し、規則を破るものは丸ごと拒否して、理由をプラグインのログに書きます。
+- **`NativeWidgetAction`** — プラグインのウィジェットのどれかへのクリック(値なし)またはホイールの回転(値: ノッチ数、上が +)。ツリーが付けた on_click / on_wheel の名前が付きます。 そのジェスチャーに対してウィジェットの現在のツリーが提供するアクションだけが届きます。`flyout` は決して届きません(Astra が flyout のツリーを自分で開きます)。
 - **`OnActiveTriggers`** — このプラグインのトリガー種別のうち、あるコマンド
   が現在listenしているものはどれか。manager/capabilities.rs:438 が `optional_hook`
   経由でルーティングしています。

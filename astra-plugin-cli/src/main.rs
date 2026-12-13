@@ -125,7 +125,7 @@ enum Commands {
 
         /// Capabilities (comma-separated: tools, tts, stt, wakeword, ai_provider, web_search,
         /// image_provider, music_provider, client, actions, triggers, ui_contributions,
-        /// event_handlers, dom_access).
+        /// event_handlers, dom_access, native_widgets).
         /// Overrides whatever --template implies.
         #[arg(short, long, alias = "caps")]
         capabilities: Option<String>,

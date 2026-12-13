@@ -35,6 +35,8 @@
 | `MusicGetQueue` | `music_provider` | optional | unary | stable | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | optional | unary | stable | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | optional | unary | stable | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | stable | 把插件在 Astra 任务栏和灵动岛上绘制的小组件的树（以数据形式表达的 GPUI 构件）作为完整集合的流发送，每次变化发送一次。 |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | stable | 对插件某个小组件的一次点击（无值）或一次滚轮转动（有值：格数，向上为 +），附带其树给出的 on_click / on_wheel 名称。 |
 | `ExecuteAction` | `actions` | required | unary | stable | 运行这个插件贡献的一个命令步骤动作。 |
 | `GetPluginActionTypes` | `actions` | required | unary | stable | 这个插件添加到命令编辑器中的动作类型，在启动时读取。 |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | stable | 这个插件添加到命令编辑器中的触发器类型，在启动时读取。 |

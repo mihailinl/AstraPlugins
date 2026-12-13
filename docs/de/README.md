@@ -21,7 +21,7 @@ Es gibt hier zwei Wege, und alles auf dieser Seite gehört zu einem von beiden.
 | [Plattformen](1-orientation/platforms.md) | linux-x64, windows-x64 und macos-arm64, Pfade je Betriebssystem, Build-Voraussetzungen |
 | **[Erste Schritte](2-tutorial/getting-started.md)** | **Von null zu einem laufenden Plugin. Hier anfangen.** |
 | [Rust-SDK](4-sdk/rust.md) · [Python-SDK](4-sdk/python.md) · [TypeScript-SDK](4-sdk/typescript.md) | Je eine Seite, inklusive dessen, was das jeweilige SDK noch nicht kann |
-| [Beispiele](7-examples/README.md) | Elf Plugins in diesem Repository, jedes mit seiner Plattform |
+| [Beispiele](7-examples/README.md) | Vierzehn Plugins in diesem Repository, jedes mit seiner Plattform |
 
 ## Ein Plugin veröffentlichen
 
@@ -77,10 +77,11 @@ die falsch ist.
 | [CLI](reference/cli.md) | den `clap`-Definitionen, durch Ausführen von `astra-plugin --help` |
 | [Protokoll](reference/protocol.md) | `proto/plugin.proto` |
 | [Fehler](reference/errors.md) | die Fehler-Taxonomie in allen drei SDKs |
-| [Hook-Parität](reference/parity.md) | `spec/hooks.yaml` — alle 49 Hooks in allen drei SDKs |
+| [Hook-Parität](reference/parity.md) | `spec/hooks.yaml` — alle 51 Hooks in allen drei SDKs |
 | [Berechtigungen](3-reference/permissions.md) | handgeschrieben: jede Berechtigung, was sie gewährt, wie man eine Begründung schreibt |
 | [Config-Felder](3-reference/config-fields.md) | handgeschrieben: Settings-UI, `[config]`, und die TTS/STT-Feld-Hooks |
 | [Wake-Word-Plugins](wakeword-plugins.md) | handgeschrieben: Einbindung unter Stimme, Plugin-Einstellungen und der Vertrag der Audioaufrufe |
+| [Native-Widget-Plugins](native-widget-plugins.md) | handgeschrieben: Widgets auf Astras Taskleiste und der Insel — das Manifest `[[native_widgets]]`, das Vokabular und seine Grenzen, Klicks und das Mausrad |
 | [Lokalisierung](3-reference/localisation.md) | handgeschrieben: `locales/<code>.json`, der `$key`-Marker, und wo das Englisch-Gate greift — **nur auf Englisch** |
 
 Normative Spezifikationen, für alle, die einen Verifier oder eine Registry

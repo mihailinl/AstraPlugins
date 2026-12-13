@@ -39,13 +39,6 @@
       "phase": "probe"
     },
     {
-      "rpc": "TtsActivate",
-      "capability": "tts",
-      "requirement": "optional",
-      "streaming": "unary",
-      "phase": "probe"
-    },
-    {
       "rpc": "SttProcess",
       "capability": "stt",
       "requirement": "required",
@@ -153,6 +146,20 @@
     {
       "rpc": "MusicPlay",
       "capability": "music_provider",
+      "requirement": "optional",
+      "streaming": "unary",
+      "phase": "probe"
+    },
+    {
+      "rpc": "NativeWidgetSubscribe",
+      "capability": "native_widgets",
+      "requirement": "required",
+      "streaming": "server",
+      "phase": "probe"
+    },
+    {
+      "rpc": "NativeWidgetAction",
+      "capability": "native_widgets",
       "requirement": "optional",
       "streaming": "unary",
       "phase": "probe"

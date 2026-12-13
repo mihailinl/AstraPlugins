@@ -20,7 +20,7 @@ There are two journeys here, and everything on this page belongs to one of them.
 | **[Getting started](2-tutorial/getting-started.md)** | **Zero to a running plugin. Start here.** |
 | **[Build with an AI assistant](../ai-authoring.md)** | Turn a plain-language idea into the right SDK, docs, checks and UI review |
 | [Rust SDK](4-sdk/rust.md) · [Python SDK](4-sdk/python.md) · [TypeScript SDK](4-sdk/typescript.md) | One page each, including what that SDK cannot do yet |
-| [Examples](7-examples/README.md) | Eleven plugins in this repository, each with its platform |
+| [Examples](7-examples/README.md) | Fourteen plugins in this repository, each with its platform |
 
 ## Publishing a plugin
 
@@ -72,12 +72,13 @@ and it is always the one that is wrong.
 | [CLI](reference/cli.md) | the `clap` definitions, by running `astra-plugin --help` |
 | [Protocol](reference/protocol.md) | `proto/plugin.proto` |
 | [Errors](reference/errors.md) | the error taxonomy in all three SDKs |
-| [Hook parity](reference/parity.md) | `spec/hooks.yaml` — all 49 hooks in all three SDKs |
+| [Hook parity](reference/parity.md) | `spec/hooks.yaml` — all 51 hooks in all three SDKs |
 | [Permissions](3-reference/permissions.md) | written: each permission, what it grants, how to write a reason |
 | [Config fields](3-reference/config-fields.md) | written: settings UI, `[config]`, and the TTS/STT field hooks |
 | [Wake word plugins](wakeword-plugins.md) | written: Voice integration, plugin settings and audio call contract |
 | [Web search plugins](web-search-plugins.md) | written: a search provider for the assistant's `web_search` tool — the `WebSearch` contract, refusal codes, where the key lives |
 | [Image provider plugins](image-provider-plugins.md) | written: pictures for the assistant's `generate_image` tool — the `ImageGenerate` contract, refusal codes, which models edit (in no Astra release yet) |
+| [Native widget plugins](native-widget-plugins.md) | written: widgets on Astra's taskbar and island — the `[[native_widgets]]` manifest, the vocabulary and its limits, clicks and the wheel |
 | [Localisation](3-reference/localisation.md) | written: `locales/<code>.json`, the `$key` marker, and where the English gate fires |
 
 Normative specifications, for someone implementing a verifier or a registry

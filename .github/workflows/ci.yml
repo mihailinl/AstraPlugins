@@ -2512,7 +2512,7 @@ jobs:
         with:
           python-version: "3.10"
 
-      # Both examples are built against the SDKs in THIS tree, not the
+      # Every example here is built against the SDKs in THIS tree, not the
       # registries. The registries hold the last release (json-tools' bun.lock
       # takes its SDK from npm), so building against them would test that
       # release instead of the SDK this change touches; this is the only way
@@ -2553,6 +2553,29 @@ jobs:
           # and the harness testing it share one copy.
           bun run test
           echo "ok   json-tools' reference suite passes against the in-repo SDK"
+
+      - name: examples/system-load (TypeScript)
+        working-directory: examples/system-load
+        run: |
+          set -euo pipefail
+          # As json-tools above: `overrides` points the declared range at the
+          # in-repo SDK, in this disposable checkout only.
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            p.overrides = { "astra-plugin-sdk": "file:" + process.env.SDK_TGZ };
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
+          '
+          bun install
+          bunx tsc --noEmit
+          bun run build
+          test -f dist/index.js
+          echo "ok   system-load type-checks and bundles against the in-repo SDK"
+          # The native widget through the SDK's harness (the first set Astra
+          # reads, then a second of real sampling), and the trees for a fixed
+          # reading against the design and Astra's limits.
+          bun run test
+          echo "ok   system-load's suite passes against the in-repo SDK"
 
       - name: examples/text-utils (Python)
         run: |
@@ -2598,6 +2621,15 @@ jobs:
           # DuckDuckGo, so this cannot flake on the network or on their markup.
           (cd examples/duckduckgo-search && python -m pytest tests -q)
           echo "ok   duckduckgo-search's offline suite passes against the in-repo SDK"
+
+      - name: examples/water-tracker (Python)
+        run: |
+          set -euo pipefail
+          # The native widget through the SDK's Harness: the first set Astra
+          # reads, clicks and wheel turns through the real servicer, and a date
+          # the test moves by hand — no clock, no daemon.
+          (cd examples/water-tracker && python -m pytest tests -q)
+          echo "ok   water-tracker's suite passes against the in-repo SDK"
 
   # ══ THE AUTHOR'S FIRST FIVE MINUTES ════════════════════════════════════════
 
@@ -3656,12 +3688,12 @@ jobs:
           # it never named.
           #
           # The floor is not a count. These three loops already enumerate every
-          # expected report — 4 examples, 9 Rust templates, 9 templates in two
+          # expected report — 5 examples, 11 Rust templates, 11 templates in two
           # more languages — so each one asserts its own, by name, and a loss
           # is reported against the thing that failed to produce it rather than
           # as a total lower than some guess. Same reason `docs/tools/doctest.py`
           # checks its roots individually.
-          for example in dice-roller mock-stt tone-tts companion; do
+          for example in dice-roller mock-stt tone-tts companion focus-timer; do
             echo "::group::astra-plugin test examples/$example"
             "$CLI" test "examples/$example" --report "_conformance/$example.json"
             test -s "_conformance/$example.json" || {
@@ -3671,7 +3703,7 @@ jobs:
             echo "::endgroup::"
           done
 
-      # Every template, scaffolded and driven. `astra-plugin new` offers nine
+      # Every template, scaffolded and driven. `astra-plugin new` offers eleven
       # starting points; a starting point that does not pass the project's own
       # conformance suite is a starting point that teaches the wrong thing on
       # day one. The `[patch.crates-io]` is the unpublished-SDK workaround
@@ -3684,7 +3716,7 @@ jobs:
           SDK="$PWD/astra-plugin-sdk"
           MACROS="$PWD/astra-plugin-macros"
           WORK="$(mktemp -d)"
-          for template in tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank; do
+          for template in tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank native-widget; do
             echo "::group::astra-plugin new --template $template"
             "$CLI" new "t-$template" --lang rust --template "$template" --output "$WORK/$template"
             # printf, not a heredoc: a heredoc terminator inside a YAML block
@@ -3722,7 +3754,7 @@ jobs:
           set -euo pipefail
           CLI="$PWD/astra-plugin-cli/target/release/astra-plugin"
           WORK="$(mktemp -d)"
-          for template in tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank; do
+          for template in tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank native-widget; do
             for lang in python typescript; do
               echo "::group::astra-plugin new --lang $lang --template $template"
               proj="$WORK/$lang-$template"
@@ -4584,7 +4616,7 @@ jobs:
           CAPABILITIES = {
               "tools", "tts", "stt", "wakeword", "ai_provider", "web_search",
               "image_provider", "music_provider", "client", "actions", "triggers",
-              "ui_contributions", "event_handlers", "dom_access",
+              "ui_contributions", "event_handlers", "dom_access", "native_widgets",
           }
           check(vocab == CAPABILITIES,
                 f"C5 the CLI knows exactly the {len(CAPABILITIES)} capabilities this check names",

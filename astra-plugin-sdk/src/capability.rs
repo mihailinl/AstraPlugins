@@ -1926,6 +1926,26 @@ pub trait PluginCapability: Send + Sync + 'static {
         Err(unimplemented("music_play"))
     }
 
+    // ── Native widgets ──
+
+    /// The publisher this plugin draws its widgets on Astra's taskbar and island
+    /// through ([`crate::native_widget`]). `None`, the default, is "draws no
+    /// widgets": the SDK answers `NativeWidgetSubscribe` UNIMPLEMENTED.
+    fn native_widgets(&self) -> Option<crate::native_widget::NativeWidgetPublisher> {
+        None
+    }
+
+    /// A click (`value` is `None`) or a wheel turn on one of your widgets: the
+    /// `on_click` / `on_wheel` name you gave. Usually: change your state and
+    /// publish the widgets again.
+    async fn native_widget_action(
+        &self,
+        _ctx: &PluginContext,
+        _action: crate::native_widget::WidgetAction,
+    ) -> anyhow::Result<()> {
+        Err(unimplemented("native_widget_action"))
+    }
+
     // ── Actions ──
 
     /// The action types this plugin contributes to the command editor.

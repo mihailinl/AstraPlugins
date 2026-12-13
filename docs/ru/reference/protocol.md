@@ -2,21 +2,21 @@
 
 # Справочник протокола
 
-Поколение протокола **1**. 10 сервисов, 201 RPC. Источник:
+Поколение протокола **1**. 10 сервисов, 209 RPC. Источник:
 [`proto/plugin.proto`](../../../proto/plugin.proto), сгенерированный срез
-`astra.proto` Astra (`surface-sha256: 7ede2d123afa18f3…` — дайджест
+`astra.proto` Astra (`surface-sha256: 73817512e565d924…` — дайджест
 обращённого к плагинам тела, о котором и идёт речь), закреплённый
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) на
-`sha256:69f5d4eb9fb3203d…`. У каждой завендоренной копии в трёх SDK тот же
+`sha256:2153c020cc597c6b…`. У каждой завендоренной копии в трёх SDK тот же
 самый хеш; `tools/check-proto.sh` — то, что это подтверждает.
 
 ## Три сервиса плагина
 
 | Сервис | Направление | RPC | Кто обслуживает |
 |---|---|---|---|
-| [`PluginCapabilityService`](#plugincapabilityservice) | демон → плагин | 33 | ваш плагин |
+| [`PluginCapabilityService`](#plugincapabilityservice) | демон → плагин | 35 | ваш плагин |
 | [`PluginHostService`](#pluginhostservice) | плагин → демон | 16 | демон |
-| [`PluginService`](#pluginservice) | UI → демон | 23 | демон |
+| [`PluginService`](#pluginservice) | UI → демон | 26 | демон |
 
 Поколение протокола — это контракт. Плагин отправляет его в
 `PluginRegisterRequest.protocol_version`, а демон отвечает собственной
@@ -39,7 +39,7 @@ RPC здесь — хук, который вы реализуете, и `UNIMPLE
 | `TtsSynthesizeStream` | `tts` | `PluginTtsSynthesizeRequest` | `PluginAudioChunk` | server | unrouted | Synthesize one utterance as a chunk stream, for first-audio latency. |
 | `TtsListVoices` | `tts` | `Empty` | `PluginTtsVoicesResponse` | unary | live | The voices this provider exposes in the Voice settings picker. |
 | `TtsGetConfigFields` | `tts` | `Empty` | `PluginConfigFieldsResponse` | unary | live | Extra TTS settings fields, rendered by DynamicField on the Voice page. |
-| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | live | Deliver a licensed-voice content key for one-time machine-bound sealing. |
+| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | unrouted | Deliver a licensed-voice content key for one-time machine-bound sealing. |
 | `SttProcess` | `stt` | `PluginAudioChunk` | `PluginSttEvent` | bidi | live | Audio chunks in, transcript events out; carries both one-shot and streaming STT. |
 | `SttGetLanguages` | `stt` | `Empty` | `PluginSttLanguagesResponse` | unary | live | The language codes this recognizer accepts. |
 | `SttGetConfigFields` | `stt` | `Empty` | `PluginConfigFieldsResponse` | unary | live | Extra STT settings fields, rendered by DynamicField on the Voice page. |
@@ -56,6 +56,8 @@ RPC здесь — хук, который вы реализуете, и `UNIMPLE
 | `MusicGetQueue` | `music_provider` | `PluginMusicQueueRequest` | `PluginMusicQueueResponse` | unary | live | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | `PluginMusicSearchRequest` | `PluginMusicSearchResponse` | unary | live | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | `PluginMusicPlayRequest` | `PluginMusicPlayResponse` | unary | live | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | `Empty` | `PluginNativeWidgets` | server | live | Send the trees of the widgets the plugin draws on Astra's taskbar and island — GPUI's building blocks as data — as a stream of WHOLE sets, one on every change. |
+| `NativeWidgetAction` | `native_widgets` | `PluginNativeWidgetAction` | `Empty` | unary | live | A click (no value) or a wheel turn (a value: notches, + up) on one of the plugin's widgets, with the on_click / on_wheel name its tree gave. |
 | `ExecuteAction` | `actions` | `PluginExecuteActionRequest` | `PluginExecuteActionResponse` | unary | live | Run one command-step action this plugin contributed. |
 | `GetPluginActionTypes` | `actions` | `Empty` | `PluginActionTypesResponse` | unary | live | The action types this plugin adds to the command editor, read at startup. |
 | `GetPluginTriggerTypes` | `triggers` | `Empty` | `PluginTriggerTypesResponse` | unary | live | The trigger types this plugin adds to the command editor, read at startup. |
@@ -145,6 +147,8 @@ RPC здесь — хук, который вы реализуете, и `UNIMPLE
 | `GetAllUiContributions` | `Empty` | `AllUiContributionsResponse` | unary | Get all UI contributions from all running plugins |
 | `GetActiveThemes` | `Empty` | `ActiveThemesResponse` | unary | Get active theme contributions from plugins |
 | `CallPluginFromUi` | `CallPluginFromUiRequest` | `CallPluginFromUiResponse` | unary | Forward a UI call to a plugin's backend |
+| `SubscribeNativeWidgets` | `Empty` | `NativeWidgetsSnapshot` | server | The widgets running plugins draw on Astra's bar and the island (manifest `[[native_widgets]]`): the whole set on subscribe and after every change. |
+| `NativeWidgetAction` | `NativeWidgetActionRequest` | `Empty` | unary | A click or a turn of the wheel on a plugin widget, for its plugin. |
 
 ## Остальная часть среза
 
@@ -157,10 +161,10 @@ Astra нет, как пример с Telegram, — управляет демон
 | Сервис | RPC |
 |---|---|
 | `CoreService` | 11 |
-| `ChatService` | 17 |
+| `ChatService` | 19 |
 | `VoiceService` | 48 |
 | `CommandService` | 14 |
-| `ConfigService` | 31 |
+| `ConfigService` | 32 |
 | `MediaService` | 5 |
 | `MonitorService` | 3 |
 

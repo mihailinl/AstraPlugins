@@ -25,7 +25,7 @@ use crate::{hprintln, output};
 ///
 /// `clap` validates against this, so a typo is refused with the list rather
 /// than silently scaffolding the default.
-pub const TEMPLATE_NAMES: [&str; 10] = [
+pub const TEMPLATE_NAMES: [&str; 11] = [
     "tool",
     "tts",
     "stt",
@@ -33,6 +33,7 @@ pub const TEMPLATE_NAMES: [&str; 10] = [
     "ai-provider",
     "ui",
     "desktop-widget",
+    "native-widget",
     "action-trigger",
     "client",
     "blank",
@@ -60,6 +61,7 @@ const TEMPLATE_CAPABILITIES: &[(&str, &[&str])] = &[
         "desktop-widget",
         &["ui_contributions", DESKTOP_WIDGET_MARKER],
     ),
+    ("native-widget", &["native_widgets"]),
     ("action-trigger", &["actions", "triggers"]),
     ("client", &["client", "event_handlers"]),
     ("blank", &[]),

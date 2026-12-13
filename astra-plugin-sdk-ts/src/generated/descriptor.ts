@@ -325,6 +325,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "chatListProblem": {
               "type": "string",
               "id": 32
+            },
+            "dockCompiledIn": {
+              "type": "bool",
+              "id": 33
             }
           }
         },
@@ -392,7 +396,9 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
                 "phoneTransfer",
                 "phoneLink",
                 "providerRuleUpdatesChanged",
-                "steamPurchase"
+                "steamPurchase",
+                "islandKey",
+                "journalChanged"
               ]
             }
           },
@@ -600,6 +606,14 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "steamPurchase": {
               "type": "SteamPurchaseEvent",
               "id": 55
+            },
+            "islandKey": {
+              "type": "IslandKeyEvent",
+              "id": 56
+            },
+            "journalChanged": {
+              "type": "JournalChangedEvent",
+              "id": 57
             },
             "capabilityEpoch": {
               "type": "string",
@@ -1001,6 +1015,9 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             }
           }
         },
+        "IslandKeyEvent": {
+          "fields": {}
+        },
         "OverlayToggleEvent": {
           "fields": {
             "selectedText": {
@@ -1170,6 +1187,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "requestType": "SetConversationModeRequest",
               "responseType": "SetConversationModeResponse"
             },
+            "SetConversationPlanning": {
+              "requestType": "SetConversationPlanningRequest",
+              "responseType": "SetConversationPlanningResponse"
+            },
             "GetConversationPermissions": {
               "requestType": "ConversationPermissionsRequest",
               "responseType": "ConversationPermissionsResponse"
@@ -1307,6 +1328,26 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "assistantMode": {
               "type": "string",
               "id": 2
+            }
+          }
+        },
+        "SetConversationPlanningRequest": {
+          "fields": {
+            "conversationId": {
+              "type": "string",
+              "id": 1
+            },
+            "planning": {
+              "type": "bool",
+              "id": 2
+            }
+          }
+        },
+        "SetConversationPlanningResponse": {
+          "fields": {
+            "planning": {
+              "type": "bool",
+              "id": 1
             }
           }
         },
@@ -1454,7 +1495,8 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
                 "OUTCOME_UNSPECIFIED": 0,
                 "COMPACTED": 1,
                 "NOTHING_TO_COMPACT": 2,
-                "FAILED": 3
+                "FAILED": 3,
+                "SENT_TO_AGENT": 4
               }
             }
           }
@@ -1481,7 +1523,8 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "CONVERSATION_CLIENT_MAIN": 0,
             "CONVERSATION_CLIENT_OVERLAY": 1,
             "CONVERSATION_CLIENT_PLUGIN": 2,
-            "CONVERSATION_CLIENT_AUTOMATION": 3
+            "CONVERSATION_CLIENT_AUTOMATION": 3,
+            "CONVERSATION_CLIENT_DOCK": 4
           }
         },
         "Conversation": {
@@ -1561,6 +1604,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "heldSource": {
               "type": "string",
               "id": 19
+            },
+            "planning": {
+              "type": "bool",
+              "id": 20
             }
           }
         },
@@ -1597,6 +1644,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "assistantMode": {
               "type": "string",
               "id": 8
+            },
+            "planning": {
+              "type": "bool",
+              "id": 9
             }
           }
         },
@@ -1932,7 +1983,9 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
                 "assistantImage",
                 "assistantNotice",
                 "assistantFiles",
-                "builtinPhrase"
+                "builtinPhrase",
+                "codingChanges",
+                "codingRestored"
               ]
             }
           },
@@ -2060,6 +2113,14 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "builtinPhrase": {
               "type": "BuiltinPhraseEvt",
               "id": 36
+            },
+            "codingChanges": {
+              "type": "CodingChangesEvt",
+              "id": 37
+            },
+            "codingRestored": {
+              "type": "CodingRestoredEvt",
+              "id": 38
             }
           }
         },
@@ -2169,6 +2230,72 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "family": {
               "type": "string",
               "id": 2
+            }
+          }
+        },
+        "CodingFileChange": {
+          "fields": {
+            "path": {
+              "type": "string",
+              "id": 1
+            },
+            "kind": {
+              "type": "string",
+              "id": 2
+            },
+            "added": {
+              "type": "uint32",
+              "id": 3
+            },
+            "removed": {
+              "type": "uint32",
+              "id": 4
+            },
+            "binary": {
+              "type": "bool",
+              "id": 5
+            }
+          }
+        },
+        "CodingChangesEvt": {
+          "fields": {
+            "messageId": {
+              "type": "string",
+              "id": 1
+            },
+            "before": {
+              "type": "string",
+              "id": 2
+            },
+            "after": {
+              "type": "string",
+              "id": 3
+            },
+            "files": {
+              "rule": "repeated",
+              "type": "CodingFileChange",
+              "id": 4
+            },
+            "unrecorded": {
+              "type": "string",
+              "id": 5
+            }
+          }
+        },
+        "CodingRestoredEvt": {
+          "fields": {
+            "to": {
+              "type": "string",
+              "id": 1
+            },
+            "before": {
+              "type": "string",
+              "id": 2
+            },
+            "files": {
+              "rule": "repeated",
+              "type": "CodingFileChange",
+              "id": 3
             }
           }
         },
@@ -3553,6 +3680,15 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "captureId": {
               "type": "string",
               "id": 3
+            },
+            "conversationId": {
+              "type": "string",
+              "id": 5
+            },
+            "images": {
+              "rule": "repeated",
+              "type": "ImageAttachment",
+              "id": 6
             }
           },
           "reserved": [
@@ -4580,6 +4716,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "requestType": "Empty",
               "responseType": "DetectedLocationResponse"
             },
+            "GetLocalWeather": {
+              "requestType": "Empty",
+              "responseType": "LocalWeatherResponse"
+            },
             "GetCurrencyRate": {
               "requestType": "CurrencyRateRequest",
               "responseType": "CurrencyRateResponse"
@@ -5067,6 +5207,51 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "languageDecidedThisRun": {
               "type": "bool",
               "id": 27
+            },
+            "dock": {
+              "type": "DockSettings",
+              "id": 28
+            },
+            "islandHome": {
+              "type": "IslandHomeSettings",
+              "id": 29
+            }
+          }
+        },
+        "IslandHomeSettings": {
+          "fields": {
+            "arranged": {
+              "type": "bool",
+              "id": 1
+            },
+            "items": {
+              "rule": "repeated",
+              "type": "IslandHomeItem",
+              "id": 2
+            }
+          }
+        },
+        "IslandHomeItem": {
+          "fields": {
+            "id": {
+              "type": "string",
+              "id": 1
+            },
+            "x": {
+              "type": "uint32",
+              "id": 2
+            },
+            "y": {
+              "type": "uint32",
+              "id": 3
+            },
+            "w": {
+              "type": "uint32",
+              "id": 4
+            },
+            "h": {
+              "type": "uint32",
+              "id": 5
             }
           }
         },
@@ -5207,6 +5392,109 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             },
             "hidePinnedFullscreen": {
               "type": "bool",
+              "id": 3
+            }
+          }
+        },
+        "DockSettings": {
+          "fields": {
+            "enabled": {
+              "type": "bool",
+              "id": 1
+            },
+            "items": {
+              "rule": "repeated",
+              "type": "DockItem",
+              "id": 2
+            },
+            "pinned": {
+              "rule": "repeated",
+              "type": "DockPin",
+              "id": 3
+            },
+            "reserveSpace": {
+              "type": "bool",
+              "id": 4
+            },
+            "winKey": {
+              "type": "bool",
+              "id": 5
+            },
+            "windowsTaskbar": {
+              "type": "string",
+              "id": 6
+            },
+            "autoHide": {
+              "type": "bool",
+              "id": 7
+            },
+            "startPinned": {
+              "rule": "repeated",
+              "type": "DockPin",
+              "id": 8
+            },
+            "startPinnedSet": {
+              "type": "bool",
+              "id": 9
+            },
+            "style": {
+              "type": "string",
+              "id": 10
+            },
+            "theme": {
+              "type": "string",
+              "id": 11
+            },
+            "edge": {
+              "type": "string",
+              "id": 12
+            },
+            "barSize": {
+              "type": "string",
+              "id": 13
+            },
+            "iconSize": {
+              "type": "string",
+              "id": 14
+            },
+            "webSuggestions": {
+              "type": "bool",
+              "id": 15
+            }
+          }
+        },
+        "DockItem": {
+          "fields": {
+            "id": {
+              "type": "string",
+              "id": 1
+            },
+            "shown": {
+              "type": "bool",
+              "id": 2
+            },
+            "label": {
+              "type": "string",
+              "id": 3
+            },
+            "zone": {
+              "type": "string",
+              "id": 4
+            }
+          }
+        },
+        "DockPin": {
+          "fields": {
+            "key": {
+              "type": "string",
+              "id": 1
+            },
+            "path": {
+              "type": "string",
+              "id": 2
+            },
+            "name": {
+              "type": "string",
               "id": 3
             }
           }
@@ -6408,6 +6696,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "overlay": {
               "type": "HotkeyConfig",
               "id": 5
+            },
+            "island": {
+              "type": "HotkeyConfig",
+              "id": 6
             }
           },
           "reserved": [
@@ -6495,6 +6787,11 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "_islandMonitor": {
               "oneof": [
                 "islandMonitor"
+              ]
+            },
+            "_islandAutohide": {
+              "oneof": [
+                "islandAutohide"
               ]
             }
           },
@@ -6588,6 +6885,18 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "options": {
                 "proto3_optional": true
               }
+            },
+            "islandAutohide": {
+              "type": "string",
+              "id": 16,
+              "options": {
+                "proto3_optional": true
+              }
+            },
+            "islandAutohideApps": {
+              "rule": "repeated",
+              "type": "string",
+              "id": 17
             }
           }
         },
@@ -7219,6 +7528,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "monitorIndex": {
               "type": "int32",
               "id": 1
+            },
+            "windowHandle": {
+              "type": "int64",
+              "id": 2
             }
           }
         },
@@ -8812,6 +9125,30 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             }
           }
         },
+        "LocalWeatherResponse": {
+          "fields": {
+            "current": {
+              "type": "CurrentWeatherResponse",
+              "id": 1
+            },
+            "forecast": {
+              "type": "WeatherForecastResponse",
+              "id": 2
+            },
+            "place": {
+              "type": "string",
+              "id": 3
+            },
+            "temperatureUnit": {
+              "type": "string",
+              "id": 4
+            },
+            "windSpeedUnit": {
+              "type": "string",
+              "id": 5
+            }
+          }
+        },
         "PluginService": {
           "methods": {
             "ListPlugins": {
@@ -8911,6 +9248,15 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "CallPluginFromUi": {
               "requestType": "CallPluginFromUiRequest",
               "responseType": "CallPluginFromUiResponse"
+            },
+            "SubscribeNativeWidgets": {
+              "requestType": "Empty",
+              "responseType": "NativeWidgetsSnapshot",
+              "responseStream": true
+            },
+            "NativeWidgetAction": {
+              "requestType": "NativeWidgetActionRequest",
+              "responseType": "Empty"
             }
           }
         },
@@ -9082,6 +9428,15 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "MusicPlay": {
               "requestType": "PluginMusicPlayRequest",
               "responseType": "PluginMusicPlayResponse"
+            },
+            "NativeWidgetSubscribe": {
+              "requestType": "Empty",
+              "responseType": "PluginNativeWidgets",
+              "responseStream": true
+            },
+            "NativeWidgetAction": {
+              "requestType": "PluginNativeWidgetAction",
+              "responseType": "Empty"
             },
             "ExecuteAction": {
               "requestType": "PluginExecuteActionRequest",
@@ -11023,6 +11378,126 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             }
           }
         },
+        "PluginNativeWidgets": {
+          "fields": {
+            "widgets": {
+              "rule": "repeated",
+              "type": "PluginNativeWidget",
+              "id": 1
+            }
+          }
+        },
+        "PluginNativeWidget": {
+          "fields": {
+            "id": {
+              "type": "string",
+              "id": 1
+            },
+            "treeJson": {
+              "type": "string",
+              "id": 2
+            },
+            "images": {
+              "keyType": "string",
+              "type": "bytes",
+              "id": 3
+            }
+          }
+        },
+        "PluginNativeWidgetAction": {
+          "oneofs": {
+            "_value": {
+              "oneof": [
+                "value"
+              ]
+            }
+          },
+          "fields": {
+            "widgetId": {
+              "type": "string",
+              "id": 1
+            },
+            "action": {
+              "type": "string",
+              "id": 2
+            },
+            "value": {
+              "type": "double",
+              "id": 3,
+              "options": {
+                "proto3_optional": true
+              }
+            }
+          }
+        },
+        "NativeWidgetsSnapshot": {
+          "fields": {
+            "widgets": {
+              "rule": "repeated",
+              "type": "NativeWidget",
+              "id": 1
+            }
+          }
+        },
+        "NativeWidget": {
+          "fields": {
+            "pluginId": {
+              "type": "string",
+              "id": 1
+            },
+            "widgetId": {
+              "type": "string",
+              "id": 2
+            },
+            "pluginName": {
+              "type": "string",
+              "id": 3
+            },
+            "name": {
+              "type": "string",
+              "id": 4
+            },
+            "treeJson": {
+              "type": "string",
+              "id": 5
+            },
+            "images": {
+              "keyType": "string",
+              "type": "bytes",
+              "id": 6
+            }
+          }
+        },
+        "NativeWidgetActionRequest": {
+          "oneofs": {
+            "_value": {
+              "oneof": [
+                "value"
+              ]
+            }
+          },
+          "fields": {
+            "pluginId": {
+              "type": "string",
+              "id": 1
+            },
+            "widgetId": {
+              "type": "string",
+              "id": 2
+            },
+            "action": {
+              "type": "string",
+              "id": 3
+            },
+            "value": {
+              "type": "double",
+              "id": 4,
+              "options": {
+                "proto3_optional": true
+              }
+            }
+          }
+        },
         "PluginMusicSnapshot": {
           "fields": {
             "services": {
@@ -12077,6 +12552,9 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
           "fields": {}
         },
         "ClipboardHistoryChangedEvent": {
+          "fields": {}
+        },
+        "JournalChangedEvent": {
           "fields": {}
         },
         "ShelfChangedEvent": {

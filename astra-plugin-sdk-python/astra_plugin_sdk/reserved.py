@@ -88,6 +88,16 @@ REGISTRY: Mapping[str, frozenset[str]] = {
     "MoveOfferResponse": frozenset(
         {"mode", "offer_text", "consent_text", "problem", "pressed_at", "offer_sha256", "consent_sha256"}
     ),
+    # The shells' authority dialog for `dom_access` plugins, retired on 2026-12-05 (consent is
+    # given once, at install): its stamp of the plugins whose script ran in the sending window,
+    # and the lists and trust marks only that dialog read.
+    "SubmitUserMessageRequest": frozenset({"tainting_plugins"}),
+    "EditUserMessageRequest": frozenset({"tainting_plugins"}),
+    "RegenerateAssistantMessageRequest": frozenset({"tainting_plugins"}),
+    "SetPushToTalkRequest": frozenset({"tainting_plugins"}),
+    "SetVoicePendingImagesRequest": frozenset({"tainting_plugins"}),
+    "PluginUiContributionWithMeta": frozenset({"dom_access_trusted", "trusted_file_digests"}),
+    "AllUiContributionsResponse": frozenset({"dom_trusted_idle_plugin_ids", "dom_idle_plugin_ids"}),
 }
 
 

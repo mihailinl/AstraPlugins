@@ -2,7 +2,7 @@
 
 # 钩子对照表(Hook parity)
 
-协议 **1** · **49** 个钩子 · 权威来源 [`spec/hooks.yaml`](../../spec/hooks.yaml)。
+协议 **1** · **51** 个钩子 · 权威来源 [`spec/hooks.yaml`](../../spec/hooks.yaml)。
 
 *钩子(hook)* 指的是插件面向的两个服务之一上的一个 RPC。`PluginCapabilityService`
 是**守护进程 → 插件**方向的：你的插件提供服务，守护进程发起调用。
@@ -30,6 +30,10 @@
    进程侧不存在任何调用点 —— 尽管如此，Rust、Python、TypeScript 都各自
    绑定了它。要么把它接上线，要么把它淘汰；目前它是一个守护进程没有兑现
    的承诺。
+2. **`TtsActivate` 是 unrouted 的。** proto 中声明了它，但守护
+   进程侧不存在任何调用点 —— 尽管如此，Rust、Python、TypeScript 都各自
+   绑定了它。要么把它接上线，要么把它淘汰；目前它是一个守护进程没有兑现
+   的承诺。
 
 ## PluginCapabilityService —— 守护进程 → 插件
 
@@ -41,7 +45,7 @@
 | `TtsSynthesizeStream` | `tts` | optional | unrouted | server | stable | stable | stable | **none** |
 | `TtsListVoices` | `tts` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `TtsGetConfigFields` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
-| `TtsActivate` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `TtsActivate` | `tts` | optional | unrouted | unary | stable | stable | stable | **none** |
 | `SttProcess` | `stt` | required | live | bidi | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetLanguages` | `stt` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetConfigFields` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
@@ -58,6 +62,8 @@
 | `MusicGetQueue` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicSearch` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicPlay` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
+| `NativeWidgetSubscribe` | `native_widgets` | required | live | server | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
+| `NativeWidgetAction` | `native_widgets` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
 | `ExecuteAction` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
 | `GetPluginActionTypes` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
 | `GetPluginTriggerTypes` | `triggers` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
@@ -103,6 +109,7 @@
 | `web_search` | yes | yes | yes |
 | `image_provider` | yes | yes | yes |
 | `music_provider` | yes | yes | yes |
+| `native_widgets` | yes | yes | yes |
 | `actions` | yes | yes | yes |
 | `triggers` | yes | yes | yes |
 | `ui_contributions` | yes | yes | yes |
@@ -112,7 +119,7 @@
 
 ## 一致性测试覆盖范围
 
-一次一致性测试运行必须行使的 24 个入站钩子 —— 也就是守护进程真正会调用的
+一次一致性测试运行必须行使的 33 个入站钩子 —— 也就是守护进程真正会调用的
 每一个 `daemon → plugin` 钩子。`astra-plugin test` 会调用插件所声明的
 capabilities 隐含的每一个钩子，并断言 `required` 的那些不会返回
 `UNIMPLEMENTED`；`optional` 的钩子则被豁免，因为 `Unimplemented → 钩子
@@ -127,7 +134,6 @@ capabilities 隐含的每一个钩子，并断言 `required` 的那些不会返�
 | `TtsSynthesize` | `tts` | required | unary | probe |
 | `TtsListVoices` | `tts` | required | unary | probe |
 | `TtsGetConfigFields` | `tts` | optional | unary | probe |
-| `TtsActivate` | `tts` | optional | unary | probe |
 | `SttProcess` | `stt` | required | bidi | probe |
 | `SttGetLanguages` | `stt` | required | unary | probe |
 | `SttGetConfigFields` | `stt` | optional | unary | probe |
@@ -144,6 +150,8 @@ capabilities 隐含的每一个钩子，并断言 `required` 的那些不会返�
 | `MusicGetQueue` | `music_provider` | optional | unary | probe |
 | `MusicSearch` | `music_provider` | optional | unary | probe |
 | `MusicPlay` | `music_provider` | optional | unary | probe |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | probe |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | probe |
 | `ExecuteAction` | `actions` | required | unary | probe |
 | `GetPluginActionTypes` | `actions` | required | unary | probe |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | probe |
@@ -166,10 +174,7 @@ capabilities 隐含的每一个钩子，并断言 `required` 的那些不会返�
   （manager/voice.rs:450）路由，所以 UNIMPLEMENTED 意味着不存在，而真正的
   故障依然是故障。
 - **`TtsActivate`** —— 为一次性的、绑定到机器的封装，交付已授权语音的
-  内容密钥。proto 中的说明是 UNIMPLEMENTED 会被视为"不需要激活"，但
-  守护进程**没有**通过 `optional_hook` 路由它 —— manager/voice.rs:131 会把
-  错误继续传播，vox_activation.rs:319 会让激活失败。proto 里的注释才是
-  错的那一方。
+  内容密钥。检测结果：自 Astra 3f17e58c6（2026-12-12）移除已授权语音的激活（vox_activation.rs 及其在 manager/voice.rs 中的调用）以来，守护进程侧不再有任何调用点。该 rpc 仍留在 proto 中，各 SDK 也仍提供它；但没有人调用。
 - **`SttProcess`** —— 音频块进，转写事件出；同时承载单次和流式两种
   STT。也在 manager/voice.rs:342 处被实时驱动。两端的通道容量都是
   spec/limits.yaml:stt_audio_channel_capacity。
@@ -185,6 +190,8 @@ capabilities 隐含的每一个钩子，并断言 `required` 的那些不会返�
   响应，所以未被重写的钩子依然可以返回 UNIMPLEMENTED。截至 5.4，三个
   SDK 都绑定了它，所以 `ai_provider` 在每种语言里都是可实现的。
 - **`AiGetModels`** —— 列出这个提供者能运行的模型，以及每个模型希望如何被驱动（它的提示），供 Astra 的模型选择器使用。 插件启动时与其他定义一起被询问，AI 页面刷新时再次询问；UNIMPLEMENTED 或出错即表示没有列表。所选模型通过 AiComplete 的 `model` 送达，为空表示 `default_model`。模型的 `hints`（否则为列表的 `provider_hints`）只改变 Astra 在该模型上的回合，并且只在以 `plugin-provider-slots` 构建的守护进程中生效；声明 `accepts_images` 的插件必须接受 64 MiB 的消息，每个 SDK 的 capability 服务器都已如此。
+- **`NativeWidgetSubscribe`** —— 把插件在 Astra 任务栏和灵动岛上绘制的小组件的树（以数据形式表达的 GPUI 构件）作为完整集合的流发送，每次变化发送一次。 SDK 自己根据插件发布的内容（NativeWidgetPublisher）提供这个流：立即发送最新的集合，之后每次发布再发送。Astra 按清单的 [[native_widgets]] 和词汇表的限制检查每个小组件，整个拒绝违反规则的小组件，并把原因写入插件的日志。
+- **`NativeWidgetAction`** —— 对插件某个小组件的一次点击（无值）或一次滚轮转动（有值：格数，向上为 +），附带其树给出的 on_click / on_wheel 名称。 只有小组件当前的树为该手势提供的动作才会到达；`flyout` 永远不会到达（Astra 自己打开 flyout 树）。
 - **`OnActiveTriggers`** —— 某条命令当前正在监听这个插件的哪些触发器
   类型。manager/capabilities.rs:438 通过 `optional_hook` 路由它。
 - **`OnLanguageChanged`** —— Astra UI 的语言变了；重新渲染任何用户可见

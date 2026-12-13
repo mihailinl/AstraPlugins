@@ -67,6 +67,7 @@ import {
   type MusicQueueRequest,
   type MusicSearchRequest,
 } from "./music.js";
+import { NativeWidgetPublisher, widgetActionFromWire, type WidgetAction } from "./native-widget.js";
 import { PluginError } from "./errors.js";
 import { PLUGIN_MAX_MESSAGE_BYTES, STT_AUDIO_CHANNEL_CAPACITY } from "./generated/limits.js";
 import { DaemonClient } from "./daemon-client.js";
@@ -353,6 +354,13 @@ export abstract class Plugin {
    * sessions)`. See `music.ts`.
    */
   music: MusicPublisher = new MusicPublisher();
+
+  /**
+   * What a `native_widgets` plugin draws on Astra's taskbar and island —
+   * `this.nativeWidgets.publish([new Widget("timer").barM(tree)])`, the WHOLE
+   * set every time. See `native-widget.ts`.
+   */
+  nativeWidgets: NativeWidgetPublisher = new NativeWidgetPublisher();
 
   /** This plugin's id, as the daemon spawned it. `""` until `run()` parses argv. */
   pluginId: string = "";
@@ -876,6 +884,19 @@ export abstract class Plugin {
     throw new HookUnimplemented("this plugin cannot start playback");
   }
 
+  // ── native_widgets ──
+  //
+  // Drawing is `this.nativeWidgets.publish(...)`; this hook answers.
+
+  /**
+   * A click (`action.value` absent) or a wheel turn on one of your widgets: the
+   * `onClick` / `onWheel` name you gave. Usually: change your state and publish
+   * the widgets again. `"flyout"` never arrives — Astra opens the flyout itself.
+   */
+  async nativeWidgetAction(_action: WidgetAction): Promise<void> {
+    throw new HookUnimplemented("this plugin's widgets take no actions");
+  }
+
   /**
    * The models this provider can run — what Astra's model picker offers.
    *
@@ -1030,6 +1051,20 @@ export abstract class Plugin {
     }
   }
 
+  /**
+   * Whether this plugin draws native widgets: the daemon says its manifest
+   * declares `native_widgets` (`ASTRA_PLUGIN_CAPABILITIES`, which the daemon
+   * always sets), or — without a daemon, in a harness — it takes widget actions
+   * or has published a set.
+   */
+  private drawsNativeWidgets(): boolean {
+    const stated = process.env.ASTRA_PLUGIN_CAPABILITIES;
+    if (stated !== undefined && stated.split(",").some((c) => c.trim() === "native_widgets")) {
+      return true;
+    }
+    return this.overrides("nativeWidgetAction") || this.nativeWidgets.published;
+  }
+
   private async discoverCapabilities(): Promise<string[]> {
     const caps: string[] = [];
     if ((await this.listTools()).length > 0) caps.push("tools");
@@ -1045,6 +1080,7 @@ export abstract class Plugin {
     if (this.overrides("webSearch")) caps.push("web_search");
     if (this.overrides("imageGenerate")) caps.push("image_provider");
     if (this.overrides("musicControl")) caps.push("music_provider");
+    if (this.drawsNativeWidgets()) caps.push("native_widgets");
     if ((await this.getActionTypes()).length > 0) caps.push("actions");
     if ((await this.getTriggerTypes()).length > 0) caps.push("triggers");
     if ((await this.getUiContributions()).length > 0) caps.push("ui_contributions");
@@ -1095,11 +1131,13 @@ export abstract class Plugin {
       MusicGetQueue: this.wrapHandler(this.handleMusicGetQueue.bind(this)),
       MusicSearch: this.wrapHandler(this.handleMusicSearch.bind(this)),
       MusicPlay: this.wrapHandler(this.handleMusicPlay.bind(this)),
+      NativeWidgetAction: this.wrapHandler(this.handleNativeWidgetAction.bind(this)),
       // Streaming RPCs.
       TtsSynthesizeStream: this.wrapStream(this.handleTtsSynthesizeStream.bind(this)),
       SttProcess: this.wrapStream(this.handleSttProcess.bind(this)),
       AiComplete: this.wrapStream(this.handleAiComplete.bind(this)),
       MusicSubscribe: this.wrapStream(this.handleMusicSubscribe.bind(this)),
+      NativeWidgetSubscribe: this.wrapStream(this.handleNativeWidgetSubscribe.bind(this)),
     } as unknown as HandlerMap;
   }
 
@@ -1548,6 +1586,33 @@ export abstract class Plugin {
       if (refused) return refused;
       throw e;
     }
+  }
+
+  /**
+   * The WHOLE set now, then on every publish — no heartbeat: Astra keeps the
+   * last set until the next. A plugin that draws no widgets answers
+   * UNIMPLEMENTED.
+   */
+  private async handleNativeWidgetSubscribe(call: any): Promise<void> {
+    if (!this.drawsNativeWidgets()) {
+      this.failStream(call, new HookUnimplemented("this plugin draws no native widgets"));
+      return;
+    }
+    const abort = new AbortController();
+    call.on?.("cancelled", () => abort.abort());
+    try {
+      for await (const set of this.nativeWidgets.stream(abort.signal)) {
+        call.write(set);
+      }
+      call.end();
+    } catch (e: unknown) {
+      this.failStream(call, e);
+    }
+  }
+
+  private async handleNativeWidgetAction(call: any) {
+    await this.nativeWidgetAction(widgetActionFromWire(call.request ?? {}));
+    return {};
   }
 
   private async handleAiGetModels(_call: any) {

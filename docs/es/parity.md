@@ -2,7 +2,7 @@
 
 # Paridad de hooks
 
-Protocolo **1** · **49** hooks · fuente de verdad [`spec/hooks.yaml`](../../spec/hooks.yaml).
+Protocolo **1** · **51** hooks · fuente de verdad [`spec/hooks.yaml`](../../spec/hooks.yaml).
 
 Un *hook* es un RPC en uno de los dos servicios orientados a plugins.
 `PluginCapabilityService` corre **daemon → plugin**: tu plugin lo sirve
@@ -31,6 +31,10 @@ forma en que el código de un autor de plugin falla hoy.
    existe ningún punto de llamada en el daemon — vinculado de todos
    modos en Rust, Python, TypeScript. O se cablea o se retira; hoy es
    una promesa que el daemon no cumple.
+2. **`TtsActivate` no está enrutado.** El proto lo declara y no
+   existe ningún punto de llamada en el daemon — vinculado de todos
+   modos en Rust, Python, TypeScript. O se cablea o se retira; hoy es
+   una promesa que el daemon no cumple.
 
 ## PluginCapabilityService — daemon → plugin
 
@@ -42,7 +46,7 @@ forma en que el código de un autor de plugin falla hoy.
 | `TtsSynthesizeStream` | `tts` | optional | unrouted | server | stable | stable | stable | **ninguno** |
 | `TtsListVoices` | `tts` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `TtsGetConfigFields` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
-| `TtsActivate` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `TtsActivate` | `tts` | optional | unrouted | unary | stable | stable | stable | **ninguno** |
 | `SttProcess` | `stt` | required | live | bidi | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetLanguages` | `stt` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetConfigFields` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
@@ -59,6 +63,8 @@ forma en que el código de un autor de plugin falla hoy.
 | `MusicGetQueue` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicSearch` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicPlay` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
+| `NativeWidgetSubscribe` | `native_widgets` | required | live | server | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
+| `NativeWidgetAction` | `native_widgets` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
 | `ExecuteAction` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
 | `GetPluginActionTypes` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
 | `GetPluginTriggerTypes` | `triggers` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
@@ -105,6 +111,7 @@ capability en absoluto?
 | `web_search` | sí | sí | sí |
 | `image_provider` | sí | sí | sí |
 | `music_provider` | yes | yes | yes |
+| `native_widgets` | sí | sí | sí |
 | `actions` | sí | sí | sí |
 | `triggers` | sí | sí | sí |
 | `ui_contributions` | sí | sí | sí |
@@ -114,7 +121,7 @@ capability en absoluto?
 
 ## Cobertura de conformidad
 
-Los 24 hooks entrantes que una corrida de conformidad debe ejercitar —
+Los 33 hooks entrantes que una corrida de conformidad debe ejercitar —
 cada hook `daemon → plugin` que el daemon realmente llama.
 `astra-plugin test` llama a cada uno que impliquen las capabilities
 declaradas del plugin y verifica que no haya `UNIMPLEMENTED` para los
@@ -131,7 +138,6 @@ de un plugin roto. Copia legible por máquina:
 | `TtsSynthesize` | `tts` | required | unary | probe |
 | `TtsListVoices` | `tts` | required | unary | probe |
 | `TtsGetConfigFields` | `tts` | optional | unary | probe |
-| `TtsActivate` | `tts` | optional | unary | probe |
 | `SttProcess` | `stt` | required | bidi | probe |
 | `SttGetLanguages` | `stt` | required | unary | probe |
 | `SttGetConfigFields` | `stt` | optional | unary | probe |
@@ -148,6 +154,8 @@ de un plugin roto. Copia legible por máquina:
 | `MusicGetQueue` | `music_provider` | optional | unary | probe |
 | `MusicSearch` | `music_provider` | optional | unary | probe |
 | `MusicPlay` | `music_provider` | optional | unary | probe |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | probe |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | probe |
 | `ExecuteAction` | `actions` | required | unary | probe |
 | `GetPluginActionTypes` | `actions` | required | unary | probe |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | probe |
@@ -163,12 +171,14 @@ de un plugin roto. Copia legible por máquina:
 
 - **`TtsSynthesizeStream`** — Sintetiza una expresión como un stream de chunks, para reducir la latencia del primer audio. HALLAZGO: no existe ningún punto de llamada en el daemon dentro de astra-rs. Los tres SDK ya lo sirven y nada lo llama — la desviación que esta archivo existe para detectar ya no está, el rpc sin enrutar sí.
 - **`TtsGetConfigFields`** — Campos de ajustes TTS adicionales, renderizados por DynamicField en la página Voice. Enrutado a través del helper `optional_hook` del daemon (manager/voice.rs:450), así que UNIMPLEMENTED significa ausente, y un fallo real sigue siendo un fallo.
-- **`TtsActivate`** — Entrega una clave de contenido de voz licenciada para sellado único vinculado a la máquina. El proto dice que UNIMPLEMENTED se trata como "no se necesita activación"; el daemon NO lo enruta a través de `optional_hook` — manager/voice.rs:131 propaga el error y vox_activation.rs:319 hace fallar la activación. El comentario del proto es el que está equivocado.
+- **`TtsActivate`** — Entrega una clave de contenido de voz licenciada para sellado único vinculado a la máquina. HALLAZGO: no hay punto de llamada en el daemon desde que Astra 3f17e58c6 (2026-12-12) eliminó la activación de voces licenciadas (vox_activation.rs y su llamada en manager/voice.rs). El rpc sigue en el proto y los SDK todavía lo sirven; nada lo llama.
 - **`SttProcess`** — Chunks de audio entran, eventos de transcripción salen; cubre STT tanto de una sola vez como en streaming. También se ejercita en vivo en manager/voice.rs:342. La capacidad del canal en ambos extremos es spec/limits.yaml:stt_audio_channel_capacity.
 - **`SttLoad`** — Carga el modelo del reconocedor, con la ruta resuelta por el daemon y el interruptor de GPU. manager/voice.rs:488 lo enruta a través de `optional_hook`, por eso es opcional.
 - **`SttGetLoadState`** — Reporta Loaded / NotLoaded / NotNeeded para que el daemon pueda gestionar idle-unload. manager/voice.rs:530 mapea un hook ausente a NotNeeded, que es el comportamiento previo al hook.
 - **`AiComplete`** — Transmite en streaming una completion de modelo; la única forma en que un plugin puede ser un proveedor de IA. Python y TypeScript lo vinculan como un generador async; Rust como un stream de servidor alimentado por canal que espera el primer chunk antes de abrir la respuesta, de modo que un hook sin sobrescribir puede seguir respondiendo UNIMPLEMENTED. Los tres SDK lo vinculan desde 5.4, así que `ai_provider` es implementable en cada lenguaje.
 - **`AiGetModels`** — Lista los modelos que este proveedor puede ejecutar, y cómo quiere usarse cada uno (sus hints), para el selector de modelos de Astra. Se consulta al arrancar el plugin, junto con sus demás definiciones, y de nuevo cuando se actualiza la página de IA; UNIMPLEMENTED o un error significa que no hay lista. El modelo elegido llega en el `model` de AiComplete, y uno vacío significa `default_model`. Los `hints` de un modelo (si no, los `provider_hints` de la lista) solo cambian los turnos de Astra con ese modelo, y solo en un daemon compilado con `plugin-provider-slots`; un plugin que declara `accepts_images` debe aceptar mensajes de 64 MiB, como hace el servidor de capacidades de cada SDK.
+- **`NativeWidgetSubscribe`** — Envía los árboles de los widgets que el plugin dibuja en la barra de tareas y la isla de Astra — los bloques de construcción de GPUI como datos — como un stream de conjuntos COMPLETOS, uno en cada cambio. El SDK sirve este stream por sí mismo a partir de lo que publica el plugin (NativeWidgetPublisher): el conjunto más reciente de inmediato y luego en cada publicación. Astra comprueba cada widget contra los [[native_widgets]] del manifiesto y los límites del vocabulario, rechaza entero el que rompe una regla y escribe el motivo en el log del plugin.
+- **`NativeWidgetAction`** — Un clic (sin valor) o un giro de la rueda (un valor: muescas, + hacia arriba) en uno de los widgets del plugin, con el nombre on_click / on_wheel que le dio su árbol. Solo llega una acción que los árboles actuales del widget ofrecen para ese gesto; `flyout` nunca llega (Astra abre el árbol flyout por sí mismo).
 - **`OnActiveTriggers`** — Cuáles de los tipos de trigger de este plugin está escuchando actualmente un comando. manager/capabilities.rs:438 lo enruta a través de `optional_hook`.
 - **`OnLanguageChanged`** — El idioma de la UI de Astra cambió; vuelve a renderizar todo lo visible para el usuario. manager/ui_surface.rs:352 lo enruta a través de `optional_hook`.
 - **`Shutdown`** — Detente limpiamente; el grupo de procesos se mata tras el período de gracia. El período de gracia es spec/limits.yaml:plugin_stop_grace_secs. Responde, luego sal.

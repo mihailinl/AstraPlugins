@@ -2,7 +2,7 @@
 
 # Паритет хуків
 
-Протокол **1** · **49** хуків · джерело істини [`spec/hooks.yaml`](../../../spec/hooks.yaml).
+Протокол **1** · **51** хуків · джерело істини [`spec/hooks.yaml`](../../../spec/hooks.yaml).
 
 *Хук* — це один RPC на одному з двох звернених до плагіна сервісів.
 `PluginCapabilityService` працює **демон → плагін**: ваш плагін його
@@ -31,6 +31,10 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
    точки виклику в демона не існує — тим не менш він прив'язаний у Rust,
    Python, TypeScript. Або підключіть його, або виведіть з обігу; сьогодні
    це обіцянка, яку демон не виконує.
+2. **`TtsActivate` не маршрутизований.** Proto його оголошує, і
+   точки виклику в демона не існує — тим не менш він прив'язаний у Rust,
+   Python, TypeScript. Або підключіть його, або виведіть з обігу; сьогодні
+   це обіцянка, яку демон не виконує.
 
 ## PluginCapabilityService — демон → плагін
 
@@ -42,7 +46,7 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
 | `TtsSynthesizeStream` | `tts` | optional | unrouted | server | stable | stable | stable | **немає** |
 | `TtsListVoices` | `tts` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `TtsGetConfigFields` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
-| `TtsActivate` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `TtsActivate` | `tts` | optional | unrouted | unary | stable | stable | stable | **немає** |
 | `SttProcess` | `stt` | required | live | bidi | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetLanguages` | `stt` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `SttGetConfigFields` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
@@ -59,6 +63,8 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
 | `MusicGetQueue` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicSearch` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
 | `MusicPlay` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
+| `NativeWidgetSubscribe` | `native_widgets` | required | live | server | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
+| `NativeWidgetAction` | `native_widgets` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
 | `ExecuteAction` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
 | `GetPluginActionTypes` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
 | `GetPluginTriggerTypes` | `triggers` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
@@ -105,6 +111,7 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
 | `web_search` | так | так | так |
 | `image_provider` | так | так | так |
 | `music_provider` | yes | yes | yes |
+| `native_widgets` | так | так | так |
 | `actions` | так | так | так |
 | `triggers` | так | так | так |
 | `ui_contributions` | так | так | так |
@@ -114,7 +121,7 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
 
 ## Покриття перевіркою відповідності
 
-24 вхідних хука, які зобов'язаний вправляти прогін перевірки
+33 вхідних хука, які зобов'язаний вправляти прогін перевірки
 відповідності — кожен хук `демон → плагін`, який демон реально викликає.
 `astra-plugin test` викликає кожен з них, передбачений оголошеними
 можливостями плагіна, і перевіряє відсутність `UNIMPLEMENTED` для
@@ -131,7 +138,6 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
 | `TtsSynthesize` | `tts` | required | unary | probe |
 | `TtsListVoices` | `tts` | required | unary | probe |
 | `TtsGetConfigFields` | `tts` | optional | unary | probe |
-| `TtsActivate` | `tts` | optional | unary | probe |
 | `SttProcess` | `stt` | required | bidi | probe |
 | `SttGetLanguages` | `stt` | required | unary | probe |
 | `SttGetConfigFields` | `stt` | optional | unary | probe |
@@ -148,6 +154,8 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
 | `MusicGetQueue` | `music_provider` | optional | unary | probe |
 | `MusicSearch` | `music_provider` | optional | unary | probe |
 | `MusicPlay` | `music_provider` | optional | unary | probe |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | probe |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | probe |
 | `ExecuteAction` | `actions` | required | unary | probe |
 | `GetPluginActionTypes` | `actions` | required | unary | probe |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | probe |
@@ -163,12 +171,14 @@ Astra, і жоден плагін його ніколи не торкаєтьс�
 
 - **`TtsSynthesizeStream`** — Синтезувати одне висловлювання як потік чанків, для затримки першого звуку. ЗНАХІДКА: точки виклику в демона в astra-rs не існує. Усі три SDK тепер його обслуговують, і ніхто його не викликає — розбіжність, для відлову якої існує цей файл, зникла, а немаршрутизований rpc — ні.
 - **`TtsGetConfigFields`** — Додаткові поля налаштувань TTS, що рендеряться DynamicField на сторінці голосу. Маршрутизується через хелпер демона `optional_hook` (manager/voice.rs:450), тож UNIMPLEMENTED означає «відсутній», а справжній збій залишається збоєм.
-- **`TtsActivate`** — Доставити ключ контенту ліцензованого голосу для одноразової прив'язки до машини. Proto стверджує, що UNIMPLEMENTED трактується як «активація не потрібна»; демон НЕ маршрутизує його через `optional_hook` — manager/voice.rs:131 пробрасує помилку, а vox_activation.rs:319 валить активацію. Неправий тут саме коментар у proto.
+- **`TtsActivate`** — Доставити ключ контенту ліцензованого голосу для одноразової прив'язки до машини. ЗНАХІДКА: точки виклику в демона немає відтоді, як Astra 3f17e58c6 (2026-12-12) прибрала активацію ліцензованого голосу (vox_activation.rs і її виклик у manager/voice.rs). Rpc залишається в proto, і SDK досі його обслуговують; ніхто його не викликає.
 - **`SttProcess`** — Аудіо-чанки на вході, події транскрипту на виході; несе і одноразовий, і потоковий STT. Також вживу керується в manager/voice.rs:342. Місткість каналу на обох кінцях — spec/limits.yaml:stt_audio_channel_capacity.
 - **`SttLoad`** — Завантажити модель розпізнавача, зі шляхом, визначеним демоном, і перемикачем GPU. manager/voice.rs:488 маршрутизує його через `optional_hook`, тому він опціональний.
 - **`SttGetLoadState`** — Повідомити Loaded / NotLoaded / NotNeeded, щоб демон міг керувати idle-unload. manager/voice.rs:530 відображає відсутній хук у NotNeeded, що й було поведінкою до появи хука.
 - **`AiComplete`** — Стрімити завершення моделі; єдиний спосіб для плагіна бути провайдером ШІ. Python і TypeScript прив'язують його як асинхронний генератор; Rust — як серверний потік, що живиться каналом, який чекає перший чанк, перш ніж відкрити відповідь, тож неперевизначений хук все одно може відповісти UNIMPLEMENTED. Усі три SDK прив'язують його починаючи з 5.4, тож `ai_provider` реалізовний будь-якою мовою.
 - **`AiGetModels`** — Перелічує моделі, які може запускати цей провайдер, і як кожну з них слід вести (її підказки), для вибору моделі в Astra. Запитується під час запуску плагіна разом з іншими його визначеннями і знову, коли оновлюється сторінка ШІ; UNIMPLEMENTED або помилка означають «списку немає». Обрана модель приходить у полі `model` запиту AiComplete, порожнє значення означає `default_model`. `hints` моделі (інакше `provider_hints` списку) змінюють лише ходи Astra на цій моделі і лише в демоні, зібраному з `plugin-provider-slots`; плагін, що заявляє `accepts_images`, має приймати повідомлення до 64 МіБ — capability-сервер кожного SDK це робить.
+- **`NativeWidgetSubscribe`** — Надсилати дерева віджетів, які плагін малює на панелі завдань Astra та в острові, — будівельні блоки GPUI у вигляді даних — потоком ЦІЛИХ наборів, по одному на кожну зміну. SDK сам обслуговує цей потік з того, що публікує плагін (NativeWidgetPublisher): останній набір одразу, потім при кожній публікації. Astra перевіряє кожен віджет за [[native_widgets]] маніфесту та межами словника, цілком відхиляє той, що порушив правило, і пише причину в лог плагіна.
+- **`NativeWidgetAction`** — Клік (без значення) або поворот коліщатка (значення: кроки коліщатка, + вгору) по одному з віджетів плагіна, з іменем on_click / on_wheel, яке дало його дерево. Надходить лише дія, яку поточні дерева віджета пропонують для цього жесту; `flyout` не надходить ніколи (Astra сама відкриває дерево flyout).
 - **`OnActiveTriggers`** — Які з типів тригерів цього плагіна зараз слухає команда. manager/capabilities.rs:438 маршрутизує його через `optional_hook`.
 - **`OnLanguageChanged`** — Змінилася мова інтерфейсу Astra; перемалюйте все, що бачить користувач. manager/ui_surface.rs:352 маршрутизує його через `optional_hook`.
 - **`Shutdown`** — Зупинитися чисто; групу процесів вбивають після пільгового періоду. Відстрочка — spec/limits.yaml:plugin_stop_grace_secs. Відповідайте, потім виходьте.

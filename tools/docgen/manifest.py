@@ -95,6 +95,7 @@ TOML_TYPES = {
     "PluginMeta": "table",
     "EntryConfig": "table",
     "Vec<UiContributionDef>": "array of tables",
+    "Vec<NativeWidgetDecl>": "array of tables",
 }
 
 
@@ -335,6 +336,7 @@ def render() -> str:
             "Permissions",
             "PermissionRequest",
             "PlatformRequirements",
+            "NativeWidgetDecl",
         ):
             found = rustsrc.item(text, "struct", struct)
             if found is not None:
@@ -385,11 +387,11 @@ def render() -> str:
     for section in sections:
         summary = (
             first_sentence(section.doc)
-            or _struct_summary(structs, section.struct)
+            or _struct_summary(structs, _element(section.struct))
             or f"A {toml_type(section.struct)}, with no schema of its own."
         )
         out.append(
-            f"| [`[{section.key}]`](#{section.key}) | "
+            f"| [`{_header(section)}`](#{section.key}) | "
             f"{'**yes**' if section.required else 'no'} | {cell(summary)} |"
         )
     out += [
@@ -410,6 +412,18 @@ def render() -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
+def _element(struct: str) -> str:
+    """The struct of one entry of an array-of-tables section (`Vec<X>` → `X`), else itself."""
+    return re.sub(r"^Vec<(.+)>$", r"\1", struct)
+
+
+def _header(section: "Section") -> str:
+    """How the section is written in TOML: `[key]`, or `[[key]]` for an array of tables."""
+    if _element(section.struct) != section.struct:
+        return f"[[{section.key}]]"
+    return f"[{section.key}]"
+
+
 def _struct_summary(structs: dict[str, rustsrc.Item], name: str) -> str:
     item = structs.get(name)
     return first_sentence(item.doc) if item else ""
@@ -422,7 +436,7 @@ def _render_section(
     doc: dict,
     refused: set[str],
 ) -> list[str]:
-    out = [f"## `[{section.key}]`", ""]
+    out = [f"## `{_header(section)}`", ""]
     if section.doc:
         out += [paragraphs(section.doc), ""]
 
@@ -444,7 +458,7 @@ def _render_section(
             "",
         ]
 
-    struct = structs.get(section.struct)
+    struct = structs.get(_element(section.struct))
     if struct is None:
         raise DocgenError(
             f"{SRC['manifest']}: `[{section.key}]` is `{section.struct}`, which docgen could "

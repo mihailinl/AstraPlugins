@@ -36,6 +36,8 @@ Estos los implementas tú; el daemon los llama.
 | `MusicGetQueue` | `music_provider` | optional | unary | stable | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | optional | unary | stable | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | optional | unary | stable | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | stable | Envía los árboles de los widgets que el plugin dibuja en la barra de tareas y la isla de Astra — los bloques de construcción de GPUI como datos — como un stream de conjuntos COMPLETOS, uno en cada cambio. |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | stable | Un clic (sin valor) o un giro de la rueda (un valor: muescas, + hacia arriba) en uno de los widgets del plugin, con el nombre on_click / on_wheel que le dio su árbol. |
 | `ExecuteAction` | `actions` | required | unary | stable | Ejecuta una acción de paso de comando que aportó este plugin. |
 | `GetPluginActionTypes` | `actions` | required | unary | stable | Los tipos de action que este plugin añade al editor de comandos, leídos al arrancar. |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | stable | Los tipos de trigger que este plugin añade al editor de comandos, leídos al arrancar. |

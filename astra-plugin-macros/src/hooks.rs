@@ -58,6 +58,9 @@ pub const KNOWN_HOOKS: &[(&str, Option<&str>)] = &[
     ("music_get_queue", Some("music_provider")),
     ("music_search", Some("music_provider")),
     ("music_play", Some("music_provider")),
+    // Native widgets
+    ("native_widgets", Some("native_widgets")),
+    ("native_widget_action", Some("native_widgets")),
     // Actions
     ("action_types", Some("actions")),
     ("execute_action", Some("actions")),
