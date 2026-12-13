@@ -43,7 +43,7 @@ Usa @astra/plugin-ui/build: el adaptador redirige UI, React, ReactDOM y JSX a ru
 
 API v1 conserva nombres y firmas; el aspecto evoluciona con Astra. Los menús/modales de páginas normales quedan en el iframe; Select/Tooltip y las superficies declaradas del widget se dibujan en el host fuera de la tarjeta. Se admiten interfaces propias y plugins antiguos. Prueba Select dentro de Modal, Escape, retorno del foco, paletas, frames estrechos y vidrio en ventanas reales de Tauri/Windows y Electron/Linux, incluido el bundle instalado sin red.
 
-Requiere Astra 0.2.8 o posterior y CLI 0.5.1 o posterior (`cargo install astra-plugin-cli`). En un Astra anterior, la plantilla muestra un aviso de actualización en lugar de los controles.
+Requiere Astra 0.2.9 o posterior y CLI 0.5.1 o posterior (`cargo install astra-plugin-cli`). En un Astra anterior, la plantilla muestra un aviso de actualización en lugar de los controles.
 
 [Showcase](../../../examples/ui-kit-showcase/README.md) · [CLI](../reference/cli.md)
 

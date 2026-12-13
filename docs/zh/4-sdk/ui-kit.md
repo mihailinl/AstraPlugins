@@ -43,7 +43,7 @@ render();
 
 API v1 保持导出名和签名，外观随 Astra 更新。普通页面的菜单和模态框保留在 iframe 内；小组件的 Select/Tooltip 与声明的浮动界面由主机在卡片外渲染。自定义界面和旧插件仍受支持。在真实 Tauri/Windows 和 Electron/Linux 窗口中检查 Modal 内的 Select、Escape、焦点恢复、调色板、窄 iframe 与玻璃效果，并在离线安装的 bundle 中重复检查。
 
-需要 Astra 0.2.8 或更高版本，以及 CLI 0.5.1 或更高版本（`cargo install astra-plugin-cli`）。在较旧的 Astra 中，模板会显示更新提示，而不是控件。
+需要 Astra 0.2.9 或更高版本，以及 CLI 0.5.1 或更高版本（`cargo install astra-plugin-cli`）。在较旧的 Astra 中，模板会显示更新提示，而不是控件。
 
 [Showcase](../../../examples/ui-kit-showcase/README.md) · [CLI](../reference/cli.md)
 

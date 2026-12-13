@@ -6,6 +6,7 @@ export interface RadioOption<T extends string> {
     label: React.ReactNode;
     description?: React.ReactNode;
     disabled?: boolean;
+    aside?: React.ReactNode;
 }
 export interface RadioGroupProps<T extends string> {
     value: T;

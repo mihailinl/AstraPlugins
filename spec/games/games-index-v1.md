@@ -54,6 +54,7 @@ One JCS document, detached Ed25519 signatures, in the plugin envelope.
   "anticheat": [ /* AnticheatMarker, §2.3 */ ],
   "loaders": [ /* LoaderAllow, §2.4 */ ],
   "wikis": [ /* WikiRow, §2.6 */ ],
+  "publishers": { "someone": { "display_name": "Someone", "tier": "verified", "verified_at": "2026-12-01", "github_id": 100000001 } },
   "engine_codes": { "source2": { "account": "someone", "repo_id": 123456789 } }
 }
 ```
@@ -100,6 +101,7 @@ ingest refuses a second publisher's claim to an owned code with
   "supersedes": [],
   "flags": [],
   "notes": { "en": "First release.", "ru": "Первый релиз." },
+  "description": { "en": "Climb ledges together; she calls out the next hold.", "ru": "Лазайте вместе; она подсказывает следующую зацепку." },
   "content": [
     { "path": "animations/climb.fbx", "kind": "animations", "title": "Climb cycle",
       "credit": "someone", "licence": "CC-BY-4.0", "licence_source": "declared", "sha256": "…" }
@@ -120,6 +122,7 @@ ingest refuses a second publisher's claim to an owned code with
 | `capabilities` | replaces the earlier `uses_avatar` boolean; `v1`'s only value is `"companion.presentation"` |
 | `review` | `"unchecked"` \| `"source_reviewed"`. The client derives the UI tier and Provenance badge from this plus first-party-list membership; this document states only the fact, never the wording (R19) |
 | `notes` | per-locale release notes, replacing free-text "what's new"; a locale a client does not have falls back to `en` |
+| `description` | per-locale plain text (no Markdown, no HTML) saying what the integration gives **in this game**, copied by ingest from the manifest's `[integration.description]` (manifest.md §2.10). Locale keys follow the `notes` rule (`^[a-z]{2}(-[A-Z]{2})?$`); a locale a client does not have falls back to `en`; at most 32 locales; each text is at most 600 code points, newlines allowed, and no other C0 control character, DEL or bidi override/isolate (U+202A–U+202E, U+2066–U+2069), three paragraphs at most as a guideline. `{}` when the manifest has none; an entry signed before this member existed lacks it, read as `{}`. Not `notes`: `notes` says what changed in this release, `description` says what the integration is |
 | `content` | this release's `[[integration.content]]` parts (manifest.md §2.7), each carrying the sha256 ingest hashed, `licence_source` (`"vrm"` when a readable VRM licence decided it, `"declared"` when the manifest's own `licence` string is the whole licence — manifest.md §2.7.3) and, for a `.vrm` part (or a readable `.astrachar`'s body) with readable meta, the `vrm_licence` the HARD VRM gate read, including the VRM usage flags (legal `DRAFT-v3.md` Part 6 G5). Absent or `[]` for a GI with no non-built-in assets. At most 1024 (contract 6.13.0 §4.6; the manifest's own `maxItems` bounds it first, manifest.md §2.7) |
 | `content_confirmed` | `{text_id: version}` — which confirmation text version each declared part was last confirmed under (manifest.md §2.7.4). A `text_id` is dot-separated lowercase segments, each `[a-z][a-z0-9_-]*` (`market.rights.animations`); the version is an integer ≥ 1. **Never an account**: who confirmed, and when, is the plugins service's own record, not this document's |
 | `link` | `null` when the manifest has no `[integration.link]`; else `context` (true when the table names a `context` schema), `shares_other_players`, `skill_digest` (SHA-256 of the skill file, or `null`) and `digest`, the link table's consent digest exactly as manifest.md §2.6.1 defines it (JCS of the table as parsed, no defaults added). The bytes of each named schema, the `context` and `result` schemas among them, are in `schema_digests`. Four more members, so a consent sheet can say them before anything is installed: `talk`, the table's own `talk` (the GI may open the user's voice input on a press); `speaks`, true when any event declares `speaks = true` (it may start a turn of its own, link-v1.md §5); `low_tools`, how many tools declare `danger = "low"` (they run without an approval card); and `game_tools`, how many declare `danger = "game"` (she may act in the player's own game when asked, without an approval card, link-v1.md §5 "Actions in the game"). Ingest writes all four, and refuses an entry whose `low_tools` or `game_tools` disagrees with its link table; an entry without them reads `false`, `false`, `0`, `0`. They are for the consent sheet only: the daemon counts and classes tools from the signed link table it extracted, never from these numbers. Two more for the game agent's knowledge base (link-v1.md §5 "Knowledge"): `knowledge_digest`, the knowledge folder's part digest (`spec/content/part-digest-v1.md`), and `knowledge_licence`, the table's own; both `null` when the GI has none |
@@ -211,6 +214,32 @@ At most one row per game (`store` + `id`): a document with two is invalid
 (semantic rule `wiki-row-duplicate`). It is a separate array, not a field
 of `games[]`, so a client older than it ignores it whole rather than
 skipping a `games[]` row whose shape it does not know (§4).
+
+### 2.7 `publishers` — who stands behind an account
+
+An object keyed by GitHub login, present only for accounts that an entry's
+`publisher.account` names, and inside the signed body, so the signature covers
+it. Each value has exactly the shape of the plugin registry index's
+`signed.publishers` (`display_name`, `tier` of `astra_team` or `verified`,
+`verified_at`, optional `description` and `last_confirmed_at`), with one
+difference: `github_id` is **required** here. It is a signed claim that the
+record is for the account whose numeric GitHub id is that number.
+
+The signer builds the object from the registry's reviewed `publishers/*.json`
+records, the same ones plugins use, matched by their `owner_ids`, and never from
+a manifest, so an author cannot grant themselves a tier.
+
+A client shows a publisher badge on an entry only when **all** hold:
+
+1. `publishers[entry.publisher.account]` exists;
+2. its `github_id` equals `entry.publisher.repo_owner_id`;
+3. its `tier` is exactly `astra_team` or `verified`.
+
+The badge says the tier, the same way the plugin catalogue's does: `astra_team` is «Команда Астры» (Astra's own team), `verified` is a verified third party and never reads as Astra's team.
+
+A login alone is never enough: a login can be renamed and registered by
+somebody else, and a repository can be transferred; the numeric id is never
+reissued. An absent `publishers` means no badges.
 
 ## 3. Keys
 
@@ -448,6 +477,10 @@ A pack member, or a command's or pack's dependency, names a registry or catalogu
   skipped with the same scoping.
 - An unknown top-level array (`wikis[]`, to a client older than §2.6) is
   ignored.
+- An unrecognised `tier` in `publishers` is not a badge (§2.7): render only on
+  `astra_team` or `verified`, never on "some value".
+- A `publishers` row whose `github_id` disagrees with the entry's
+  `publisher.repo_owner_id` is ignored for that entry; it affects no other.
 
 ## 5. Schema
 

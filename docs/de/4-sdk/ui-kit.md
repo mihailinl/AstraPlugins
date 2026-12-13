@@ -43,7 +43,7 @@ Nutze @astra/plugin-ui/build: Der Adapter leitet UI-, React-, ReactDOM- und JSX-
 
 API v1 behält Exportnamen und Signaturen; das Aussehen folgt Astra. Menüs und Modals normaler Seiten bleiben im iframe; Widget-Select/Tooltip und deklarierte Oberflächen rendert der Host außerhalb der Karte. Eigene Oberflächen und alte Plugins bleiben unterstützt. Prüfe Select in Modal, Escape, Fokusrückgabe, Paletten, schmale Frames und Glas in echten Tauri/Windows- und Electron/Linux-Fenstern, auch im installierten Offline-Bundle.
 
-Erfordert Astra 0.2.8 oder neuer und CLI 0.5.1 oder neuer (`cargo install astra-plugin-cli`). In einem älteren Astra zeigt das Template statt der Steuerelemente einen Hinweis zum Aktualisieren.
+Erfordert Astra 0.2.9 oder neuer und CLI 0.5.1 oder neuer (`cargo install astra-plugin-cli`). In einem älteren Astra zeigt das Template statt der Steuerelemente einen Hinweis zum Aktualisieren.
 
 [Showcase](../../../examples/ui-kit-showcase/README.md) · [CLI](../reference/cli.md)
 
