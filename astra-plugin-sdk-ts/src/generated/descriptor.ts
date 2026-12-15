@@ -2218,6 +2218,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "content": {
               "type": "string",
               "id": 2
+            },
+            "noticeKind": {
+              "type": "string",
+              "id": 3
             }
           }
         },
