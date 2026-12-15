@@ -5,10 +5,10 @@
 Protokoll-Generation **1**. 10 Dienste, 209 RPCs. Quelle:
 [`proto/plugin.proto`](../../../proto/plugin.proto), ein generierter
 Ausschnitt von Astras `astra.proto`
-(`surface-sha256: 73817512e565d924…`, der Digest des Plugin-zugewandten
+(`surface-sha256: 69c09e77ff7384bb…`, der Digest des Plugin-zugewandten
 Rumpfes, um den es hier geht), gepinnt von
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) auf
-`sha256:2153c020cc597c6b…`. Jede gevendorte Kopie in den drei SDKs hat
+`sha256:c517a6e3897ccb92…`. Jede gevendorte Kopie in den drei SDKs hat
 denselben Hash; `tools/check-proto.sh` ist das, was das bestätigt.
 
 ## Die drei Plugin-Dienste

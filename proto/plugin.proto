@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 73817512e565d92484352c87810dc646b0ce952a99e1d3737d0a5866b731fda2
+// surface-sha256: 69c09e77ff7384bb906a97be9d7ed1332cc7f9c38ed47186c2dbc01068b7302f
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -1564,6 +1564,13 @@ message ActOnResultFileResponse {
 message AssistantNoticeEvt {
     string message_id = 1;
     string content = 2;
+
+    // What the line is, so a client draws it as that: "" (a routing or preparation
+    // explanation, drawn as part of the reply), "ai_disclosure" ("you are chatting with an AI",
+    // a quiet system line) or "crisis" (a crisis referral with links, drawn more visibly). The
+    // last two are the daemon's own words, never the model's: not in its history, never spoken.
+    // An unknown value is drawn as "".
+    string notice_kind = 3;
 }
 
 // The reply was a built-in phrase's: Astra did it herself, with no command of the

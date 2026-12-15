@@ -16,8 +16,8 @@ are removable in.
 
 ## [0.7.6] — unreleased
 
-Proto re-synced to Astra `66b17a0d0` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.5` and this release the protocol gained 69 fields on
-38 messages that already existed, 40 new messages and 14 new rpcs (`tools/check-protocol-counts.py --count sdk-v0.7.5`).
+Proto re-synced to Astra `66b17a0d0` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.5` and this release the protocol gained 70 fields on
+39 messages that already existed, 40 new messages and 14 new rpcs (`tools/check-protocol-counts.py --count sdk-v0.7.5`).
 Six fields went upstream, all on the app's own messages, none on a message `PluginHostService` or
 `PluginCapabilityService` carries: `tainting_plugins` on `SubmitUserMessageRequest` (11),
 `RegenerateAssistantMessageRequest` (5), `EditUserMessageRequest` (8), `SetVoicePendingImagesRequest` (2)
