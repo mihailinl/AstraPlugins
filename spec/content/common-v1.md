@@ -298,23 +298,70 @@ object or a placeholder's digest.
 |---|---|
 | `pack` | its upload: **required** (packs-index-v1.md; `index/packs/no-thumbnail.json` is refused) |
 | `character` | the bundle's ROOT `thumb.png` — the file astra-companion's `docs/character-files.md` marks `role: "thumbnail"` — when it is present, begins with the PNG signature and is 1 byte to 1 MiB. The PATH decides, not the `role` word: no other file becomes a thumbnail by carrying it. Otherwise absent |
-| `command`, `model`, `animset` | **absent in v1.** A command is one JSON artefact; a model and an animset have exactly one part, so a loose picture in their bundle is refused; and the image embedded in a bare `.vrm` has no reader here yet. A later version of this contract names a source; the schema already allows the member, so a client written to v1 accepts it when it comes |
+| `model` | the PUBLISHER'S RE-ENCODING of the picture the body's own VRM meta names (§3.3.1). Otherwise absent. A loose picture in a model's bundle is still refused: a model has exactly one part |
+| `command`, `animset` | **absent in v1.** A command is one JSON artefact; an animset has exactly one part, so a loose picture in its bundle is refused; neither carries a picture a publisher reads. A later version of this contract names a source; the schema already allows the member, so a client written to v1 accepts it when it comes |
 
-- **Every thumbnail a publisher lists MUST have passed the admission hook
-  ([`ingest-v1.md`](ingest-v1.md) §1) as the same bytes**: the `sha256` and
-  `size` in the entry are those of exactly the bytes the hook read — not of
-  a second read of the file, a re-encoding, or a picture rendered later. A
-  picture that has not passed, or whose check could not be completed, is not
-  listed, and the entry goes out without the member.
+- **Every thumbnail a publisher lists, except a model's (§3.3.1), MUST have
+  passed the admission hook ([`ingest-v1.md`](ingest-v1.md) §1) as the same
+  bytes**: the `sha256` and `size` in the entry are those of exactly the bytes
+  the hook read — not of a second read of the file, a re-encoding, or a
+  picture rendered later. A picture that has not passed, or whose check could
+  not be completed, is not listed, and the entry goes out without the
+  member.
 - A character's `thumb.png` is still a file of her bundle like any other: a
   standalone image, so an `art` part with its own declared licence and rights
   confirmation ([`ingest-v1.md`](ingest-v1.md) §5). Being the thumbnail
   excuses it from nothing.
-- Nothing is resized, converted or taken from inside a VRM. A `thumb.png`
-  that is not a PNG, is empty or is over 1 MiB is not a refusal of the
-  bundle; the entry simply has no thumbnail.
+- **For every kind but `model`, nothing is resized, converted or taken from
+  inside a VRM**: a character's thumbnail is her `thumb.png` as it is, and no
+  picture is read out of her VRM. A `thumb.png` that is not a PNG, is empty or
+  is over 1 MiB is not a refusal of the bundle; the entry simply has no
+  thumbnail.
 - **A client draws its own placeholder** for an entry with no thumbnail, and
   never treats the absence as a defect of the entry.
+
+#### 3.3.1 A model's thumbnail
+
+A model is the one kind whose picture is taken from inside a VRM: the image
+its body's VRM names as its own preview.
+
+- **The source** is the picture the body's VRM meta names. For a body-only
+  `.astrachar` the body is `body.file`; for `format: vrm` it is the artefact.
+  A body carrying both metas is read as the engine reads it for display
+  ([`ingest-v1.md`](ingest-v1.md) §4.2): the VRM 1.0 meta when the file has
+  one, otherwise the 0.x meta.
+
+  | VRM | the meta names it with | which is |
+  |---|---|---|
+  | 1.0 | `extensions.VRMC_vrm.meta.thumbnailImage` | an index into the glTF's `images` |
+  | 0.x | `extensions.VRM.meta.texture` | an index into `textures`; that texture's `source` is then an index into `images` |
+
+  The source image MUST be read **through its `bufferView`**, from the GLB's
+  binary chunk (the chunk's buffer is `buffers[0]`, which has no `uri`; the
+  view's `byteOffset` and `byteLength` lie inside the chunk and the length is
+  at least 1). **An image given by `uri` — a `data:` URI or any other — an
+  index out of range (a 0.x `texture` of `-1` is one), a meta member that is
+  missing or is not an integer, a view that does not resolve, or a source the
+  publisher cannot decode (or will not decode within its own limits) gives NO
+  thumbnail.** That is the entry without the member, never a refusal of the
+  version and never a hold: a model without a readable picture is an ordinary
+  model.
+- **What is listed is the PUBLISHER'S RE-ENCODING of that source, never its
+  raw embedded bytes**: PNG or WebP, at most 256 px on each side (scaled down
+  keeping the aspect ratio, never up), at most 1 MiB. `sha256` and `size` are
+  those of the re-encoded bytes served. A re-encoding over 1 MiB is not
+  listed: the entry goes out without the member.
+- **Admission**: the source picture is inside the artefact the admission hook
+  ([`ingest-v1.md`](ingest-v1.md) §1) read, so the re-encoding inherits that
+  version's admission verdict and hold state; it is never derived from bytes
+  the hook did not read.
+- **Served only while listed.** The thumbnail is fetched like the artefact —
+  by its own `sha256` under the same compiled base (§4) — and its bytes are
+  served only while the version is published, not held and not withdrawn.
+  Every door that takes the version down (a withdrawal, a hold, a takedown)
+  removes the thumbnail bytes with it, so a taken-down version leaves no
+  picture behind. (The store is content-addressed: identical bytes that
+  another published version lists stay, being that version's own.)
 
 ### 3.4 `min_astra`
 
@@ -361,6 +408,9 @@ the other does not have yet.
 - The client hashes what it downloaded and refuses a size or sha256 that is not
   the entry's (`artefact-digest-mismatch`). It does not trust the CDN for
   integrity.
+- A thumbnail is fetched the same way, by its own sha256 (§3.3). A model's is
+  served only while its version is published, not held and not withdrawn
+  (§3.3.1).
 
 ## 5. Unknown values in an index (client)
 

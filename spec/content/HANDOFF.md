@@ -50,8 +50,12 @@ reference, test use only).
   among the valid goldens by the entry's `artefact.sha256`, re-derives each
   member (`entry_facts`) and compares, so a golden entry cannot say something
   no publisher could have read. The `no-thumbnail` goldens are the entries a
-  v1 publisher emits; `valid.json` keeps a thumbnail and a free-form credit on
-  every kind so a client is still held to accepting them. Each kind spec's
+  v1 publisher emits for an item with no picture to list; a model's
+  `thumbnail` derives as "listed or absent" when its VRM names a readable
+  picture (the publisher's re-encoding, which the checker cannot reproduce),
+  and as absent when it does not (`index/models/vrm-thumbnail`, common-v1.md
+  §3.3.1). `valid.json` keeps a thumbnail and a free-form credit on every kind
+  so a client is still held to accepting them. Each kind spec's
   `min_astra` table is read from the page and compared with `MIN_ASTRA`.
 - **`reason-codes.yaml`** is held in both directions: every `E_`/`F_` code a spec
   cites is listed there, and every listed code is specified in a spec.

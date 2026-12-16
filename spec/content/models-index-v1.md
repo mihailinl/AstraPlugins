@@ -27,7 +27,7 @@ A model is a VRM body or a body-only `.astrachar`. The base fields
 | `content_confirmed` | non-empty |
 | `licence` | its one part's facts (common-v1.md §3.1.2): the SERVER-read VRM verdict (`source: vrm`) of the body ([`ingest-v1.md`](ingest-v1.md) §4), so `spdx: null` and `license_url` the meta's own licence URL when it is `https://`, else `null` (rule `licence-vrm-spdx`); only an Allowed verdict is ever listed (rule `licence-allowed`) |
 | `credits` | `[]` in v1 (common-v1.md §3.2). A VRM meta's author and contact fields are never copied |
-| `thumbnail` | absent in v1 (common-v1.md §3.3): the picture embedded in a `.vrm` has no reader here yet, and a model's bundle may hold nothing but its body |
+| `thumbnail` | optional: the publisher's re-encoding (PNG or WebP, at most 256 px a side, at most 1 MiB) of the picture the body's VRM meta names through a `bufferView`; absent when the meta names none, or one that cannot be read that way (common-v1.md §3.3 and §3.3.1). A model's bundle may hold nothing but its body, so no loose picture is ever its thumbnail |
 | `min_astra` | derived, §4 |
 
 The rights part kind of a model is `character` (§11a.10). Moderation is as for
@@ -37,7 +37,10 @@ characters: held until the author is established for the kind (§8 (b)).
 
 `testdata/content/index/models/` — `valid` (its part digest is the body of
 `archives/valid/model-aiko.astrachar`), `no-thumbnail` (the same entry as a
-v1 publisher emits it), `none-listed` (an index with no entry),
+publisher emits it for a body whose VRM names no picture: no `thumbnail`),
+`vrm-thumbnail` (the body of `archives/valid/model-vrm-thumbnail.astrachar`
+names its preview through a `bufferView`, and the entry lists the thumbnail;
+common-v1.md §3.3.1), `none-listed` (an index with no entry),
 `licence-vrm-spdx`, `two-parts`, `format-vrm-body-pixel`,
 `licence-vrm-spec-none`, `avatar-author-only`, `vrm0-political-known`.
 
