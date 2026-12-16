@@ -1191,6 +1191,11 @@ class Plugin:
         """Return daemon-level event types to subscribe to. Chat events are NOT
         here — override :meth:`on_conversation_event` instead (fed by the
         conversation-log firehose).
+
+        Each subscription, and each reconnect, opens with a snapshot of what is
+        true now: ``lock_state_changed`` (no typed hook — it reaches
+        :meth:`on_event`), then ``state_changed`` with ``previous == current``.
+        A type you do not list is not in the snapshot either.
         """
         return []
 
@@ -1212,6 +1217,18 @@ class Plugin:
         pass
 
     async def on_state_changed(self, event: dict):
+        """The voice core changed state: ``event["previous"]`` → ``event["current"]``.
+
+        The words are ``stopped``, ``ready``, ``listening``, ``capturing``,
+        ``processing``, ``speaking`` and ``error``; while the microphone is on
+        and waiting the core is in ``listening``, not ``ready``.
+
+        **The first call is not a transition.** A subscription opens with a
+        snapshot — a ``state_changed`` whose ``previous`` equals ``current``,
+        the state the core is in now — and again after every reconnect. Check
+        ``event["previous"] != event["current"]`` before treating a call as a
+        change. Needs ``state_changed`` in :meth:`subscribed_events`.
+        """
         pass
 
     async def on_command_triggered(self, event: dict):

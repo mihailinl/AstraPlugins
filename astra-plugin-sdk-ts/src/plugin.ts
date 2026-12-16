@@ -986,6 +986,13 @@ export abstract class Plugin {
    * capability. `event` is a decoded `ConversationEventMsg`. */
   async onConversationEvent(_convId: string, _event: Record<string, unknown>): Promise<void> {}
 
+  /**
+   * The voice core changed state. **The first call is not a transition:** a
+   * subscription opens with a snapshot — a `state_changed` whose `previous`
+   * equals `current`, the state the core is in now — and again after every
+   * reconnect, so compare the two before acting on a change. Needs
+   * `state_changed` in {@link subscribedEvents}.
+   */
   async onStateChanged(_event: StateChangedEvent): Promise<void> {}
 
   async onCommandTriggered(_event: CommandTriggeredEvent): Promise<void> {}

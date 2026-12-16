@@ -254,7 +254,11 @@ export interface Host {
   /** This plugin's persisted config, as JSON. */
   getConfig(): Promise<string>;
 
-  /** Version, run state and gRPC port of the daemon on the other end. */
+  /**
+   * Version, run state, gRPC port, UI language and the voice core's state of the
+   * daemon on the other end. `state` is the daemon process and is always
+   * `"running"`; the voice core's state is {@link DaemonInfo.coreState}.
+   */
   getDaemonInfo(): Promise<DaemonInfo>;
 
   /**
@@ -348,7 +352,16 @@ export interface Host {
     opts?: { conversationId?: string; voiceEnabled?: boolean }
   ): AsyncIterable<ChatChunk>;
 
-  /** Daemon event stream. Needs `subscribe_events`, which also filters the types. */
+  /**
+   * Daemon event stream. Needs `subscribe_events`, which also filters the types.
+   *
+   * **The stream opens with a snapshot**, not with silence: first
+   * `lock_state_changed` (`locked`, `passcode_set`), then `state_changed` with
+   * `previous === current` — the voice core's state now, which is not a
+   * transition. Both pass the filters a live event passes (the granted types, the
+   * `eventTypes` you send, the lock filter), so while Astra is locked only the
+   * lock event arrives. Every call, a reconnect included, opens this way.
+   */
   subscribeEvents(eventTypes: string[], excludeSourceId?: string): grpc.ClientReadableStream<unknown>;
 
   /** The plugin id this host is bound to. */

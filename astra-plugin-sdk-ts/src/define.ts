@@ -263,7 +263,13 @@ export interface UiDefinition {
 }
 
 export interface EventsDefinition {
-  /** Daemon event types to subscribe to. Gated by the `subscribe_events` permission. */
+  /**
+   * Daemon event types to subscribe to. Gated by the `subscribe_events` permission.
+   *
+   * Each subscription, and each reconnect, opens with a snapshot of what is true
+   * now: `lock_state_changed`, then `state_changed` with `previous === current`
+   * (not a transition). A type you do not list is not in the snapshot either.
+   */
   subscribe?: string[];
   /** Display-only source hint. */
   sourceId?: string;
