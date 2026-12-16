@@ -28,6 +28,7 @@ Run: python3 tools/check-content-goldens.py
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import hashlib
 import json
@@ -1911,9 +1912,72 @@ def vrm_licence_url(raw: bytes, spec: str) -> str | None:
     return https_or_none(meta.get(key)) if isinstance(meta, dict) else None
 
 
+def glb_binary_chunk(raw: bytes) -> bytes | None:
+    """The GLB's binary chunk: its SECOND chunk, when that is `BIN\\0` and ends inside the file."""
+    if not isinstance(glb_json(raw), dict):
+        return None
+    at = 20 + int.from_bytes(raw[12:16], "little")  # the first chunk's data ends here
+    if len(raw) < at + 8 or raw[at + 4:at + 8] != b"BIN\0":
+        return None
+    n = int.from_bytes(raw[at:at + 4], "little")
+    return raw[at + 8:at + 8 + n] if at + 8 + n <= len(raw) else None
+
+
+def _at(seq, i):
+    """`seq[i]` for a real integer `i` (never a bool) inside a JSON array; otherwise None."""
+    return seq[i] if isinstance(seq, list) and type(i) is int and 0 <= i < len(seq) else None
+
+
+def _obj(v) -> dict:
+    return v if isinstance(v, dict) else {}
+
+
+def vrm_meta_picture(raw: bytes) -> bytes | None:
+    """common-v1.md §3.3.1: the bytes of the picture a VRM body's own meta names, or None when it
+    names none this rule can read. 1.0 `VRMC_vrm.meta.thumbnailImage` indexes `images`; 0.x
+    `VRM.meta.texture` indexes `textures`, whose `source` indexes `images`; a file with both reads
+    1.0 when it has a 1.0 meta. The image MUST sit in a `bufferView` of the GLB's binary chunk
+    (`buffers[0]`, no `uri`): an image with a `uri`, an index out of range, a missing or non-integer
+    member, or a view outside the chunk is NO picture, never a refusal."""
+    g = glb_json(raw)
+    if not isinstance(g, dict):
+        return None
+    exts = _obj(g.get("extensions"))
+    meta1, meta0 = _obj(exts.get("VRMC_vrm")).get("meta"), _obj(exts.get("VRM")).get("meta")
+    if isinstance(meta1, dict):
+        image = _at(g.get("images"), meta1.get("thumbnailImage"))
+    elif isinstance(meta0, dict):
+        image = _at(g.get("images"), _obj(_at(g.get("textures"), meta0.get("texture"))).get("source"))
+    else:
+        return None
+    if not isinstance(image, dict) or "uri" in image:
+        return None
+    view = _obj(_at(g.get("bufferViews"), image.get("bufferView")))
+    offset, length = view.get("byteOffset", 0), view.get("byteLength")
+    if (type(view.get("buffer")) is not int or view["buffer"] != 0 or "uri" in _obj(_at(g.get("buffers"), 0))
+            or type(offset) is not int or type(length) is not int or offset < 0 or length < 1):
+        return None
+    chunk = glb_binary_chunk(raw)
+    return chunk[offset:offset + length] if chunk is not None and offset + length <= len(chunk) else None
+
+
+@dataclasses.dataclass(frozen=True)
+class ReEncodingOf:
+    """What `entry_facts` derives for a model's `thumbnail` when its VRM names a readable picture:
+    the entry MAY list the publisher's re-encoding of it, which a checker cannot reproduce, or omit
+    the member. It may NOT list the picture's own bytes (common-v1.md §3.3.1)."""
+    source_sha256: str
+
+
+def model_thumbnail_fact(body: bytes) -> ReEncodingOf | None:
+    picture = vrm_meta_picture(body)
+    return None if picture is None else ReEncodingOf(hashlib.sha256(picture).hexdigest())
+
+
 def entry_facts(kind: str, raw: bytes, entry: dict, ctx: dict) -> dict:
     """What a v1 publisher writes for the artefact `raw` of `kind`. A value of
-    `None` for `thumbnail` means the member is ABSENT. `licence` is the whole
+    `None` for `thumbnail` means the member is ABSENT; a `ReEncodingOf` means a
+    model's picture exists, so the member may be there or not. `licence` is the whole
     object where the rule gives one, or the members the rule fixes (a VRM
     body: the verdict fields are §4's, pinned by the archive goldens)."""
     table = MIN_ASTRA[kind]
@@ -1922,7 +1986,8 @@ def entry_facts(kind: str, raw: bytes, entry: dict, ctx: dict) -> dict:
                 "licence": declared_licence_object(ctx["item_licence"])}
     if entry.get("format") == "vrm":  # a bare .vrm: the artefact IS the body
         spec = entry["licence"]["spec"]
-        return {"min_astra": table[("vrm", {"vrm0": "0.x", "vrm1": "1.0"}[spec])], "credits": [], "thumbnail": None,
+        return {"min_astra": table[("vrm", {"vrm0": "0.x", "vrm1": "1.0"}[spec])], "credits": [],
+                "thumbnail": model_thumbnail_fact(raw),
                 "licence": {"source": "vrm", "spdx": None, "license_url": vrm_licence_url(raw, spec)}}
     got = ingest_bundle(raw, ctx)
     files, man = read_bundle(raw)
@@ -1933,6 +1998,7 @@ def entry_facts(kind: str, raw: bytes, entry: dict, ctx: dict) -> dict:
     elif kind == "models":
         body = man["body"]["file"]
         spec = entry["licence"]["spec"]
+        facts["thumbnail"] = model_thumbnail_fact(files[body])
         facts["licence"] = ({"source": "vrm", "spdx": None, "license_url": vrm_licence_url(files[body], spec)}
                             if got["licence_of"][body]["licence_source"] == "vrm" else got["licence_of"][body]["licence"])
     elif kind == "animsets":
@@ -1946,6 +2012,10 @@ def facts_differ(entry: dict, facts: dict, members: list[str]) -> list[str]:
     out = []
     for m in members:
         want, have = facts[m], entry.get(m)
+        if isinstance(want, ReEncodingOf):  # listed or absent; never the picture's own bytes
+            if have is not None and (not isinstance(have, dict) or have.get("sha256") == want.source_sha256):
+                out.append(f"{m}: entry {have!r} lists the picture's own bytes, not a re-encoding of it")
+            continue
         if m == "licence" and isinstance(want, dict) and isinstance(have, dict):
             have = {k: have.get(k) for k in want}  # a VRM body: only the members the rule fixes
         if have != want:
