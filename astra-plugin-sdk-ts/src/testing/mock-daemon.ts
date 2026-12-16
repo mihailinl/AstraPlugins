@@ -76,6 +76,12 @@ export interface MockDaemonOptions {
   language?: string;
   /** Daemon version string. */
   daemonVersion?: string;
+  /**
+   * What `GetDaemonInfo.core_state` answers: the voice core's state, `"listening"`,
+   * `"ready"`, …. Empty by default, which is what Astra says to a plugin it has not
+   * granted `state_changed` (and to any plugin while Astra is locked).
+   */
+  coreState?: string;
   /** Protocol the daemon claims. Lower it to test the mismatch path. */
   protocolVersion?: number;
   /** The daemon's protocol floor. */
@@ -657,8 +663,12 @@ export class MockDaemon {
       })),
       GetDaemonInfo: this.unary("GetDaemonInfo", () => ({
         version: this.opts.daemonVersion ?? "0.0.0-mock",
+        // The daemon process, which is all `state` has said since Astra #782.
         state: "running",
         grpcPort: 0,
+        language: this.opts.language ?? "en",
+        // Empty is what Astra says to a plugin not granted `state_changed`.
+        coreState: this.opts.coreState ?? "",
       })),
       GetAiSettings: this.unary("GetAiSettings", () => ({
         provider: "ollama",

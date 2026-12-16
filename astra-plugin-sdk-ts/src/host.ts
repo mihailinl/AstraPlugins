@@ -38,6 +38,20 @@ export interface DaemonInfo {
    * SDKs return the proto message itself and never had the gap.
    */
   language: string;
+  /**
+   * The voice core's state now, in `state_changed`'s words — `PluginDaemonInfoResponse.core_state`,
+   * field 5: `stopped`, `ready`, `listening` (the microphone is on and idle, the usual
+   * state), `capturing`, `processing`, `speaking` or `error`.
+   *
+   * **`state` is not this.** `state` is the daemon process and is always `"running"`.
+   *
+   * Empty unless the plugin is granted `state_changed` in its `subscribe_events` `types`
+   * — the answer is the one its event stream opens with, under the same rule — and
+   * empty while Astra is locked. Empty is also what an Astra older than field 5 says, so
+   * `""` means "not told", never "stopped". Optional in the type for that reason, and so
+   * that a `DaemonInfo` literal written before the field still compiles.
+   */
+  coreState?: string;
 }
 
 /**
