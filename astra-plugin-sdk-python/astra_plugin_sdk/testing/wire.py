@@ -208,7 +208,7 @@ class MockDaemon(plugin_pb2_grpc.PluginHostServiceServicer):
     async def GetDaemonInfo(self, request, context):
         if not self._authenticate(context, "GetDaemonInfo"):
             return plugin_pb2.PluginDaemonInfoResponse()
-        return plugin_pb2.PluginDaemonInfoResponse(version=self.daemon_version)
+        return plugin_pb2.PluginDaemonInfoResponse(version=self.daemon_version, state="running")
 
     async def GetAiSettings(self, request, context):
         if not self._authenticate(context, "GetAiSettings"):
