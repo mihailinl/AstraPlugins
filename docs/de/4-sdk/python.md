@@ -129,6 +129,25 @@ Komfortmethoden auf `Plugin` — `self.log_info`, `self.log_warn`,
 | `send_chat_message(text, …)` | `send_chat_message` |
 | `set_theme_contribution(theme)` | `set_theme_contribution` |
 
+`get_daemon_info()` liefert die `PluginDaemonInfoResponse` des Daemons: `version`,
+`state`, `grpc_port`, `language` und `core_state`. **`state` ist der Daemon-Prozess und
+immer `"running"`; der Zustand des Sprachkerns ist `core_state`** — `"listening"`,
+solange das Mikrofon an ist und wartet, nicht `"ready"`. Es ist leer, solange das
+Plugin `state_changed` nicht in den `types` von `subscribe_events` erhalten hat, und
+leer, solange Astra gesperrt ist; `""` heißt also „nicht gesagt“, nie „gestoppt“.
+
+**Ein Event-Stream beginnt mit einer Momentaufnahme, nicht mit Stille.** Führe deine
+Typen in `subscribed_events()` auf, und das SDK abonniert und verbindet für dich neu.
+Jede Subscription — die erste und jeder Reconnect — beginnt mit `lock_state_changed`
+(`locked`, `passcode_set`), dann einem `state_changed`, dessen `previous` **gleich**
+`current` ist: dem Zustand des Sprachkerns jetzt. Beide bestehen dieselben Filter wie
+ein Live-Event, brauchen also jeweils ihren Namen in `types`, und solange Astra
+gesperrt ist, kommt nur das Sperr-Event. `on_state_changed(event)` läuft deshalb beim
+Start einmal mit einem Zustand, der *kein Übergang* ist — prüfe
+`event["previous"] != event["current"]`, bevor du ihn als einen behandelst —, und
+`lock_state_changed`, das keinen typisierten Hook hat, erreicht `on_event`.
+[Permissions](../3-reference/permissions.md#argumente) hat den Rest.
+
 > **`DaemonClient` funktioniert heute für kein Plugin.** Der Daemon
 > registriert jedes Plugin als `ClientType::PluginClient`, und sein
 > Auth-Interceptor lehnt diese Identität auf jedem Pfad außerhalb von

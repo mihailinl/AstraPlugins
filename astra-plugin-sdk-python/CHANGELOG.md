@@ -28,6 +28,35 @@ are removable in.
   One tree is written the same way by all three SDKs
   (`testdata/native-widget/kitchen-sink.json`). Formats: `bar.s` / `bar.m` / `bar.l` (the taskbar), `island.s` / `island.m` / `island.l` (2 × 2, 4 × 2 and 4 × 4 cells of the island's Home grid) and `flyout`. Astra reads the trees on its `feat/dock` branch, in no Astra release yet; the proto here is synced from that branch, and `ASTRA_PROTO.lock` moves when it reaches Astra's `main`.
 
+### Changed (Astra `28c5682b3` — #782, no SDK change needed)
+
+- **A subscription opens with what is true now.** `subscribe_events` used to say
+  nothing until something changed, so a plugin waiting for "the core is ready and
+  Astra is unlocked" waited for ever: with the microphone idle nothing changes,
+  and without a passcode `lock_state_changed` never comes. It now begins with a
+  snapshot — first `lock_state_changed` (`locked`, `passcode_set`), then
+  `state_changed` with `previous` **equal to** `current` — and begins with one
+  again after every reconnect. The snapshot passes the same filters as a live
+  event: the granted `types`, the plugin's own filter and the lock filter, so
+  while Astra is locked only the lock event arrives. **A `state_changed` whose
+  two states are equal is not a transition**, and `on_state_changed` now runs
+  once at start: a handler that acts on every call acts on the snapshot too.
+  `lock_state_changed` has no typed hook and reaches `on_event`.
+- **`get_daemon_info().core_state` (field 5) is the voice core's state**, in
+  `state_changed`'s words: `stopped`, `ready`, `listening`, `capturing`,
+  `processing`, `speaking`, `error`. It is empty unless the plugin is granted
+  `state_changed` in its `subscribe_events` types, and empty while Astra is
+  locked — the stream's own rule. `state` is the daemon process and is always
+  `"running"`; it never was the voice core's, and a plugin that read it as such
+  now finds `running` for ever.
+- **While the microphone is on and idle, the core is in `listening`, not
+  `ready`.** Astra starts in `ready` and moves to `listening` when its
+  microphone opens, so a plugin that waits for `ready` to mean "idle, waiting
+  for the user" is waiting for the wrong word.
+- Documented in [`docs/en/3-reference/permissions.md`](../docs/en/3-reference/permissions.md),
+  the SDK pages and the docstrings of `get_daemon_info`, `subscribe_events` and
+  `on_state_changed`.
+
 ## [0.6.5] — 2026-11-14
 
 **What the powers do, as Astra's `main` enforces them (Astra PR #190, 2026-11-14).** `fire_trigger` fires only the calling plugin's own triggers, a bare name meaning its own `plugin__<id>__<name>`, and a built-in type (`text`, `hotkey`, `reminder`, `calendar_event`, `schedule`, `random_result`) or another plugin's trigger is refused; a command offered with `propose_commands` and kept never runs at the person's own full trust — Astra asks before each dangerous action it takes, and its AI steps are not trusted automation; `request_settings_change` cannot ask for `ai.system_prompt`, and its card shows every value whole, a value over 2,000 characters being refused before any card. The protocol itself did not change in that PR.

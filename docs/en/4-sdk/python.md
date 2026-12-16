@@ -141,6 +141,25 @@ Convenience methods on `Plugin` — `self.log_info`, `self.log_warn`,
 | `send_chat_message(text, …)` | `send_chat_message` |
 | `set_theme_contribution(theme)` | `set_theme_contribution` |
 
+`get_daemon_info()` returns the daemon's `PluginDaemonInfoResponse`: `version`,
+`state`, `grpc_port`, `language` and `core_state`. **`state` is the daemon
+process and is always `"running"`; the voice core's state is `core_state`** —
+`"listening"` while the microphone is on and waiting, not `"ready"`. It is empty
+unless the plugin is granted `state_changed` in its `subscribe_events` `types`,
+and empty while Astra is locked, so `""` means "not told", never "stopped".
+
+**An event stream opens with a snapshot, not with silence.** List your types in
+`subscribed_events()` and the SDK subscribes and reconnects for you. Every
+subscription — the first, and each reconnect — begins with `lock_state_changed`
+(`locked`, `passcode_set`), then a `state_changed` whose `previous` **equals**
+`current`: the voice core's state right now. Both pass the filters a live event
+passes, so each needs its name in `types`, and while Astra is locked only the
+lock event arrives. So `on_state_changed(event)` runs once at start with a state
+that is *not a transition* — check `event["previous"] != event["current"]`
+before treating it as one — and `lock_state_changed`, which has no typed hook,
+reaches `on_event`. [Permissions](../3-reference/permissions.md#arguments) has
+the rest.
+
 `speak` returns the daemon's `PluginSpeakResponse`. Its `outcome` is
 `PLUGIN_SPEECH_OUTCOME_SPOKEN`, `…_STOPPED` (silence was asked for — **not an
 error**; do not say it again unasked) or `…_NOT_SPOKEN`, whose `error` is the

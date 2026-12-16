@@ -356,7 +356,16 @@ class HostClient:
         return response.config_json
 
     async def get_daemon_info(self) -> plugin_pb2.PluginDaemonInfoResponse:
-        """Get daemon info (version, state, port)."""
+        """Get daemon info (version, state, port, language, core state).
+
+        ``state`` is the daemon process and is always ``"running"``; the voice
+        core's state is ``core_state`` — ``"listening"`` while the microphone
+        is on and waiting, not ``"ready"``. ``core_state`` is empty unless the
+        plugin is granted ``state_changed`` in its ``subscribe_events`` types,
+        and empty while Astra is locked (the rule the event stream's opening
+        snapshot keeps). ``""`` means "not told" — an Astra older than the
+        field says it too — never "stopped".
+        """
         return await self._stub.GetDaemonInfo(
             plugin_pb2.Empty(), metadata=self._metadata
         )
@@ -620,6 +629,14 @@ class HostClient:
 
     async def subscribe_events(self, event_types: list[str] | None = None, exclude_source_id: str = ""):
         """Subscribe to daemon events. Returns an async iterator.
+
+        **The stream opens with a snapshot**, not with silence: first
+        ``lock_state_changed`` (``locked``, ``passcode_set``), then
+        ``state_changed`` with ``previous == current`` — the voice core's state
+        now, which is not a transition. Both pass the filters a live event
+        passes (the granted types, ``event_types``, the lock filter), so while
+        Astra is locked only the lock event arrives. Every call, a reconnect
+        included, opens this way.
 
         Args:
             event_types: Event types to subscribe to. Empty = all.

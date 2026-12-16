@@ -113,6 +113,23 @@ test("the concrete HostClient implements getAiSettings and ctx reaches it over t
   assert.ok(d.calls().some((c) => c.method === "GetAiSettings" && c.sessionToken === d.sessionToken));
 });
 
+test("GetDaemonInfo carries core_state over the wire, and `state` stays the daemon's", async () => {
+  // Astra #782 (28c5682b3): `state` is "running" — the daemon process — and the voice
+  // core's own state is `core_state`, field 5. A TypeScript author reads it as
+  // `coreState`; if the generated descriptor lacked field 5 this would be `undefined`.
+  const d = await daemon({ coreState: "listening", language: "ru" });
+  const wire = await d.launch(demo());
+  const info = await wire.plugin.ctx().host.getDaemonInfo();
+  assert.equal(info.state, "running");
+  assert.equal(info.coreState, "listening");
+  assert.equal(info.language, "ru");
+
+  // An Astra that has not granted `state_changed` says nothing — empty, not "ready".
+  const silent = await daemon();
+  const quiet = await (await silent.launch(demo())).plugin.ctx().host.getDaemonInfo();
+  assert.equal(quiet.coreState, "");
+});
+
 /** Speaks from inside a tool call, then reports what Astra answered and who it is. */
 function announcer() {
   return plugin({

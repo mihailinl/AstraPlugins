@@ -16,13 +16,15 @@ are removable in.
 
 ## [0.7.6] — unreleased
 
-Proto re-synced to Astra `66b17a0d0` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.5` and this release the protocol gained 70 fields on
-39 messages that already existed, 40 new messages and 14 new rpcs (`tools/check-protocol-counts.py --count sdk-v0.7.5`).
-Six fields went upstream, all on the app's own messages, none on a message `PluginHostService` or
+Proto re-synced to Astra `28c5682b3` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.5` and this release the protocol gained 71 fields on
+40 messages that already existed, 40 new messages and 14 new rpcs (`tools/check-protocol-counts.py --count sdk-v0.7.5`).
+Seven fields went upstream. Six are on the app's own messages, none on a message `PluginHostService` or
 `PluginCapabilityService` carries: `tainting_plugins` on `SubmitUserMessageRequest` (11),
 `RegenerateAssistantMessageRequest` (5), `EditUserMessageRequest` (8), `SetVoicePendingImagesRequest` (2)
-and `SetPushToTalkRequest` (4), and `SafetySettings.confirmation_timeout_seconds` (5). A struct literal
-of one of these that names the field no longer compiles.
+and `SetPushToTalkRequest` (4), and `SafetySettings.confirmation_timeout_seconds` (5). The seventh is on a
+message a plugin does receive: `core_state` on `PluginDaemonInfoResponse` (5), what `get_daemon_info()`
+answers. A struct literal of one of these that names the field no longer compiles; `..Default::default()`
+still does.
 
 ### Added
 
@@ -34,6 +36,35 @@ of one of these that names the field no longer compiles.
   whole set; the latest goes to every subscriber). Hooks `native_widgets()` and
   `native_widget_action(ctx, WidgetAction)`. One tree is written the same way by all three
   SDKs (`testdata/native-widget/kitchen-sink.json`). Formats: `bar.s` / `bar.m` / `bar.l` (the taskbar), `island.s` / `island.m` / `island.l` (2 × 2, 4 × 2 and 4 × 4 cells of the island's Home grid) and `flyout`. Astra reads the trees on its `feat/dock` branch, in no Astra release yet; the proto here is synced from that branch, and `ASTRA_PROTO.lock` moves when it reaches Astra's `main`.
+
+### Changed (Astra `28c5682b3` — #782, no SDK change needed)
+
+- **A subscription opens with what is true now.** `SubscribeEvents` used to say
+  nothing until something changed, so a plugin waiting for "the core is ready and
+  Astra is unlocked" waited for ever: with the microphone idle nothing changes,
+  and without a passcode `lock_state_changed` never comes. It now begins with a
+  snapshot — first `lock_state_changed` (`locked`, `passcode_set`), then
+  `state_changed` with `previous` **equal to** `current` — and begins with one
+  again after every reconnect. The snapshot passes the same filters as a live
+  event: the granted `types`, the plugin's own filter and the lock filter, so
+  while Astra is locked only the lock event arrives. **A `state_changed` whose
+  two states are equal is not a transition**, and `on_state_changed` now runs
+  once at start: a handler that acts on every call acts on the snapshot too.
+  `lock_state_changed` has no typed hook and reaches `on_event`.
+- **`GetDaemonInfo.core_state` (field 5) is the voice core's state**, in
+  `state_changed`'s words: `stopped`, `ready`, `listening`, `capturing`,
+  `processing`, `speaking`, `error`. It is empty unless the plugin is granted
+  `state_changed` in its `subscribe_events` types, and empty while Astra is
+  locked — the stream's own rule. `state` is the daemon process and is always
+  `"running"`; it never was the voice core's, and a plugin that read it as such
+  now finds `running` for ever.
+- **While the microphone is on and idle, the core is in `listening`, not
+  `ready`.** Astra starts in `ready` and moves to `listening` when its
+  microphone opens, so a plugin that waits for `ready` to mean "idle, waiting
+  for the user" is waiting for the wrong word.
+- Documented in [`docs/en/3-reference/permissions.md`](../docs/en/3-reference/permissions.md),
+  the SDK pages and the docstrings of `get_daemon_info`, `subscribe_events` and
+  `on_state_changed`.
 
 ## [0.7.5] — 2026-11-14
 

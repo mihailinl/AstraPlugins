@@ -725,7 +725,15 @@ export const Field = {
 // `command_name`, `trigger_type`, `run_id`, `fired_by`, and the types below are
 // what `Plugin.dispatchEvent` produces from them.
 
-/** `state_changed`: the daemon moved between core states. */
+/**
+ * `state_changed`: the voice core moved between states — `stopped`, `ready`,
+ * `listening`, `capturing`, `processing`, `speaking` or `error`. While the
+ * microphone is on and waiting the core is in `listening`, not `ready`.
+ *
+ * **`previous === current` is not a transition.** It is the snapshot every
+ * subscription opens with (and every reconnect again): where the core stands now.
+ * Compare the two before acting on a change.
+ */
 export interface StateChangedEvent {
   previous: string;
   current: string;

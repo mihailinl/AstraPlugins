@@ -201,6 +201,27 @@ so you never write `ctx.host?.getAiSettings?.()` yourself. `ctx.speak()`,
 `ctx.stopSpeaking()`, `ctx.getUserIdentity()`, `ctx.requestSettingsChange()` and
 `ctx.proposeCommand()` work the same way.
 
+`ctx.host?.getDaemonInfo()` resolves with `{ version, state, grpcPort, language,
+coreState }`. **`state` is the daemon process and is always `"running"`; the
+voice core's state is `coreState`** — `"listening"` while the microphone is on
+and waiting, not `"ready"`. It is empty unless the plugin is granted
+`state_changed` in its `subscribe_events` `types`, and empty while Astra is
+locked, so `""` means "not told", never "stopped". It is optional in the type
+because an Astra older than the field does not send it.
+
+**An event stream opens with a snapshot, not with silence.** List your types in
+`events.subscribe` and the SDK subscribes and reconnects for you. Every
+subscription — the first, and each reconnect — begins with `lock_state_changed`
+(`locked`, `passcode_set`), then a `state_changed` whose `previous` **equals**
+`current`: the voice core's state right now. Both pass the filters a live event
+passes, so each needs its name in `types`, and while Astra is locked only the
+lock event arrives. So `events.on` (and `onStateChanged` on a `Plugin` subclass)
+runs once at start with a state that is *not a transition* — check
+`previous !== current` before treating it as one — and `lock_state_changed`,
+which has no typed hook, reaches `events.on` / `onEvent` as
+`{ locked, passcode_set }`, the daemon's own snake_case keys.
+[Permissions](../3-reference/permissions.md#arguments) has the rest.
+
 `ctx.speak(text)` resolves with a `SpeakResult`: `outcome` is `"SPOKEN"`,
 `"STOPPED"` (silence was asked for — **not an error**; do not say it again
 unasked) or `"NOT_SPOKEN"`, with `error` — the same `PluginErrorDetail` a chat

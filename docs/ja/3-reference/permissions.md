@@ -59,11 +59,20 @@ RPC を述べます。2 つの問い、2 つのセクション; ケーパビリ�
 | `Register` | ハンドシェイクです。まだパーミッションを持つプラグインは存在しません |
 | `PluginLog` | 自分自身のログへの書き込みです |
 | `GetPluginSelfConfig` | 自分自身の設定を読むことです |
-| `GetDaemonInfo` | `version`、`state`、`grpc_port`、`language` — これらはすべて register のレスポンスがすでに渡しているものです |
+| `GetDaemonInfo` | `version`、`state`、`grpc_port`、`language` — これらはすべて register のレスポンスがすでに渡しているものです。5 つ目のフィールド `core_state` は、ここで唯一無償ではないものです(下記) |
 
 `GetDaemonInfo` が無償であることは意思決定であり、見落としではありません:
 何も守らないチェックボックスは、ユーザーがチェックボックスにチェックを
 入れることを学習してしまう原因です。
+
+**`core_state` は、呼び出しではなくイベントストリームのルールに従います。** これは音声コアの
+現在の状態 — `ready`、`listening`、`capturing`、… — で、プラグインは他には `state_changed` から
+しか知ることができません。そのためデーモンは、同じことを自分のストリームから読めるプラグインにだけ
+値を入れます: `subscribe_events` の `types` に `state_changed` が付与されていて、Astra がロック
+されていないプラグインです。それ以外には、推測ではなく空文字列が返ります。このフィールドより古い
+Astra も空文字列を返すので、それは「stopped」ではなく「伝えられていない」を意味します。
+**`state` は `core_state` ではありません。** `state` はデーモンのプロセスで、常に `running` です。
+音声コアの状態として読むと、永遠に `running` が見つかります。
 
 ## 14 個の id
 
@@ -287,6 +296,31 @@ fire_trigger = { reason = "Fires meeting_summarised when a summary is ready" }
   を運びます。空のリストは何も許可しません。
 - **`set_variable.scopes`** は `"plugin"`、`"session"`、`"persistent"`
   のいずれかです。
+
+**ストリームは、今まさに成り立っていることから始まります。** サブスクリプションは、何かが
+変わるまで黙っているわけではありません。それを伝えたはずのイベントの形をしたスナップショットで
+始まり、順序は次のとおりです:
+
+1. `lock_state_changed` — `locked` と `passcode_set` を持ちます;
+2. `state_changed` — `previous` が `current` と**等しく**、今の音声コアの状態を表します。
+
+スナップショットは、ライブのイベントと同じ検査を通ります: 付与された `types`、プラグインが送る
+フィルター、ロックのフィルターです。`types` に `lock_state_changed` がなければロックのイベントは
+なく、`state_changed` がなければ状態のイベントはなく、**Astra がロックされている間はロックの
+イベントだけが届きます** — コアの状態は、他の `state_changed` と同じく、ロックが解除されるまで
+保留されます。どのサブスクリプションもこのように始まるので、再接続のたびに新しいスナップショットが
+届きます。
+
+これが防ぐ間違いが 2 つあります。**`previous` が `current` と等しい `state_changed` は遷移では
+ありません。** 何も起きていません; 今の状況を伝えているだけです。「たった今 `capturing` になった」に
+反応するハンドラーは、スナップショットに反応してはいけません。また「コアが立ち上がっていて Astra の
+ロックが解除されている」ことを待つプラグインは、もう永遠に待たされません: マイクが待機している間は
+何も変わらず、パスコードがなければ `lock_state_changed` は届かないからです。
+
+`state_changed` と `core_state` が使うコアの状態の語は `stopped`、`ready`、`listening`、
+`capturing`、`processing`、`speaking`、`error` です。**`ready` は「あなたが話すのを待っている」と
+いう意味ではありません。** Astra は `ready` で始まり、マイクが開くと `listening` に移ります; マイクが
+オンで待機している間 — 通常の状態です — コアは `listening` にあります。
 
 ### ゲームイベント（`game_event`）
 

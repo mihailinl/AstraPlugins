@@ -251,7 +251,13 @@ impl HostClient {
         Ok(resp.into_inner().config_json)
     }
 
-    /// Get daemon info (version, state, port). Permission: none.
+    /// Get daemon info (version, state, port, language, core state).
+    /// Permission: none.
+    ///
+    /// `state` is the daemon process and is always `"running"`; the voice
+    /// core's state is `core_state` — empty unless the plugin is granted
+    /// `state_changed` in its `subscribe_events` types, and empty while Astra
+    /// is locked. See [`Host::get_daemon_info`](crate::Host::get_daemon_info).
     pub async fn get_daemon_info(&self) -> Result<proto::PluginDaemonInfoResponse> {
         let resp = self
             .client
@@ -403,6 +409,13 @@ impl HostClient {
     }
 
     /// Subscribe to daemon events. Permission: `subscribe_events`.
+    ///
+    /// **The stream opens with a snapshot**, not with silence: first
+    /// `lock_state_changed` (`locked`, `passcode_set`), then `state_changed`
+    /// with `previous == current` — the voice core's state now, which is not a
+    /// transition. Both pass the filters a live event passes (the granted
+    /// `types`, `event_types`, the lock filter), so while Astra is locked only
+    /// the lock event arrives. Every call, a reconnect included, opens this way.
     ///
     /// `exclude_source_id` — if non-empty, ChatMessageSync events from this
     /// source are filtered out server-side.

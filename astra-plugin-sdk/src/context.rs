@@ -117,7 +117,16 @@ pub trait Host: Send + Sync + 'static {
     /// re-reading config from a background task.
     async fn get_config(&self) -> Result<String>;
 
-    /// Daemon version, state and gRPC port. Permission: none.
+    /// Daemon version, state, gRPC port, UI language and the voice core's
+    /// state. Permission: none.
+    ///
+    /// **`state` is the daemon process and is always `"running"`; the voice
+    /// core's state is `core_state`** — `"listening"` while the microphone is
+    /// on and waiting, not `"ready"`. `core_state` is empty unless the plugin
+    /// is granted `state_changed` in its `subscribe_events` types, and empty
+    /// while Astra is locked: the same rule the event stream's opening
+    /// snapshot keeps. `""` means "not told" (an Astra older than the field
+    /// says it too), never "stopped".
     async fn get_daemon_info(&self) -> Result<proto::PluginDaemonInfoResponse>;
 
     /// The user's chat provider, model and endpoint — never a key.

@@ -482,7 +482,11 @@ impl PluginHostService for HostService {
         self.gate(&req, "get_daemon_info")?;
         Ok(tonic::Response::new(proto::PluginDaemonInfoResponse {
             version: "mock".into(),
-            state: "ready".into(),
+            // Astra #782: `state` is the daemon process and always "running";
+            // the voice core's own state is `core_state`, which stays empty
+            // without a `state_changed` grant, as it does here.
+            state: "running".into(),
+            core_state: String::new(),
             grpc_port: 0,
             language: self
                 .state

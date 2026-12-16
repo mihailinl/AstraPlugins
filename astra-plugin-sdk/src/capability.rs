@@ -2040,7 +2040,14 @@ pub trait PluginCapability: Send + Sync + 'static {
     ) {
     }
 
-    /// Daemon state changed (e.g. Ready → Listening).
+    /// The voice core changed state (e.g. Ready → Listening).
+    ///
+    /// **The first call is not a transition.** A subscription opens with a
+    /// snapshot — a `state_changed` whose `previous` equals `current`, the
+    /// state the core is in now — and again after every reconnect; check
+    /// `previous != current` before treating a call as a change. The core is in
+    /// `listening`, not `ready`, while the microphone is on and waiting.
+    /// Needs `state_changed` in the `subscribe_events` types.
     async fn on_state_changed(
         &self,
         _ctx: &PluginContext,

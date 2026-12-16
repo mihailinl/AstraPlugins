@@ -58,11 +58,21 @@ Tres propiedades, todas las cuales sorprenden a alguien tarde o temprano:
 | `Register` | El handshake. Todavía no hay plugin que tenga permisos |
 | `PluginLog` | Escribir en tu propio log |
 | `GetPluginSelfConfig` | Leer tu propia configuración |
-| `GetDaemonInfo` | `version`, `state`, `grpc_port`, `language` — todo ya entregado en la respuesta de registro |
+| `GetDaemonInfo` | `version`, `state`, `grpc_port`, `language` — todo ya entregado en la respuesta de registro. Un quinto campo, `core_state`, es lo único aquí que no es libre (abajo) |
 
 Que `GetDaemonInfo` sea gratis es una decisión, no un descuido: una casilla
 que no protege nada es la forma en que los usuarios aprenden a marcar
 casillas sin pensar.
+
+**`core_state` sigue la regla del stream de eventos, no la de la llamada.** Es el
+estado del núcleo de voz ahora — `ready`, `listening`, `capturing`, … —, que un plugin
+solo conoce por `state_changed`; por eso el daemon lo rellena solo para un plugin que
+podría leer lo mismo de su stream: tiene concedido `state_changed` en los `types` de
+`subscribe_events`, y Astra no está bloqueado. Cualquier otro recibe una cadena vacía,
+nunca una suposición; una cadena vacía la dice también un Astra anterior al campo, así
+que significa «no se dijo», no «detenido». **`state` no es `core_state`.** `state` es
+el proceso del daemon y es siempre `running`, así que quien lo lea como el estado del
+núcleo de voz encuentra `running` para siempre.
 
 ## Los catorce ids
 
@@ -284,6 +294,35 @@ fire_trigger = { reason = "Fires meeting_summarised when a summary is ready" }
   recibía todos los eventos, incluido `speech_recognized`, que lleva las
   transcripciones del usuario. Una lista vacía no permite nada.
 - **`set_variable.scopes`** es `"plugin"`, `"session"` o `"persistent"`.
+
+**El stream se abre con lo que es cierto ahora.** Una suscripción no calla hasta que
+algo cambia. Empieza con una instantánea, en forma de los eventos que lo habrían dicho,
+en este orden:
+
+1. `lock_state_changed`, con `locked` y `passcode_set`;
+2. `state_changed`, con `previous` **igual a** `current` — el estado del núcleo de voz
+   ahora mismo.
+
+La instantánea pasa las mismas comprobaciones que un evento en vivo: los `types` que se
+te concedieron, el filtro que envía tu plugin y el filtro de bloqueo. Sin
+`lock_state_changed` en `types` no hay evento de bloqueo, sin `state_changed` no hay
+evento de estado, y **mientras Astra está bloqueado solo llega el evento de bloqueo**:
+el estado del núcleo se retiene, como cualquier otro `state_changed`, hasta que se
+desbloquea. Toda suscripción empieza así, de modo que una reconexión trae una
+instantánea nueva.
+
+Dos errores que esto evita. **Un `state_changed` cuyo `previous` es igual a `current`
+no es una transición.** No ha pasado nada; así están las cosas ahora. Un manejador que
+actúa con «acaba de pasar a `capturing`» no debe actuar con la instantánea. Y un
+plugin que espera «el núcleo está activo y Astra desbloqueado» ya no espera para
+siempre: con el micrófono en reposo no cambia nada, y sin código de acceso no llegaría
+ningún `lock_state_changed`.
+
+Los estados del núcleo, con las palabras que usan `state_changed` y `core_state`, son
+`stopped`, `ready`, `listening`, `capturing`, `processing`, `speaking` y `error`.
+**`ready` no es «espera a que hables».** Astra arranca en `ready` y pasa a `listening`
+cuando se abre su micrófono; mientras el micrófono está encendido y esperando — el
+estado habitual —, el núcleo está en `listening`.
 
 ### Eventos de juego (`game_event`)
 

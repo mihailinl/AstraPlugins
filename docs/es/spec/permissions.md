@@ -124,6 +124,14 @@ La lectura intuitiva — "sin filtro significa todo" — es exactamente el
 agujero que este permiso existe para cerrar: un suscriptor sin filtro
 recibe `speech_recognized`, que es cada palabra que dice el usuario.
 
+**La lista de permitidos se aplica a la apertura de un stream igual que a lo que
+sigue.** Una suscripción empieza con una instantánea de lo que es cierto ahora:
+`lock_state_changed` (`locked`, `passcode_set`), luego `state_changed` con `previous`
+igual a `current`. Cada uno pasa las mismas comprobaciones que un evento en vivo — los
+`types` concedidos, el filtro propio del plugin y el filtro de bloqueo, que retiene
+`state_changed` mientras Astra está bloqueado. Un `state_changed` con dos estados
+iguales dice cómo están las cosas; nunca es una transición.
+
 ### 1.2 Los ids desconocidos se conservan, no se rechazan
 
 Un manifiesto que nombra un id que este build nunca ha oído se
@@ -186,6 +194,12 @@ había entregado al llamador, así que no revela nada nuevo. Inventar un
 id de permiso para ella pondría delante del usuario una casilla que no
 protege nada, y las casillas que no protegen nada son cómo los usuarios
 aprenden a marcar casillas.
+
+Su quinto campo, `core_state`, sí revela algo que la respuesta de registro no traía —
+el estado del núcleo de voz—, así que no es libre: se rellena solo para un plugin que
+podría leer lo mismo de su stream `SubscribeEvents` (§1.1), es decir, uno con
+`state_changed` concedido mientras Astra no está bloqueado, y es la cadena vacía para
+cualquier otro. `state` es el proceso del daemon y es siempre `running`.
 
 **`client_session_token` se emite a cada plugin.** El token es
 *autenticación* (quién llama), no *autorización* (qué puede hacer).

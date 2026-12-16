@@ -26,6 +26,41 @@ are removable in.
   `plugin({ nativeWidgets: { publisher, action } })` or `nativeWidgets` / `nativeWidgetAction` on
   a `Plugin`; harness `nativeWidgets()`. One tree is written the same way by all three SDKs
   (`testdata/native-widget/kitchen-sink.json`). Formats: `bar.s` / `bar.m` / `bar.l` (the taskbar), `island.s` / `island.m` / `island.l` (2 × 2, 4 × 2 and 4 × 4 cells of the island's Home grid) and `flyout`. Astra reads the trees on its `feat/dock` branch, in no Astra release yet; the proto here is synced from that branch, and `ASTRA_PROTO.lock` moves when it reaches Astra's `main`.
+- **`DaemonInfo.coreState?: string`** — `PluginDaemonInfoResponse.core_state`
+  (field 5), the voice core's state; see *Changed* below. Optional, so a
+  `DaemonInfo` literal written before the field still compiles (`language` was
+  made required and needed a BREAKING note; this does not). `""` means "not
+  told", never "stopped". `MockDaemonOptions.coreState` sets what the mock
+  answers (empty by default, as Astra answers a plugin it has not granted
+  `state_changed`), and the mock's `GetDaemonInfo` now carries `language` too.
+
+### Changed (Astra `28c5682b3` — #782)
+
+- **A subscription opens with what is true now.** `subscribeEvents` used to say
+  nothing until something changed, so a plugin waiting for "the core is ready and
+  Astra is unlocked" waited for ever: with the microphone idle nothing changes,
+  and without a passcode `lock_state_changed` never comes. It now begins with a
+  snapshot — first `lock_state_changed` (`locked`, `passcode_set`), then
+  `state_changed` with `previous` **equal to** `current` — and begins with one
+  again after every reconnect. The snapshot passes the same filters as a live
+  event: the granted `types`, the plugin's own filter and the lock filter, so
+  while Astra is locked only the lock event arrives. **A `state_changed` whose
+  two states are equal is not a transition**, and `onStateChanged` now runs once
+  at start: a handler that acts on every call acts on the snapshot too.
+  `lock_state_changed` has no typed hook and reaches `onEvent` / `events.on`.
+- **`getDaemonInfo().coreState` is the voice core's state**, in `state_changed`'s
+  words: `stopped`, `ready`, `listening`, `capturing`, `processing`, `speaking`,
+  `error`. It is empty unless the plugin is granted `state_changed` in its
+  `subscribe_events` types, and empty while Astra is locked — the stream's own
+  rule. `state` is the daemon process and is always `"running"`; it never was
+  the voice core's, and a plugin that read it as such now finds `running` for ever.
+- **While the microphone is on and idle, the core is in `listening`, not
+  `ready`.** Astra starts in `ready` and moves to `listening` when its
+  microphone opens, so a plugin that waits for `ready` to mean "idle, waiting
+  for the user" is waiting for the wrong word.
+- Documented in [`docs/en/3-reference/permissions.md`](../docs/en/3-reference/permissions.md),
+  the SDK pages and the docstrings of `getDaemonInfo`, `subscribeEvents` and
+  `onStateChanged`.
 
 ## [0.7.4] — 2026-11-14
 

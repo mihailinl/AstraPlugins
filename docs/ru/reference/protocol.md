@@ -4,10 +4,10 @@
 
 Поколение протокола **1**. 10 сервисов, 209 RPC. Источник:
 [`proto/plugin.proto`](../../../proto/plugin.proto), сгенерированный срез
-`astra.proto` Astra (`surface-sha256: 69c09e77ff7384bb…` — дайджест
+`astra.proto` Astra (`surface-sha256: 8acbb41e8bdca0ea…` — дайджест
 обращённого к плагинам тела, о котором и идёт речь), закреплённый
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) на
-`sha256:c517a6e3897ccb92…`. У каждой завендоренной копии в трёх SDK тот же
+`sha256:2fe20be23779f604…`. У каждой завендоренной копии в трёх SDK тот же
 самый хеш; `tools/check-proto.sh` — то, что это подтверждает.
 
 ## Три сервиса плагина

@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 69c09e77ff7384bb906a97be9d7ed1332cc7f9c38ed47186c2dbc01068b7302f
+// surface-sha256: 8acbb41e8bdca0ea9de6c975b13ab00d8328381049e5bdd4057d1dbf93e048d8
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -7126,9 +7126,20 @@ message PluginLogRequest {
 
 message PluginDaemonInfoResponse {
     string version = 1;
+
+    // The DAEMON's: always "running" while it answers. Not the voice core's —
+    // that is `core_state`.
     string state = 2;
     uint32 grpc_port = 3;
     string language = 4;  // Current daemon UI language
+
+    // The voice core's state now, in `state_changed`'s words: `ready`,
+    // `listening` (the microphone is on and idle — the usual state),
+    // `capturing`, `processing`, `stopped`, `error`. The same answer the
+    // plugin's SubscribeEvents stream opens with, under the same rule: empty
+    // unless the plugin is granted `state_changed` (`subscribe_events`
+    // types), and empty while Astra is locked.
+    string core_state = 5;
 }
 
 // `PluginHostService.GetAiSettings`. Empty today; a message rather than
