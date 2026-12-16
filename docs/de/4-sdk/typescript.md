@@ -168,9 +168,9 @@ ist `coreState`** — `"listening"`, solange das Mikrofon an ist und wartet, nic
 `"ready"`. Es ist leer, solange das Plugin `state_changed` nicht in den `types` von
 `subscribe_events` erhalten hat, und leer, solange Astra gesperrt ist; `""` heißt also
 „nicht gesagt“, nie „gestoppt“. Im Typ ist es optional, weil ein Astra, das älter ist
-als das Feld, es nicht sendet.
+als das Feld, es nicht sendet. `coreState` gibt es ab Astra 0.2.9; auf 0.2.8 fehlt das Feld und liest sich als `""`.
 
-**Ein Event-Stream beginnt mit einer Momentaufnahme, nicht mit Stille.** Führe deine
+**Ein Event-Stream beginnt mit einer Momentaufnahme, nicht mit Stille.** **Ab Astra 0.2.9; auf 0.2.8 beginnt der Stream still — warte auf Events.** Führe deine
 Typen in `events.subscribe` auf, und das SDK abonniert und verbindet für dich neu.
 Jede Subscription — die erste und jeder Reconnect — beginnt mit `lock_state_changed`
 (`locked`, `passcode_set`), dann einem `state_changed`, dessen `previous` **gleich**

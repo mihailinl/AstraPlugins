@@ -133,7 +133,7 @@ Eine Subscription beginnt mit einer Momentaufnahme dessen, was jetzt gilt:
 gleich `current`. Jedes besteht dieselben Prüfungen wie ein Live-Event — die erteilten
 `types`, den eigenen Filter des Plugins und den Sperr-Filter, der `state_changed`
 zurückhält, solange Astra gesperrt ist. Ein `state_changed` mit zwei gleichen
-Zuständen sagt, wie es gerade steht; ein Übergang ist es nie.
+Zuständen sagt, wie es gerade steht; ein Übergang ist es nie. Die Momentaufnahme gibt es ab Astra 0.2.9; auf 0.2.8 beginnt ein Stream still.
 
 ### 1.2 Unbekannte IDs werden behalten, nicht abgelehnt
 
@@ -205,7 +205,7 @@ Sein fünftes Feld, `core_state`, legt etwas offen, das die Register-Antwort nic
 den Zustand des Sprachkerns —, und ist deshalb nicht frei: Es wird nur für ein Plugin
 gefüllt, das dasselbe aus seinem `SubscribeEvents`-Stream lesen könnte (§1.1), also
 eines mit `state_changed`, solange Astra nicht gesperrt ist; für jedes andere ist es
-der leere String. `state` ist der Daemon-Prozess und immer `running`.
+der leere String. `state` ist der Daemon-Prozess und immer `running`. `core_state` gibt es ab Astra 0.2.9; auf 0.2.8 fehlt das Feld und liest sich als leerer String.
 
 **`client_session_token` wird jedem Plugin ausgestellt.** Das Token ist
 *Authentifizierung* (wer ruft an), nicht *Autorisierung* (was darf er

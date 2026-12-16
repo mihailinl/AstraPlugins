@@ -170,7 +170,7 @@ solange das Mikrofon an ist und wartet, nicht `"ready"`. Es ist leer, solange da
 Plugin `state_changed` nicht in den `types` von `subscribe_events` erhalten hat, und
 leer, solange Astra gesperrt ist; `""` heißt also „nicht gesagt“, nie „gestoppt“.
 [Permissions](../3-reference/permissions.md#argumente) nennt die Wörter, die es
-benutzt.
+benutzt. `core_state` gibt es ab Astra 0.2.9; auf 0.2.8 fehlt das Feld und liest sich als `""`.
 
 `Host` ist ein Trait, sodass ein Test `RecordingHost` einsetzen und prüfen
 kann, was dein Plugin Astra mitgeteilt hat.
@@ -309,7 +309,7 @@ Typisierte Events heute: `StateChangedEvent`, `CommandTriggeredEvent`,
 `on_conversation_event`, gespeist von der Firehose des Daemons, für
 `client`-Plugins.
 
-**Der Stream beginnt mit einer Momentaufnahme, nicht mit Stille.** Jede Subscription —
+**Der Stream beginnt mit einer Momentaufnahme, nicht mit Stille.** **Ab Astra 0.2.9; auf 0.2.8 beginnt der Stream still — warte auf Events — und der Kern sagt `ready`, solange das Mikrofon wartet.** Jede Subscription —
 die erste und jeder Reconnect, den der Runner für dich macht — beginnt mit
 `lock_state_changed` (`locked`, `passcode_set`), dann einem `state_changed`, dessen
 `previous` **gleich** `current` ist: dem Zustand des Sprachkerns jetzt. Beide

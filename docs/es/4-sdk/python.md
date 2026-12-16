@@ -133,9 +133,9 @@ Métodos de conveniencia en `Plugin` — `self.log_info`, `self.log_warn`,
 siempre `"running"`; el estado del núcleo de voz es `core_state`** — `"listening"`
 mientras el micrófono está encendido y esperando, no `"ready"`. Está vacío salvo que
 el plugin tenga concedido `state_changed` en los `types` de `subscribe_events`, y vacío
-mientras Astra está bloqueado, así que `""` significa «no se dijo», nunca «detenido».
+mientras Astra está bloqueado, así que `""` significa «no se dijo», nunca «detenido». `core_state` existe desde Astra 0.2.9; en 0.2.8 el campo no existe y se lee como `""`.
 
-**Un stream de eventos se abre con una instantánea, no con silencio.** Lista tus tipos
+**Un stream de eventos se abre con una instantánea, no con silencio.** **Desde Astra 0.2.9; en 0.2.8 el stream empieza en silencio — espera eventos.** Lista tus tipos
 en `subscribed_events()` y el SDK se suscribe y se reconecta por ti. Toda suscripción —
 la primera y cada reconexión — empieza con `lock_state_changed` (`locked`,
 `passcode_set`), luego un `state_changed` cuyo `previous` es **igual a** `current`: el

@@ -116,7 +116,7 @@ set_variable     = { scopes = ["plugin"] }
 `lock_state_changed`（`locked`、`passcode_set`），然后是 `previous` 等于 `current` 的
 `state_changed`。每一个都要通过与实时事件相同的检查——授予的 `types`、插件自己的过滤器，以及
 在 Astra 被锁定期间扣下 `state_changed` 的锁定过滤器。两个状态相等的 `state_changed` 说明的是
-现在的情形，而不是一次状态转换。
+现在的情形，而不是一次状态转换。快照自 Astra 0.2.9 起才有；在 0.2.8 上事件流一开始是静默的。
 
 ### 1.2 未知的 id 会被保留，而不是被拒绝
 
@@ -181,7 +181,7 @@ set_variable     = { scopes = ["plugin"] }
 它的第五个字段 `core_state` 披露了注册响应里没有的东西——语音核心的状态——所以它不是免费的：
 只有“本来就能从自己的 `SubscribeEvents` 流里读到同样内容”的插件（§1.1）才会被填上，也就是在
 Astra 未被锁定时已被授予 `state_changed` 的插件；其他任何插件拿到的都是空字符串。`state` 是
-守护进程本身，永远是 `running`。
+守护进程本身，永远是 `running`。`core_state` 自 Astra 0.2.9 起才有；在 0.2.8 上该字段不存在，读出来是空字符串。
 
 **`client_session_token` 会发给每一个插件。** 这个令牌是*认证*（谁
 在调用），而不是*授权*（他们可以做什么）。对非 `client` 插件扣留它，

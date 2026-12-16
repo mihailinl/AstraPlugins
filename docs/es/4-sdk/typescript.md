@@ -167,9 +167,9 @@ es `coreState`** — `"listening"` mientras el micrófono está encendido y espe
 `"ready"`. Está vacío salvo que el plugin tenga concedido `state_changed` en los
 `types` de `subscribe_events`, y vacío mientras Astra está bloqueado, así que `""`
 significa «no se dijo», nunca «detenido». En el tipo es opcional, porque un Astra
-anterior al campo no lo envía.
+anterior al campo no lo envía. `coreState` existe desde Astra 0.2.9; en 0.2.8 el campo no existe y se lee como `""`.
 
-**Un stream de eventos se abre con una instantánea, no con silencio.** Lista tus tipos
+**Un stream de eventos se abre con una instantánea, no con silencio.** **Desde Astra 0.2.9; en 0.2.8 el stream empieza en silencio — espera eventos.** Lista tus tipos
 en `events.subscribe` y el SDK se suscribe y se reconecta por ti. Toda suscripción — la
 primera y cada reconexión — empieza con `lock_state_changed` (`locked`,
 `passcode_set`), luego un `state_changed` cuyo `previous` es **igual a** `current`: el

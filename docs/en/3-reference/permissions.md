@@ -64,7 +64,7 @@ plugin that could read the same from its stream: granted `state_changed` in
 string, never a guess; and the empty string is what an Astra older than the
 field says too, so it means "not told", not "stopped". **`state` is not
 `core_state`.** `state` is the daemon process and is always `running`, so
-reading it for the voice core's state finds `running` for ever.
+reading it for the voice core's state finds `running` for ever. `core_state` is from Astra 0.2.9; on 0.2.8 the field is absent and reads as `""`.
 
 ## The fourteen ids
 
@@ -557,6 +557,11 @@ have said it, in this order:
 2. `state_changed`, with `previous` **equal to** `current` — the voice core's
    state right now.
 
+**From Astra 0.2.9; on 0.2.8 the stream starts silent — wait for events.** There is no
+snapshot there, `core_state` is absent, and the core says `ready` while the microphone
+waits (below). A plugin that needs the snapshot can set `min_astra_version = "0.2.9"`;
+one that has to run on both waits for events.
+
 The snapshot passes the same checks as a live event: the `types` you were
 granted, the filter your plugin sends, and the lock filter. Without
 `lock_state_changed` in `types` there is no lock event, without `state_changed`
@@ -575,7 +580,8 @@ The core's states, in the words `state_changed` and `core_state` use, are
 `stopped`, `ready`, `listening`, `capturing`, `processing`, `speaking` and
 `error`. **`ready` is not "waiting for you to speak".** Astra starts in `ready`
 and moves to `listening` when its microphone opens; while the microphone is on
-and waiting — the usual state — the core is in `listening`.
+and waiting — the usual state — the core is in `listening`. That is from Astra 0.2.9: on 0.2.8 the core says `ready` while the microphone waits, so
+a plugin that has to run on both cannot rely on telling `ready` from `listening`.
 
 **One event type is accepted and never delivered: `update_state_changed`.** It
 is a real member of the event enum, so naming it in `types` is accepted at

@@ -1195,7 +1195,8 @@ class Plugin:
         Each subscription, and each reconnect, opens with a snapshot of what is
         true now: ``lock_state_changed`` (no typed hook — it reaches
         :meth:`on_event`), then ``state_changed`` with ``previous == current``.
-        A type you do not list is not in the snapshot either.
+        A type you do not list is not in the snapshot either. From Astra 0.2.9;
+        on 0.2.8 the stream starts silent — wait for events.
         """
         return []
 
@@ -1228,6 +1229,10 @@ class Plugin:
         the state the core is in now — and again after every reconnect. Check
         ``event["previous"] != event["current"]`` before treating a call as a
         change. Needs ``state_changed`` in :meth:`subscribed_events`.
+
+        All of this is from Astra 0.2.9. On 0.2.8 the stream starts silent —
+        wait for events — and the core says ``ready`` while the microphone
+        waits.
         """
         pass
 

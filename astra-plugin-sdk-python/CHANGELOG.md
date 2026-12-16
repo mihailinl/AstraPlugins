@@ -30,6 +30,11 @@ are removable in.
 
 ### Changed (Astra `28c5682b3` — #782, no SDK change needed)
 
+**All of this is from Astra 0.2.9.** On 0.2.8 the stream starts
+silent — wait for events — `core_state` is absent (it reads as `""`), and the core says
+`ready` while the microphone waits. A plugin that needs the snapshot can set
+`min_astra_version = "0.2.9"`.
+
 - **A subscription opens with what is true now.** `subscribe_events` used to say
   nothing until something changed, so a plugin waiting for "the core is ready and
   Astra is unlocked" waited for ever: with the microphone idle nothing changes,

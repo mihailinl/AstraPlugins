@@ -125,8 +125,9 @@ pub trait Host: Send + Sync + 'static {
     /// on and waiting, not `"ready"`. `core_state` is empty unless the plugin
     /// is granted `state_changed` in its `subscribe_events` types, and empty
     /// while Astra is locked: the same rule the event stream's opening
-    /// snapshot keeps. `""` means "not told" (an Astra older than the field
-    /// says it too), never "stopped".
+    /// snapshot keeps. `""` means "not told", never "stopped" — and Astra
+    /// 0.2.8 says it too: `core_state` is from Astra 0.2.9, and on 0.2.8 the
+    /// field is absent.
     async fn get_daemon_info(&self) -> Result<proto::PluginDaemonInfoResponse>;
 
     /// The user's chat provider, model and endpoint — never a key.

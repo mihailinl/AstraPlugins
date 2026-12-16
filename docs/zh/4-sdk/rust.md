@@ -158,7 +158,7 @@ spawn 出的一个 `std::thread` —— `astra_plugin_sdk::ctx()` 会返回正�
 状态是 `core_state`**——麦克风开启并等待时是 `"listening"`，而不是 `"ready"`。除非插件在
 `subscribe_events` 的 `types` 里被授予了 `state_changed`，否则它是空的；Astra 被锁定期间它也是
 空的，所以 `""` 的意思是“没有告诉你”，而不是“已停止”。它使用的词汇见
-[权限](../3-reference/permissions.md#参数)。
+[权限](../3-reference/permissions.md#参数)。`core_state` 自 Astra 0.2.9 起才有；在 0.2.8 上该字段不存在，读出来是 `""`。
 
 `Host` 是一个 trait，所以测试中可以替换成 `RecordingHost`，从而断言你的
 插件到底告诉了 Astra 什么。
@@ -286,7 +286,7 @@ astra::main!(Watcher::default());
 `on_conversation_event`，由守护进程的事件洪流(firehose)供给，面向
 `client` 类型的插件。
 
-**事件流以快照开头，而不是以沉默开头。** 每一次订阅——第一次，以及运行时替你做的每一次
+**事件流以快照开头，而不是以沉默开头。** **自 Astra 0.2.9 起；在 0.2.8 上事件流一开始是静默的——请等待事件——而且麦克风在等待时核心的状态是 `ready`。** 每一次订阅——第一次，以及运行时替你做的每一次
 重连——都以 `lock_state_changed`（`locked`、`passcode_set`）开头，随后是一个 `previous` **等于**
 `current` 的 `state_changed`：语音核心此刻的状态。两者通过与实时事件相同的过滤器，所以各自都
 需要在 `types` 里写上名字，而且 Astra 被锁定期间只会收到锁定事件。因此 `on_state_changed` 在

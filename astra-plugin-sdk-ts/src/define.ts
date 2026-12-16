@@ -269,6 +269,7 @@ export interface EventsDefinition {
    * Each subscription, and each reconnect, opens with a snapshot of what is true
    * now: `lock_state_changed`, then `state_changed` with `previous === current`
    * (not a transition). A type you do not list is not in the snapshot either.
+   * From Astra 0.2.9; on 0.2.8 the stream starts silent — wait for events.
    */
   subscribe?: string[];
   /** Display-only source hint. */
