@@ -10759,6 +10759,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "language": {
               "type": "string",
               "id": 4
+            },
+            "coreState": {
+              "type": "string",
+              "id": 5
             }
           }
         },
