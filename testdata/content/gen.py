@@ -448,6 +448,28 @@ def vrm_both(meta0: dict, meta1: dict) -> bytes:
                 "extensionsUsed": ["VRM", "VRMC_vrm"]})
 
 
+def glb_bin(gltf: dict, binary: bytes) -> bytes:
+    """A GLB with a binary chunk (`buffers[0]` carries no `uri`): where a VRM keeps its picture."""
+    j = json.dumps(gltf, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    j += b" " * (-len(j) % 4)
+    b = binary + b"\0" * (-len(binary) % 4)
+    body = struct.pack("<I4s", len(j), b"JSON") + j + struct.pack("<I4s", len(b), b"BIN\0") + b
+    return struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body
+
+
+def vrm1_with_picture(meta: dict, picture: bytes) -> bytes:
+    """A VRM 1.0 whose meta names `picture` as its `thumbnailImage`, stored through a `bufferView`
+    (common-v1.md §3.3.1)."""
+    return glb_bin({
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": len(picture) + (-len(picture) % 4)}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(picture)}],
+        "images": [{"bufferView": 0, "mimeType": "image/png"}],
+        "extensions": {"VRMC_vrm": {"specVersion": "1.0", "meta": dict(meta, thumbnailImage=0)}},
+        "extensionsUsed": ["VRMC_vrm"],
+    }, picture)
+
+
 # ── character / animset bundles (astra-companion docs/character-files.md) ─
 
 def manifest(fmt: str, kind: str, files: dict[str, bytes], body: str | None,
@@ -527,6 +549,15 @@ MODEL_PART = C.part_digest(MODEL_FILES, root=None)  # a lone .vrm body: one pair
 ANIMSET_PART = C.part_digest(ASCII_PART, root="")  # == 5cbec44c…f255, the §4 ASCII golden
 CHAR_FILES = {"characters/aiko/character.toml": b'name = "Aiko"\nmodel = "aiko-body"\n'}
 
+# a model whose body names its own preview (common-v1.md §3.3.1). The picture is inside the body; the
+# entry lists the publisher's RE-ENCODING of it (a different, smaller picture), never these bytes
+VRM_PICTURE = b"\x89PNG\r\n\x1a\n" + b"TEST-EMBEDDED-VRM-PICTURE"
+VRM_THUMB = b"\x89PNG\r\n\x1a\n" + b"TEST-REENCODED-256PX"  # stands for that re-encoding; only its digest is pinned
+VRM_THUMBNAIL = {"sha256": sha(VRM_THUMB), "size": len(VRM_THUMB)}
+PICTURE_BODY = vrm1_with_picture(VRM1_ALLOWED, VRM_PICTURE)
+PICTURE_FILES = {BODY_PATH: PICTURE_BODY}
+PICTURE_PART = C.part_digest(PICTURE_FILES, root=None)
+
 LISTING = {"en": {"title": "Aiko", "description": "A test character."},
            "ru": {"title": "Айко", "description": "Тестовый персонаж."}}
 THUMB = b"\x89PNG\r\n\x1a\n" + b"TEST-THUMBNAIL"
@@ -587,6 +618,8 @@ THUMB_PART = C.part_digest({"thumb.png": THUMB}, root=None)  # a standalone imag
 def gen_bundles() -> dict[str, bytes]:
     b = {}
     b["model"] = bundle("astra.character", MODEL_FILES, body=BODY_PATH)
+    b["model-picture"] = bundle("astra.character", PICTURE_FILES, body=BODY_PATH)
+    put("archives/valid/model-vrm-thumbnail.astrachar", b["model-picture"])
     b["animset"] = bundle("astra.animpack", ASCII_PART, body=None, kind="vrm")
     b["character"] = bundle("astra.character", CHAR_FILES, body=None)
     put("archives/valid/model-aiko.astrachar", b["model"])
@@ -822,6 +855,15 @@ def gen_index(cmds: dict[str, bytes], bundles: dict[str, bytes]) -> dict[str, di
     put_doc("index/commands/no-thumbnail.json", "commands", "index", index_signed("commands", [
         as_published(e, licence=DECLARED_CC_BY) for e in c_entries]))
     put_doc("index/models/no-thumbnail.json", "models", "index", index_signed("models", [as_published(model)]))
+    # a body that names its preview through a bufferView: the entry lists the publisher's re-encoding of it
+    # (common-v1.md §3.3.1). The checker cannot reproduce a re-encoding; it holds that the member is not
+    # the picture's own bytes, and that a body naming no readable picture has no member
+    model_pic = copy.deepcopy(model)
+    model_pic["artefact"] = {"sha256": sha(bundles["model-picture"]), "size": len(bundles["model-picture"]),
+                             "media_type": "application/vnd.astra.character+zip"}
+    model_pic["parts"] = [{"part_kind": "character", "digest": PICTURE_PART, "size": len(PICTURE_BODY)}]
+    put_doc("index/models/vrm-thumbnail.json", "models", "index", index_signed("models", [
+        as_published(model_pic, thumbnail=VRM_THUMBNAIL)]))
     put_doc("index/animsets/no-thumbnail.json", "animsets", "index", index_signed("animsets", [as_published(anim)]))
     put_doc("index/characters/no-thumbnail.json", "characters", "index", index_signed("characters", [as_published(char)]))
     # her root thumb.png and her file's own credits: ONE `author` row. Her `licence` is the one declared

@@ -999,7 +999,22 @@
           "licence"
         ]
       },
-      "note": "what a v1 publisher emits: no thumbnail (no byte source in v1 for this kind), credits []. Every member in `derive` is re-derived from the artefact's bytes; `licence`: source vrm, spdx null, license_url the body's VRM 1.0 licenseUrl"
+      "note": "what a publisher emits for a body whose VRM meta names no picture (model-aiko's names none): no thumbnail, credits []. Every member in `derive` is re-derived from the artefact's bytes; `licence`: source vrm, spdx null, license_url the body's VRM 1.0 licenseUrl"
+    },
+    {
+      "name": "vrm-thumbnail",
+      "kind": "models",
+      "file": "index/models/vrm-thumbnail.json",
+      "verdict": "accept",
+      "derive": {
+        "members": [
+          "min_astra",
+          "credits",
+          "thumbnail",
+          "licence"
+        ]
+      },
+      "note": "model-vrm-thumbnail.astrachar's body names its picture through a bufferView, so the entry MAY list a thumbnail: the publisher's re-encoding of it (here a stand-in, a different and smaller PNG), which the checker cannot reproduce and so holds only to not being the picture's own bytes. Dropping the member is equally valid"
     },
     {
       "name": "none-listed",
@@ -2046,6 +2061,18 @@
         "character:characters/aiko/body.vrm": "5cbec44ce0e36e9f2f2b8f0a75a6eb5f5b9f9b5131d7bf50612f68a2727ef255"
       },
       "note": "the valid model, uploaded with a declared part digest that is not its own"
+    },
+    {
+      "name": "model-vrm-thumbnail",
+      "file": "archives/valid/model-vrm-thumbnail.astrachar",
+      "verdict": "accept",
+      "parts": {
+        "character:characters/aiko/body.vrm": "d644fd0824acef9aa6ec993f8321901c526da3878983613b73915d644408ebfd"
+      },
+      "declared_parts": {
+        "character:characters/aiko/body.vrm": "d644fd0824acef9aa6ec993f8321901c526da3878983613b73915d644408ebfd"
+      },
+      "note": "the body is a VRM 1.0 whose meta names its picture (thumbnailImage 0 -> images[0].bufferView 0, bytes in the GLB's binary chunk): an ordinary model to ingest, the picture is not a part of its own and never a refusal (common-v1.md §3.3.1)"
     },
     {
       "name": "animset-wave",
@@ -4885,7 +4912,7 @@
     "E_PUBLISH_REGION_CLOSED": "a begin-door state (the request's region is not open to publishing), not a property of a file; the checker covers no doors",
     "E_CONTENT_HANDLE_REQUIRED": "door-level refusal from minice-id claims; the bundle checker covers no doors"
   },
-  "expected_checks": 540,
+  "expected_checks": 544,
   "declared_licence": {
     "code": "E_CONTENT_LICENCE_DECLARATION_INVALID",
     "valid": [
