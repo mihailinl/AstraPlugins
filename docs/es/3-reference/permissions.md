@@ -304,8 +304,7 @@ en este orden:
    ahora mismo.
 
 **Desde Astra 0.2.9; en 0.2.8 el stream empieza en silencio — espera eventos.** Allí no
-hay instantánea, `core_state` no existe y el núcleo dice `ready` mientras el micrófono
-espera (abajo). Un plugin que necesita la instantánea puede fijar
+hay instantánea y `core_state` no existe. Un plugin que necesita la instantánea puede fijar
 `min_astra_version = "0.2.9"`; uno que debe funcionar en ambas espera eventos.
 
 La instantánea pasa las mismas comprobaciones que un evento en vivo: los `types` que se
@@ -327,9 +326,7 @@ Los estados del núcleo, con las palabras que usan `state_changed` y `core_state
 `stopped`, `ready`, `listening`, `capturing`, `processing`, `speaking` y `error`.
 **`ready` no es «espera a que hables».** Astra arranca en `ready` y pasa a `listening`
 cuando se abre su micrófono; mientras el micrófono está encendido y esperando — el
-estado habitual —, el núcleo está en `listening`. Eso es desde Astra 0.2.9: en 0.2.8 el núcleo dice `ready` mientras el micrófono espera, así
-que un plugin que debe funcionar en ambas no puede confiar en distinguir `ready` de
-`listening`.
+estado habitual —, el núcleo está en `listening`.
 
 ### Eventos de juego (`game_event`)
 

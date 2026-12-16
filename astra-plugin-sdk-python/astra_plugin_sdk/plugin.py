@@ -1230,9 +1230,8 @@ class Plugin:
         ``event["previous"] != event["current"]`` before treating a call as a
         change. Needs ``state_changed`` in :meth:`subscribed_events`.
 
-        All of this is from Astra 0.2.9. On 0.2.8 the stream starts silent —
-        wait for events — and the core says ``ready`` while the microphone
-        waits.
+        The snapshot is from Astra 0.2.9. On 0.2.8 the stream starts silent —
+        wait for events.
         """
         pass
 

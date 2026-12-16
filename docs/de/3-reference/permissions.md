@@ -309,9 +309,9 @@ gesagt hätten, in dieser Reihenfolge:
    jetzt.
 
 **Ab Astra 0.2.9; auf 0.2.8 beginnt der Stream still — warte auf Events.** Dort gibt es
-keine Momentaufnahme, `core_state` fehlt, und der Kern sagt `ready`, solange das Mikrofon
-wartet (unten). Ein Plugin, das die Momentaufnahme braucht, kann
-`min_astra_version = "0.2.9"` setzen; eines, das auf beiden laufen muss, wartet auf Events.
+keine Momentaufnahme, und `core_state` fehlt. Ein Plugin, das die Momentaufnahme braucht,
+kann `min_astra_version = "0.2.9"` setzen; eines, das auf beiden laufen muss, wartet auf
+Events.
 
 Die Momentaufnahme besteht dieselben Prüfungen wie ein Live-Event: die dir erteilten
 `types`, den Filter, den dein Plugin sendet, und den Sperr-Filter. Ohne
@@ -332,9 +332,7 @@ Die Zustände des Kerns, in den Wörtern, die `state_changed` und `core_state`
 benutzen, sind `stopped`, `ready`, `listening`, `capturing`, `processing`, `speaking`
 und `error`. **`ready` heißt nicht „wartet darauf, dass du sprichst“.** Astra startet
 in `ready` und wechselt zu `listening`, wenn sein Mikrofon öffnet; solange das
-Mikrofon an ist und wartet — der übliche Zustand —, steht der Kern in `listening`. Das gilt ab Astra 0.2.9: Auf 0.2.8 sagt der Kern `ready`, solange das Mikrofon wartet; ein
-Plugin, das auf beiden laufen muss, kann sich also nicht darauf verlassen, `ready` von
-`listening` zu unterscheiden.
+Mikrofon an ist und wartet — der übliche Zustand —, steht der Kern in `listening`.
 
 ### Spielereignisse (`game_event`)
 

@@ -25,9 +25,8 @@ use serde::Deserialize;
 /// subscription opens with (and every reconnect again): where the core stands
 /// now. Test `previous != current` before acting on a change.
 ///
-/// The snapshot, and `listening` for an idle microphone, are from Astra 0.2.9.
-/// On 0.2.8 the stream starts silent — wait for events — and the core says
-/// `ready` while the microphone waits.
+/// The snapshot is from Astra 0.2.9; on 0.2.8 the stream starts silent — wait
+/// for events.
 #[derive(Debug, Clone, Deserialize)]
 pub struct StateChangedEvent {
     pub previous: String,

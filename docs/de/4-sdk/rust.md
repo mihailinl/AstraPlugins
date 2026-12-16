@@ -309,7 +309,7 @@ Typisierte Events heute: `StateChangedEvent`, `CommandTriggeredEvent`,
 `on_conversation_event`, gespeist von der Firehose des Daemons, für
 `client`-Plugins.
 
-**Der Stream beginnt mit einer Momentaufnahme, nicht mit Stille.** **Ab Astra 0.2.9; auf 0.2.8 beginnt der Stream still — warte auf Events — und der Kern sagt `ready`, solange das Mikrofon wartet.** Jede Subscription —
+**Der Stream beginnt mit einer Momentaufnahme, nicht mit Stille.** **Ab Astra 0.2.9; auf 0.2.8 beginnt der Stream still — warte auf Events.** Jede Subscription —
 die erste und jeder Reconnect, den der Runner für dich macht — beginnt mit
 `lock_state_changed` (`locked`, `passcode_set`), dann einem `state_changed`, dessen
 `previous` **gleich** `current` ist: dem Zustand des Sprachkerns jetzt. Beide

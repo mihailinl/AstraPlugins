@@ -291,8 +291,8 @@ fire_trigger = { reason = "Fires meeting_summarised when a summary is ready" }
 2. `state_changed`，其 `previous` **等于** `current`——语音核心此刻的状态。
 
 **自 Astra 0.2.9 起；在 0.2.8 上事件流一开始是静默的——请等待事件。** 那里没有快照，
-`core_state` 不存在，麦克风在等待时核心的状态是 `ready`（见下）。需要快照的插件可以设置
-`min_astra_version = "0.2.9"`；必须同时在两者上运行的插件则等待事件。
+`core_state` 也不存在。需要快照的插件可以设置 `min_astra_version = "0.2.9"`；必须同时在两者上
+运行的插件则等待事件。
 
 快照要通过与实时事件相同的检查：授予你的 `types`、你的插件发送的过滤器，以及锁定过滤器。
 `types` 里没有 `lock_state_changed` 就没有锁定事件，没有 `state_changed` 就没有状态事件，而且
@@ -307,8 +307,7 @@ Astra 解锁。每一次订阅都这样开头，所以重连会得到一份新�
 `state_changed` 和 `core_state` 使用的核心状态词汇是 `stopped`、`ready`、`listening`、
 `capturing`、`processing`、`speaking` 和 `error`。**`ready` 并不表示“在等你开口”。** Astra 以
 `ready` 启动，麦克风打开时转入 `listening`；当麦克风处于开启并等待的状态——这是通常的状态——
-核心就处于 `listening`。这是自 Astra 0.2.9 起的行为：在 0.2.8 上，麦克风等待时核心的状态是 `ready`，所以必须同时在两者上
-运行的插件，不能依赖区分 `ready` 与 `listening`。
+核心就处于 `listening`。
 
 ### 游戏事件（`game_event`）
 

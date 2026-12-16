@@ -404,7 +404,7 @@ Typed events today: `StateChangedEvent`, `CommandTriggeredEvent`,
 `CommandCompletedEvent`. Chat events are a different stream —
 `on_conversation_event`, fed by the daemon's firehose, for `client` plugins.
 
-**The stream opens with a snapshot, not with silence.** **From Astra 0.2.9; on 0.2.8 the stream starts silent — wait for events — and the core says `ready` while the microphone waits.** Every subscription — the
+**The stream opens with a snapshot, not with silence.** **From Astra 0.2.9; on 0.2.8 the stream starts silent — wait for events.** Every subscription — the
 first, and each reconnect the runner makes for you — begins with
 `lock_state_changed` (`locked`, `passcode_set`), then a `state_changed` whose
 `previous` **equals** `current`: the voice core's state right now. Both pass the

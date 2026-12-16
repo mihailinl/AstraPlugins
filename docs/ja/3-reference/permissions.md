@@ -305,9 +305,9 @@ fire_trigger = { reason = "Fires meeting_summarised when a summary is ready" }
 2. `state_changed` — `previous` が `current` と**等しく**、今の音声コアの状態を表します。
 
 **Astra 0.2.9 以降; 0.2.8 ではストリームは無音で始まります — イベントを待ってください。**
-そこにはスナップショットがなく、`core_state` は存在せず、マイクが待機している間コアは `ready` と
-言います(下記)。スナップショットが必要なプラグインは `min_astra_version = "0.2.9"` を設定できます;
-両方で動く必要があるプラグインはイベントを待ちます。
+そこにはスナップショットがなく、`core_state` は存在しません。スナップショットが必要な
+プラグインは `min_astra_version = "0.2.9"` を設定できます; 両方で動く必要があるプラグインは
+イベントを待ちます。
 
 スナップショットは、ライブのイベントと同じ検査を通ります: 付与された `types`、プラグインが送る
 フィルター、ロックのフィルターです。`types` に `lock_state_changed` がなければロックのイベントは
@@ -325,8 +325,7 @@ fire_trigger = { reason = "Fires meeting_summarised when a summary is ready" }
 `state_changed` と `core_state` が使うコアの状態の語は `stopped`、`ready`、`listening`、
 `capturing`、`processing`、`speaking`、`error` です。**`ready` は「あなたが話すのを待っている」と
 いう意味ではありません。** Astra は `ready` で始まり、マイクが開くと `listening` に移ります; マイクが
-オンで待機している間 — 通常の状態です — コアは `listening` にあります。これは Astra 0.2.9 以降の話です: 0.2.8 ではマイクが待機している間コアは `ready` と言うので、
-両方で動く必要があるプラグインは `ready` と `listening` の区別に頼れません。
+オンで待機している間 — 通常の状態です — コアは `listening` にあります。
 
 ### ゲームイベント（`game_event`）
 

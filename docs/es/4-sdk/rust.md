@@ -302,7 +302,7 @@ Eventos tipados hoy: `StateChangedEvent`, `CommandTriggeredEvent`,
 `on_conversation_event`, alimentado por la manguera (firehose) del daemon,
 para plugins `client`.
 
-**El stream se abre con una instantánea, no con silencio.** **Desde Astra 0.2.9; en 0.2.8 el stream empieza en silencio — espera eventos — y el núcleo dice `ready` mientras el micrófono espera.** Toda suscripción — la
+**El stream se abre con una instantánea, no con silencio.** **Desde Astra 0.2.9; en 0.2.8 el stream empieza en silencio — espera eventos.** Toda suscripción — la
 primera y cada reconexión que el runner hace por ti — empieza con `lock_state_changed`
 (`locked`, `passcode_set`), luego un `state_changed` cuyo `previous` es **igual a**
 `current`: el estado del núcleo de voz ahora mismo. Ambos pasan los mismos filtros que

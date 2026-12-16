@@ -558,9 +558,8 @@ have said it, in this order:
    state right now.
 
 **From Astra 0.2.9; on 0.2.8 the stream starts silent — wait for events.** There is no
-snapshot there, `core_state` is absent, and the core says `ready` while the microphone
-waits (below). A plugin that needs the snapshot can set `min_astra_version = "0.2.9"`;
-one that has to run on both waits for events.
+snapshot there, and `core_state` is absent. A plugin that needs the snapshot can set
+`min_astra_version = "0.2.9"`; one that has to run on both waits for events.
 
 The snapshot passes the same checks as a live event: the `types` you were
 granted, the filter your plugin sends, and the lock filter. Without
@@ -580,8 +579,7 @@ The core's states, in the words `state_changed` and `core_state` use, are
 `stopped`, `ready`, `listening`, `capturing`, `processing`, `speaking` and
 `error`. **`ready` is not "waiting for you to speak".** Astra starts in `ready`
 and moves to `listening` when its microphone opens; while the microphone is on
-and waiting — the usual state — the core is in `listening`. That is from Astra 0.2.9: on 0.2.8 the core says `ready` while the microphone waits, so
-a plugin that has to run on both cannot rely on telling `ready` from `listening`.
+and waiting — the usual state — the core is in `listening`.
 
 **One event type is accepted and never delivered: `update_state_changed`.** It
 is a real member of the event enum, so naming it in `types` is accepted at

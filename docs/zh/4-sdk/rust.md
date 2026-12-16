@@ -286,7 +286,7 @@ astra::main!(Watcher::default());
 `on_conversation_event`，由守护进程的事件洪流(firehose)供给，面向
 `client` 类型的插件。
 
-**事件流以快照开头，而不是以沉默开头。** **自 Astra 0.2.9 起；在 0.2.8 上事件流一开始是静默的——请等待事件——而且麦克风在等待时核心的状态是 `ready`。** 每一次订阅——第一次，以及运行时替你做的每一次
+**事件流以快照开头，而不是以沉默开头。** **自 Astra 0.2.9 起；在 0.2.8 上事件流一开始是静默的——请等待事件。** 每一次订阅——第一次，以及运行时替你做的每一次
 重连——都以 `lock_state_changed`（`locked`、`passcode_set`）开头，随后是一个 `previous` **等于**
 `current` 的 `state_changed`：语音核心此刻的状态。两者通过与实时事件相同的过滤器，所以各自都
 需要在 `types` 里写上名字，而且 Astra 被锁定期间只会收到锁定事件。因此 `on_state_changed` 在
