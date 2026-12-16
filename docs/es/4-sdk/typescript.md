@@ -161,6 +161,27 @@ ti; `ctx.host` es el cliente crudo debajo, tipado `Host | null`, cuyos
 donde viven `getConfig()`, `getDaemonInfo()`, `subscribeEvents()` y
 `getPluginId()`.
 
+`ctx.host?.getDaemonInfo()` devuelve `{ version, state, grpcPort, language, coreState }`.
+**`state` es el proceso del daemon y es siempre `"running"`; el estado del núcleo de voz
+es `coreState`** — `"listening"` mientras el micrófono está encendido y esperando, no
+`"ready"`. Está vacío salvo que el plugin tenga concedido `state_changed` en los
+`types` de `subscribe_events`, y vacío mientras Astra está bloqueado, así que `""`
+significa «no se dijo», nunca «detenido». En el tipo es opcional, porque un Astra
+anterior al campo no lo envía.
+
+**Un stream de eventos se abre con una instantánea, no con silencio.** Lista tus tipos
+en `events.subscribe` y el SDK se suscribe y se reconecta por ti. Toda suscripción — la
+primera y cada reconexión — empieza con `lock_state_changed` (`locked`,
+`passcode_set`), luego un `state_changed` cuyo `previous` es **igual a** `current`: el
+estado del núcleo de voz ahora mismo. Ambos pasan los mismos filtros que un evento en
+vivo, así que cada uno necesita su nombre en `types`, y mientras Astra está bloqueado
+solo llega el evento de bloqueo. Por eso `events.on` (y `onStateChanged` en una
+subclase de `Plugin`) se ejecuta una vez al arrancar con un estado que *no es una
+transición* — comprueba `previous !== current` antes de tratarlo como tal —, y
+`lock_state_changed`, que no tiene hook tipado, llega a `events.on` / `onEvent` como
+`{ locked, passcode_set }`, con las claves snake_case del propio daemon.
+[Permisos](../3-reference/permissions.md#argumentos) tiene el resto.
+
 `setVariable`, `pushToUi` y la ruta de llamada de UI existen y están
 vinculadas; documentación anterior decía lo contrario porque llegaron
 tarde.

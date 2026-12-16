@@ -117,6 +117,14 @@ The intuitive reading — "no filter means everything" — is the hole this
 permission exists to close: an unfiltered subscriber receives
 `speech_recognized`, which is every word the user says.
 
+**The allowlist applies to the opening of a stream as well as to what follows.**
+A subscription begins with a snapshot of what is true now: `lock_state_changed`
+(`locked`, `passcode_set`), then `state_changed` with `previous` equal to
+`current`. Each passes the same checks as a live event — the granted `types`, the
+plugin's own filter, and the lock filter, which holds `state_changed` back while
+Astra is locked. A `state_changed` whose two states are equal is a statement of
+where things stand, never a transition.
+
 ### 1.2 Unknown ids are kept, not refused
 
 A manifest naming an id this build has never heard of is **accepted**. Two
@@ -174,6 +182,12 @@ decision rather than an omission: it returns `version`, `state`, `grpc_port` and
 it discloses nothing new. Inventing a permission id for it would put a checkbox
 in front of the user that protects nothing, and boxes that protect nothing are
 how users learn to tick boxes.
+
+Its fifth field, `core_state`, does disclose something the register response did
+not carry — the voice core's state — so it is not free: it is filled in only for
+a plugin that could read the same from its `SubscribeEvents` stream (§1.1), that
+is one granted `state_changed` while Astra is not locked, and is the empty
+string for any other. `state` is the daemon process and is always `running`.
 
 **`client_session_token` is issued to every plugin.** The token is
 *authentication* (who is calling), not *authorization* (what they may do).

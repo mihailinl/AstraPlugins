@@ -51,10 +51,18 @@
 | `Register` | 握手过程。此时还没有插件可以拥有权限 |
 | `PluginLog` | 写入你自己的日志 |
 | `GetPluginSelfConfig` | 读取你自己的设置 |
-| `GetDaemonInfo` | `version`、`state`、`grpc_port`、`language` —— 这些全都已经在注册的响应里给过你了 |
+| `GetDaemonInfo` | `version`、`state`、`grpc_port`、`language` —— 这些全都已经在注册的响应里给过你了。第五个字段 `core_state` 是这里唯一不免费的（见下） |
 
 `GetDaemonInfo` 是免费的，这是一个决定，不是疏漏：一个什么都保护不了的
 勾选框，只会教会用户去随手勾选各种框。
+
+**`core_state` 遵循事件流的规则，而不是这个调用的规则。** 它是语音核心此刻的状态——
+`ready`、`listening`、`capturing`……——插件原本只能从 `state_changed` 得知它，所以守护进程
+只会为“本来就能从自己的事件流里读到同样内容”的插件填写它：该插件在 `subscribe_events` 的
+`types` 里被授予了 `state_changed`，并且 Astra 没有被锁定。其他任何人拿到的都是空字符串，
+而不是猜测；早于该字段的 Astra 也会给出空字符串，所以它的意思是“没有告诉你”，而不是
+“已停止”。**`state` 不是 `core_state`。** `state` 是守护进程本身，永远是 `running`，所以
+把它当作语音核心的状态来读的人，会永远读到 `running`。
 
 ## 十四个 id
 
@@ -275,6 +283,27 @@ fire_trigger = { reason = "Fires meeting_summarised when a summary is ready" }
   允许。
 - **`set_variable.scopes`** 的取值是 `"plugin"`、`"session"` 或
   `"persistent"`。
+
+**事件流以“此刻成立的事实”开头。** 订阅不会一直沉默到有东西发生变化。它以一份快照开头，
+形式就是本该说明这些事实的事件，顺序如下：
+
+1. `lock_state_changed`，带有 `locked` 和 `passcode_set`；
+2. `state_changed`，其 `previous` **等于** `current`——语音核心此刻的状态。
+
+快照要通过与实时事件相同的检查：授予你的 `types`、你的插件发送的过滤器，以及锁定过滤器。
+`types` 里没有 `lock_state_changed` 就没有锁定事件，没有 `state_changed` 就没有状态事件，而且
+**Astra 被锁定期间只会收到锁定事件**——核心的状态与其他任何 `state_changed` 一样被扣下，直到
+Astra 解锁。每一次订阅都这样开头，所以重连会得到一份新的快照。
+
+这能避免两个错误。**`previous` 等于 `current` 的 `state_changed` 不是状态转换。** 什么都没有
+发生；它只是在说明现在的情形。一个对“刚刚变成了 `capturing`”作出反应的处理函数，不应该对快照
+作出反应。另外，等待“核心已就绪且 Astra 已解锁”的插件也不会再永远等下去：麦克风闲置时什么都
+不会变化，而没有设置密码时，也不会有 `lock_state_changed` 到来。
+
+`state_changed` 和 `core_state` 使用的核心状态词汇是 `stopped`、`ready`、`listening`、
+`capturing`、`processing`、`speaking` 和 `error`。**`ready` 并不表示“在等你开口”。** Astra 以
+`ready` 启动，麦克风打开时转入 `listening`；当麦克风处于开启并等待的状态——这是通常的状态——
+核心就处于 `listening`。
 
 ### 游戏事件（`game_event`）
 

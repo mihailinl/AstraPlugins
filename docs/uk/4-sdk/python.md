@@ -128,6 +128,25 @@ def test_the_tool_is_registered_under_the_name_the_daemon_uses():
 | `send_chat_message(text, …)` | `send_chat_message` |
 | `set_theme_contribution(theme)` | `set_theme_contribution` |
 
+`get_daemon_info()` повертає `PluginDaemonInfoResponse` демона: `version`, `state`,
+`grpc_port`, `language` і `core_state`. **`state` — це процес демона, і це завжди
+`"running"`; стан голосового ядра — це `core_state`**: `"listening"`, поки мікрофон
+увімкнений і чекає, а не `"ready"`. Воно порожнє, якщо в плагіна немає `state_changed`
+у `types` дозволу `subscribe_events`, і порожнє, поки Astra заблокована, тож `""`
+означає «не повідомили», а не «зупинено».
+
+**Потік подій відкривається знімком, а не тишею.** Перелічіть свої типи в
+`subscribed_events()` — SDK підпишеться і перепідключатиметься за вас. Кожна
+підписка — перша і кожне перепідключення — починається з `lock_state_changed`
+(`locked`, `passcode_set`), потім іде `state_changed`, у якого `previous` **дорівнює**
+`current`: стан голосового ядра просто зараз. Обидва проходять ті самі фільтри, що й
+жива подія, тож кожному потрібне ім'я в `types`, а поки Astra заблокована, приходить
+лише подія блокування. Отже, `on_state_changed(event)` один раз на старті
+викликається зі станом, який *не є переходом* — перш ніж вважати його переходом,
+перевірте `event["previous"] != event["current"]`, — а `lock_state_changed`, що не має
+типізованого гака, приходить до `on_event`.
+[Дозволи](../3-reference/permissions.md#аргументи) розповідають про решту.
+
 > **`DaemonClient` сьогодні не працює, для жодного плагіна.** Демон реєструє
 > кожен плагін як `ClientType::PluginClient`, і його перехоплювач
 > авторизації відхиляє цю ідентичність на будь-якому шляху поза

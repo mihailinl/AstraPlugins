@@ -51,10 +51,20 @@ Three properties, all of which surprise someone eventually:
 | `Register` | The handshake. There is no plugin yet to have permissions |
 | `PluginLog` | Writing to your own log |
 | `GetPluginSelfConfig` | Reading your own settings |
-| `GetDaemonInfo` | `version`, `state`, `grpc_port`, `language` — all of which the register response already handed you |
+| `GetDaemonInfo` | `version`, `state`, `grpc_port`, `language` — all of which the register response already handed you. A fifth field, `core_state`, is the one thing here that is not free (below) |
 
 `GetDaemonInfo` being free is a decision, not an oversight: a checkbox that
 protects nothing is how users learn to tick boxes.
+
+**`core_state` follows the event stream's rule, not the call's.** It is the
+voice core's state now — `ready`, `listening`, `capturing`, … — which a plugin
+otherwise learns only from `state_changed`, so the daemon fills it in only for a
+plugin that could read the same from its stream: granted `state_changed` in
+`subscribe_events` `types`, and Astra not locked. Anybody else gets an empty
+string, never a guess; and the empty string is what an Astra older than the
+field says too, so it means "not told", not "stopped". **`state` is not
+`core_state`.** `state` is the daemon process and is always `running`, so
+reading it for the voice core's state finds `running` for ever.
 
 ## The fourteen ids
 
@@ -538,6 +548,34 @@ fire_trigger = { reason = "Fires meeting_summarised when a summary is ready" }
   event, including `speech_recognized`, which carries the user's transcripts.
   An empty list allows nothing.
 - **`set_variable.scopes`** is `"plugin"`, `"session"` or `"persistent"`.
+
+**The stream opens with what is true now.** A subscription does not stay silent
+until something changes. It starts with a snapshot, as the events that would
+have said it, in this order:
+
+1. `lock_state_changed`, with `locked` and `passcode_set`;
+2. `state_changed`, with `previous` **equal to** `current` — the voice core's
+   state right now.
+
+The snapshot passes the same checks as a live event: the `types` you were
+granted, the filter your plugin sends, and the lock filter. Without
+`lock_state_changed` in `types` there is no lock event, without `state_changed`
+there is no state event, and **while Astra is locked only the lock event
+arrives** — the core's state is held back, like any other `state_changed`, until
+it opens. Every subscription starts this way, so a reconnect gets a new snapshot.
+
+Two mistakes this prevents. **A `state_changed` whose `previous` equals
+`current` is not a transition.** Nothing happened; this is where things stand.
+A handler that acts on "it just became `capturing`" must not act on the
+snapshot's. And a plugin waiting for "the core is up and Astra is unlocked" no
+longer waits for ever: with the microphone idle nothing changes, and without a
+passcode no `lock_state_changed` would come.
+
+The core's states, in the words `state_changed` and `core_state` use, are
+`stopped`, `ready`, `listening`, `capturing`, `processing`, `speaking` and
+`error`. **`ready` is not "waiting for you to speak".** Astra starts in `ready`
+and moves to `listening` when its microphone opens; while the microphone is on
+and waiting — the usual state — the core is in `listening`.
 
 **One event type is accepted and never delivered: `update_state_changed`.** It
 is a real member of the event enum, so naming it in `types` is accepted at

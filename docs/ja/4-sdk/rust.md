@@ -160,6 +160,14 @@ public であり、すべてのメソッドにデフォルト実装があり、�
 イベント購読は `Host` にはありません: `subscribed_events()` を宣言する
 と、ランナーがストリームを所有します(下記)。
 
+`get_daemon_info` はデーモンの `PluginDaemonInfoResponse` を返します: `version`、`state`、
+`grpc_port`、`language`、`core_state`。**`state` はデーモンのプロセスで、常に `"running"` です。
+音声コアの状態は `core_state` です** — マイクがオンで待機している間は `"ready"` ではなく
+`"listening"` です。プラグインが `subscribe_events` の `types` に `state_changed` を付与されて
+いない場合や、Astra がロックされている間は空なので、`""` は「伝えられていない」を意味し、
+「stopped」ではありません。使われる語は[パーミッション](../3-reference/permissions.md#引数)に
+あります。
+
 `Host` はトレイトなので、テストでは `RecordingHost` に差し替えて、
 あなたのプラグインが Astra に何を伝えたかをアサートできます。
 
@@ -296,6 +304,16 @@ astra::main!(Watcher::default());
 `CommandTriggeredEvent`、`CommandCompletedEvent`。チャットイベントは
 別のストリームです — `on_conversation_event` で、デーモンのファイア
 ホースから供給され、`client` プラグイン向けです。
+
+**ストリームは、沈黙ではなくスナップショットで始まります。** どのサブスクリプションも — 最初の
+ものも、ランナーがあなたの代わりに行う再接続のたびのものも — `lock_state_changed`(`locked`、
+`passcode_set`)で始まり、続いて `previous` が `current` と**等しい** `state_changed`、つまり今の
+音声コアの状態が届きます。どちらもライブのイベントと同じフィルターを通るので、それぞれ `types` に
+名前が必要で、Astra がロックされている間はロックのイベントだけが届きます。そのため
+`on_state_changed` は起動時に一度、*遷移ではない*状態で呼ばれます — 遷移として扱う前に
+`e.previous != e.current` を確認してください — そして型付きフックを持たない
+`lock_state_changed` は `on_event` に届きます。マイクがオンで待機している間、コアは `ready` では
+なく `listening` にあります。残りは[パーミッション](../3-reference/permissions.md#引数)にあります。
 
 `on_chat_sync` / `ChatSyncEvent` は存在しません。このイベントは廃止され、
 どの SDK にもそのメソッドはありません; それを使っていたコードを移植して

@@ -127,6 +127,14 @@ Die intuitive Lesart — „kein Filter heißt alles" — ist genau das Loch,
 das diese Permission schließen soll: ein ungefilterter Abonnent erhält
 `speech_recognized`, also jedes Wort, das der Nutzer sagt.
 
+**Die Allowlist gilt für den Anfang eines Streams ebenso wie für alles, was folgt.**
+Eine Subscription beginnt mit einer Momentaufnahme dessen, was jetzt gilt:
+`lock_state_changed` (`locked`, `passcode_set`), dann `state_changed` mit `previous`
+gleich `current`. Jedes besteht dieselben Prüfungen wie ein Live-Event — die erteilten
+`types`, den eigenen Filter des Plugins und den Sperr-Filter, der `state_changed`
+zurückhält, solange Astra gesperrt ist. Ein `state_changed` mit zwei gleichen
+Zuständen sagt, wie es gerade steht; ein Übergang ist es nie.
+
 ### 1.2 Unbekannte IDs werden behalten, nicht abgelehnt
 
 Ein Manifest, das eine diesem Build unbekannte ID nennt, wird
@@ -192,6 +200,12 @@ verrät also nichts Neues. Eine Permission-ID dafür zu erfinden würde
 dem Nutzer eine Checkbox vorsetzen, die nichts schützt, und Kästchen,
 die nichts schützen, sind der Weg, wie Nutzer lernen, Kästchen blind
 anzuhaken.
+
+Sein fünftes Feld, `core_state`, legt etwas offen, das die Register-Antwort nicht trug —
+den Zustand des Sprachkerns —, und ist deshalb nicht frei: Es wird nur für ein Plugin
+gefüllt, das dasselbe aus seinem `SubscribeEvents`-Stream lesen könnte (§1.1), also
+eines mit `state_changed`, solange Astra nicht gesperrt ist; für jedes andere ist es
+der leere String. `state` ist der Daemon-Prozess und immer `running`.
 
 **`client_session_token` wird jedem Plugin ausgestellt.** Das Token ist
 *Authentifizierung* (wer ruft an), nicht *Autorisierung* (was darf er

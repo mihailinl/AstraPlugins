@@ -60,11 +60,22 @@ Drei Eigenschaften, die irgendwann jeden überraschen:
 | `Register` | Der Handshake. Es gibt noch kein Plugin, das Permissions haben könnte |
 | `PluginLog` | Schreiben ins eigene Log |
 | `GetPluginSelfConfig` | Lesen der eigenen Einstellungen |
-| `GetDaemonInfo` | `version`, `state`, `grpc_port`, `language` — alles bereits in der Register-Antwort übergeben |
+| `GetDaemonInfo` | `version`, `state`, `grpc_port`, `language` — alles bereits in der Register-Antwort übergeben. Ein fünftes Feld, `core_state`, ist das Einzige hier, das nicht frei ist (unten) |
 
 Dass `GetDaemonInfo` frei ist, ist eine Entscheidung, kein Versehen: eine
 Checkbox, die nichts schützt, ist der Weg, wie Nutzer lernen, Kästchen
 blind anzuhaken.
+
+**`core_state` folgt der Regel des Event-Streams, nicht der des Aufrufs.** Es ist der
+Zustand des Sprachkerns jetzt — `ready`, `listening`, `capturing`, … —, den ein
+Plugin sonst nur aus `state_changed` erfährt; deshalb füllt der Daemon es nur für
+ein Plugin, das dasselbe aus seinem Stream lesen könnte: Es hat `state_changed` in
+den `types` von `subscribe_events` erhalten, und Astra ist nicht gesperrt. Alle
+anderen bekommen einen leeren String, nie eine Vermutung; einen leeren String sagt
+auch ein Astra, das älter ist als das Feld, er bedeutet also „nicht gesagt“, nicht
+„gestoppt“. **`state` ist nicht `core_state`.** `state` ist der Daemon-Prozess und
+immer `running`; wer es als Zustand des Sprachkerns liest, findet für immer
+`running`.
 
 ## Die vierzehn IDs
 
@@ -288,6 +299,35 @@ fire_trigger = { reason = "Fires meeting_summarised when a summary is ready" }
   Transkripte des Nutzers trägt. Eine leere Liste erlaubt nichts.
 - **`set_variable.scopes`** ist `"plugin"`, `"session"` oder
   `"persistent"`.
+
+**Der Stream beginnt mit dem, was jetzt gilt.** Eine Subscription schweigt nicht, bis
+sich etwas ändert. Sie beginnt mit einer Momentaufnahme, als die Events, die es
+gesagt hätten, in dieser Reihenfolge:
+
+1. `lock_state_changed`, mit `locked` und `passcode_set`;
+2. `state_changed`, mit `previous` **gleich** `current` — dem Zustand des Sprachkerns
+   jetzt.
+
+Die Momentaufnahme besteht dieselben Prüfungen wie ein Live-Event: die dir erteilten
+`types`, den Filter, den dein Plugin sendet, und den Sperr-Filter. Ohne
+`lock_state_changed` in `types` gibt es kein Sperr-Event, ohne `state_changed` kein
+Zustands-Event, und **solange Astra gesperrt ist, kommt nur das Sperr-Event** — der
+Zustand des Kerns wird wie jedes andere `state_changed` zurückgehalten, bis Astra
+entsperrt ist. Jede Subscription beginnt so, ein Reconnect bringt also eine neue
+Momentaufnahme.
+
+Zwei Fehler, die das verhindert. **Ein `state_changed`, dessen `previous` gleich
+`current` ist, ist kein Übergang.** Nichts ist passiert; so steht es gerade. Ein
+Handler, der auf „es ist gerade `capturing` geworden“ reagiert, darf nicht auf die
+Momentaufnahme reagieren. Und ein Plugin, das auf „der Kern läuft und Astra ist
+entsperrt“ wartet, wartet nicht mehr ewig: Bei ruhendem Mikrofon ändert sich nichts,
+und ohne Passcode käme kein `lock_state_changed`.
+
+Die Zustände des Kerns, in den Wörtern, die `state_changed` und `core_state`
+benutzen, sind `stopped`, `ready`, `listening`, `capturing`, `processing`, `speaking`
+und `error`. **`ready` heißt nicht „wartet darauf, dass du sprichst“.** Astra startet
+in `ready` und wechselt zu `listening`, wenn sein Mikrofon öffnet; solange das
+Mikrofon an ist und wartet — der übliche Zustand —, steht der Kern in `listening`.
 
 ### Spielereignisse (`game_event`)
 

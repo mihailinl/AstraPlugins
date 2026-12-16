@@ -126,6 +126,21 @@ def test_the_tool_is_registered_under_the_name_the_daemon_uses():
 | `send_chat_message(text, …)` | `send_chat_message` |
 | `set_theme_contribution(theme)` | `set_theme_contribution` |
 
+`get_daemon_info()` 返回守护进程的 `PluginDaemonInfoResponse`：`version`、`state`、
+`grpc_port`、`language` 和 `core_state`。**`state` 是守护进程本身，永远是 `"running"`；语音核心的
+状态是 `core_state`**——麦克风开启并等待时是 `"listening"`，而不是 `"ready"`。除非插件在
+`subscribe_events` 的 `types` 里被授予了 `state_changed`，否则它是空的；Astra 被锁定期间它也是
+空的，所以 `""` 的意思是“没有告诉你”，而不是“已停止”。
+
+**事件流以快照开头，而不是以沉默开头。** 把你的类型列在 `subscribed_events()` 里，SDK 就会替你
+订阅并重连。每一次订阅——第一次，以及每一次重连——都以 `lock_state_changed`（`locked`、
+`passcode_set`）开头，随后是一个 `previous` **等于** `current` 的 `state_changed`：语音核心此刻的
+状态。两者通过与实时事件相同的过滤器，所以各自都需要在 `types` 里写上名字，而且 Astra 被锁定
+期间只会收到锁定事件。因此 `on_state_changed(event)` 在启动时会以一个*不是状态转换*的状态被
+调用一次——把它当作转换之前，先检查 `event["previous"] != event["current"]`——而没有类型化
+钩子的 `lock_state_changed` 会到达 `on_event`。其余内容见
+[权限](../3-reference/permissions.md#参数)。
+
 > **`DaemonClient` 今天对任何插件都不起作用。** 守护进程把每一个插件
 > 都注册为 `ClientType::PluginClient`，它的认证拦截器会拒绝这个身份
 > 访问 `/astra.PluginHostService/` 之外的任何路径，返回

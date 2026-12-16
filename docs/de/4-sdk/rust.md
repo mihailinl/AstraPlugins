@@ -163,6 +163,15 @@ laufenden Plugins zurück, und `try_ctx()` die fehlbare Version.
 Event-Subscription ist nicht auf `Host`: deklariere `subscribed_events()`,
 und der Runner besitzt den Stream (unten).
 
+`get_daemon_info` liefert die `PluginDaemonInfoResponse` des Daemons: `version`,
+`state`, `grpc_port`, `language` und `core_state`. **`state` ist der Daemon-Prozess und
+immer `"running"`; der Zustand des Sprachkerns ist `core_state`** — `"listening"`,
+solange das Mikrofon an ist und wartet, nicht `"ready"`. Es ist leer, solange das
+Plugin `state_changed` nicht in den `types` von `subscribe_events` erhalten hat, und
+leer, solange Astra gesperrt ist; `""` heißt also „nicht gesagt“, nie „gestoppt“.
+[Permissions](../3-reference/permissions.md#argumente) nennt die Wörter, die es
+benutzt.
+
 `Host` ist ein Trait, sodass ein Test `RecordingHost` einsetzen und prüfen
 kann, was dein Plugin Astra mitgeteilt hat.
 
@@ -299,6 +308,18 @@ Typisierte Events heute: `StateChangedEvent`, `CommandTriggeredEvent`,
 `CommandCompletedEvent`. Chat-Events sind ein anderer Stream —
 `on_conversation_event`, gespeist von der Firehose des Daemons, für
 `client`-Plugins.
+
+**Der Stream beginnt mit einer Momentaufnahme, nicht mit Stille.** Jede Subscription —
+die erste und jeder Reconnect, den der Runner für dich macht — beginnt mit
+`lock_state_changed` (`locked`, `passcode_set`), dann einem `state_changed`, dessen
+`previous` **gleich** `current` ist: dem Zustand des Sprachkerns jetzt. Beide
+bestehen dieselben Filter wie ein Live-Event, brauchen also jeweils ihren Namen in
+`types`, und solange Astra gesperrt ist, kommt nur das Sperr-Event. `on_state_changed`
+läuft deshalb beim Start einmal mit einem Zustand, der *kein Übergang* ist — prüfe
+`e.previous != e.current`, bevor du ihn als einen behandelst —, und
+`lock_state_changed`, das keinen typisierten Hook hat, erreicht `on_event`. Solange
+das Mikrofon an ist und wartet, steht der Kern in `listening`, nicht in `ready`.
+[Permissions](../3-reference/permissions.md#argumente) hat den Rest.
 
 `on_chat_sync` / `ChatSyncEvent` existieren nicht. Das Event wurde
 ausgemustert, und kein SDK hat die Methode; wenn du Code portierst, der es

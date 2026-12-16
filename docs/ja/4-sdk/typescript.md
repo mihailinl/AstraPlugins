@@ -162,6 +162,24 @@ if (require.main === module) app.run();
 **文字列**を取ります。`getConfig()`、`getDaemonInfo()`、
 `subscribeEvents()`、`getPluginId()` も `ctx.host` にあります。
 
+`ctx.host?.getDaemonInfo()` は `{ version, state, grpcPort, language, coreState }` で解決します。
+**`state` はデーモンのプロセスで、常に `"running"` です。音声コアの状態は `coreState` です** —
+マイクがオンで待機している間は `"ready"` ではなく `"listening"` です。プラグインが
+`subscribe_events` の `types` に `state_changed` を付与されていない場合や、Astra がロックされている
+間は空なので、`""` は「伝えられていない」を意味し、「stopped」ではありません。このフィールドより
+古い Astra はこれを送らないため、型では省略可能です。
+
+**イベントストリームは、沈黙ではなくスナップショットで始まります。** 型を `events.subscribe` に
+並べれば、SDK があなたの代わりに購読し、再接続します。どのサブスクリプションも — 最初のものも
+再接続のたびのものも — `lock_state_changed`(`locked`、`passcode_set`)で始まり、続いて `previous` が
+`current` と**等しい** `state_changed`、つまり今の音声コアの状態が届きます。どちらもライブの
+イベントと同じフィルターを通るので、それぞれ `types` に名前が必要で、Astra がロックされている間は
+ロックのイベントだけが届きます。そのため `events.on`(および `Plugin` のサブクラスの
+`onStateChanged`)は起動時に一度、*遷移ではない*状態で呼ばれます — 遷移として扱う前に
+`previous !== current` を確認してください — そして型付きフックを持たない `lock_state_changed` は、
+デーモン自身の snake_case のキーで `{ locked, passcode_set }` として `events.on` / `onEvent` に
+届きます。残りは[パーミッション](../3-reference/permissions.md#引数)にあります。
+
 `setVariable`、`pushToUi`、UI 呼び出し経路はすべて存在し、結びつけられて
 います; 古いドキュメントはそうではないと言っていましたが、それらは遅れて
 実装されたためです。

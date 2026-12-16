@@ -199,6 +199,15 @@ the running plugin's context, and `try_ctx()` the fallible version.
 subscription is not on `Host`: declare `subscribed_events()` and the runner owns
 the stream (below).
 
+`get_daemon_info` returns the daemon's `PluginDaemonInfoResponse`: `version`,
+`state`, `grpc_port`, `language` and `core_state`. **`state` is the daemon
+process and is always `"running"`; the voice core's state is `core_state`** —
+`"listening"` while the microphone is on and waiting, not `"ready"`. It is
+empty unless the plugin is granted `state_changed` in its `subscribe_events`
+`types`, and empty while Astra is locked, so `""` means "not told", never
+"stopped". [Permissions](../3-reference/permissions.md#arguments) has the words
+it uses.
+
 `speak` returns the daemon's answer, `proto::PluginSpeakResponse`: read
 `outcome()` — `PluginSpeechOutcome::Spoken`, `Stopped` (silence was asked for;
 **not an error**) or `NotSpoken`, whose `error` is the same `proto::PluginError`
@@ -394,6 +403,17 @@ astra::main!(Watcher::default());
 Typed events today: `StateChangedEvent`, `CommandTriggeredEvent`,
 `CommandCompletedEvent`. Chat events are a different stream —
 `on_conversation_event`, fed by the daemon's firehose, for `client` plugins.
+
+**The stream opens with a snapshot, not with silence.** Every subscription — the
+first, and each reconnect the runner makes for you — begins with
+`lock_state_changed` (`locked`, `passcode_set`), then a `state_changed` whose
+`previous` **equals** `current`: the voice core's state right now. Both pass the
+filters a live event passes, so each needs its name in `types`, and while Astra
+is locked only the lock event arrives. So `on_state_changed` runs once at start
+with a state that is *not a transition* — check `e.previous != e.current` before
+treating it as one — and `lock_state_changed`, which has no typed hook, reaches
+`on_event`. The core is in `listening`, not `ready`, while the microphone is on
+and waiting. [Permissions](../3-reference/permissions.md#arguments) has the rest.
 
 `on_chat_sync` / `ChatSyncEvent` do not exist. The event was retired and no SDK
 has the method; if you are porting code that used it, use `is_client()` plus
