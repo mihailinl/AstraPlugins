@@ -130,7 +130,7 @@ sigue.** Una suscripción empieza con una instantánea de lo que es cierto ahora
 igual a `current`. Cada uno pasa las mismas comprobaciones que un evento en vivo — los
 `types` concedidos, el filtro propio del plugin y el filtro de bloqueo, que retiene
 `state_changed` mientras Astra está bloqueado. Un `state_changed` con dos estados
-iguales dice cómo están las cosas; nunca es una transición.
+iguales dice cómo están las cosas; nunca es una transición. La instantánea existe desde Astra 0.2.9; en 0.2.8 un stream empieza en silencio.
 
 ### 1.2 Los ids desconocidos se conservan, no se rechazan
 
@@ -199,7 +199,7 @@ Su quinto campo, `core_state`, sí revela algo que la respuesta de registro no t
 el estado del núcleo de voz—, así que no es libre: se rellena solo para un plugin que
 podría leer lo mismo de su stream `SubscribeEvents` (§1.1), es decir, uno con
 `state_changed` concedido mientras Astra no está bloqueado, y es la cadena vacía para
-cualquier otro. `state` es el proceso del daemon y es siempre `running`.
+cualquier otro. `state` es el proceso del daemon y es siempre `running`. `core_state` existe desde Astra 0.2.9; en 0.2.8 el campo no existe y se lee como la cadena vacía.
 
 **`client_session_token` se emite a cada plugin.** El token es
 *autenticación* (quién llama), no *autorización* (qué puede hacer).

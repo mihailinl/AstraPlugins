@@ -167,7 +167,7 @@ siempre `"running"`; el estado del núcleo de voz es `core_state`** — `"listen
 mientras el micrófono está encendido y esperando, no `"ready"`. Está vacío salvo que
 el plugin tenga concedido `state_changed` en los `types` de `subscribe_events`, y vacío
 mientras Astra está bloqueado, así que `""` significa «no se dijo», nunca «detenido».
-[Permisos](../3-reference/permissions.md#argumentos) da las palabras que usa.
+[Permisos](../3-reference/permissions.md#argumentos) da las palabras que usa. `core_state` existe desde Astra 0.2.9; en 0.2.8 el campo no existe y se lee como `""`.
 
 `Host` es un trait, así que una prueba puede sustituir `RecordingHost` y
 verificar lo que tu plugin le dijo a Astra.
@@ -302,7 +302,7 @@ Eventos tipados hoy: `StateChangedEvent`, `CommandTriggeredEvent`,
 `on_conversation_event`, alimentado por la manguera (firehose) del daemon,
 para plugins `client`.
 
-**El stream se abre con una instantánea, no con silencio.** Toda suscripción — la
+**El stream se abre con una instantánea, no con silencio.** **Desde Astra 0.2.9; en 0.2.8 el stream empieza en silencio — espera eventos.** Toda suscripción — la
 primera y cada reconexión que el runner hace por ti — empieza con `lock_state_changed`
 (`locked`, `passcode_set`), luego un `state_changed` cuyo `previous` es **igual a**
 `current`: el estado del núcleo de voz ahora mismo. Ambos pasan los mismos filtros que

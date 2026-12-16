@@ -2048,6 +2048,9 @@ pub trait PluginCapability: Send + Sync + 'static {
     /// `previous != current` before treating a call as a change. The core is in
     /// `listening`, not `ready`, while the microphone is on and waiting.
     /// Needs `state_changed` in the `subscribe_events` types.
+    ///
+    /// **The snapshot is from Astra 0.2.9.** On 0.2.8 the stream starts silent —
+    /// wait for events.
     async fn on_state_changed(
         &self,
         _ctx: &PluginContext,

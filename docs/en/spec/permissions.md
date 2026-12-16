@@ -123,7 +123,7 @@ A subscription begins with a snapshot of what is true now: `lock_state_changed`
 `current`. Each passes the same checks as a live event — the granted `types`, the
 plugin's own filter, and the lock filter, which holds `state_changed` back while
 Astra is locked. A `state_changed` whose two states are equal is a statement of
-where things stand, never a transition.
+where things stand, never a transition. The snapshot is from Astra 0.2.9; on 0.2.8 a stream starts silent.
 
 ### 1.2 Unknown ids are kept, not refused
 
@@ -187,7 +187,7 @@ Its fifth field, `core_state`, does disclose something the register response did
 not carry — the voice core's state — so it is not free: it is filled in only for
 a plugin that could read the same from its `SubscribeEvents` stream (§1.1), that
 is one granted `state_changed` while Astra is not locked, and is the empty
-string for any other. `state` is the daemon process and is always `running`.
+string for any other. `state` is the daemon process and is always `running`. `core_state` is from Astra 0.2.9; on 0.2.8 the field is absent and reads as the empty string.
 
 **`client_session_token` is issued to every plugin.** The token is
 *authentication* (who is calling), not *authorization* (what they may do).

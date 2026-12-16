@@ -207,9 +207,9 @@ voice core's state is `coreState`** — `"listening"` while the microphone is on
 and waiting, not `"ready"`. It is empty unless the plugin is granted
 `state_changed` in its `subscribe_events` `types`, and empty while Astra is
 locked, so `""` means "not told", never "stopped". It is optional in the type
-because an Astra older than the field does not send it.
+because an Astra older than the field does not send it. `coreState` is from Astra 0.2.9; on 0.2.8 the field is absent and reads as `""`.
 
-**An event stream opens with a snapshot, not with silence.** List your types in
+**An event stream opens with a snapshot, not with silence.** **From Astra 0.2.9; on 0.2.8 the stream starts silent — wait for events.** List your types in
 `events.subscribe` and the SDK subscribes and reconnects for you. Every
 subscription — the first, and each reconnect — begins with `lock_state_changed`
 (`locked`, `passcode_set`), then a `state_changed` whose `previous` **equals**

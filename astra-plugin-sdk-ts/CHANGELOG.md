@@ -36,6 +36,10 @@ are removable in.
 
 ### Changed (Astra `28c5682b3` — #782)
 
+**The snapshot and `core_state` are from Astra 0.2.9.** On 0.2.8 the stream starts
+silent — wait for events — and `core_state` is absent (it reads as `""`). A plugin that
+needs the snapshot can set `min_astra_version = "0.2.9"`.
+
 - **A subscription opens with what is true now.** `subscribeEvents` used to say
   nothing until something changed, so a plugin waiting for "the core is ready and
   Astra is unlocked" waited for ever: with the microphone idle nothing changes,
@@ -54,10 +58,12 @@ are removable in.
   `subscribe_events` types, and empty while Astra is locked — the stream's own
   rule. `state` is the daemon process and is always `"running"`; it never was
   the voice core's, and a plugin that read it as such now finds `running` for ever.
-- **While the microphone is on and idle, the core is in `listening`, not
-  `ready`.** Astra starts in `ready` and moves to `listening` when its
+- **`ready` is not "idle".** While the microphone is on and waiting, the core is
+  in `listening`: Astra starts in `ready` and moves to `listening` when its
   microphone opens, so a plugin that waits for `ready` to mean "idle, waiting
-  for the user" is waiting for the wrong word.
+  for the user" is waiting for the wrong word. This is not new in #782 — Astra
+  0.2.8 already behaves so — and is written down now because the snapshot hands
+  a plugin the core's state the moment it subscribes.
 - Documented in [`docs/en/3-reference/permissions.md`](../docs/en/3-reference/permissions.md),
   the SDK pages and the docstrings of `getDaemonInfo`, `subscribeEvents` and
   `onStateChanged`.

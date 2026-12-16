@@ -62,7 +62,7 @@
 `types` 里被授予了 `state_changed`，并且 Astra 没有被锁定。其他任何人拿到的都是空字符串，
 而不是猜测；早于该字段的 Astra 也会给出空字符串，所以它的意思是“没有告诉你”，而不是
 “已停止”。**`state` 不是 `core_state`。** `state` 是守护进程本身，永远是 `running`，所以
-把它当作语音核心的状态来读的人，会永远读到 `running`。
+把它当作语音核心的状态来读的人，会永远读到 `running`。`core_state` 自 Astra 0.2.9 起才有；在 0.2.8 上该字段不存在，读出来是 `""`。
 
 ## 十四个 id
 
@@ -289,6 +289,10 @@ fire_trigger = { reason = "Fires meeting_summarised when a summary is ready" }
 
 1. `lock_state_changed`，带有 `locked` 和 `passcode_set`；
 2. `state_changed`，其 `previous` **等于** `current`——语音核心此刻的状态。
+
+**自 Astra 0.2.9 起；在 0.2.8 上事件流一开始是静默的——请等待事件。** 那里没有快照，
+`core_state` 也不存在。需要快照的插件可以设置 `min_astra_version = "0.2.9"`；必须同时在两者上
+运行的插件则等待事件。
 
 快照要通过与实时事件相同的检查：授予你的 `types`、你的插件发送的过滤器，以及锁定过滤器。
 `types` 里没有 `lock_state_changed` 就没有锁定事件，没有 `state_changed` 就没有状态事件，而且

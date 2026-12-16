@@ -991,7 +991,8 @@ export abstract class Plugin {
    * subscription opens with a snapshot — a `state_changed` whose `previous`
    * equals `current`, the state the core is in now — and again after every
    * reconnect, so compare the two before acting on a change. Needs
-   * `state_changed` in {@link subscribedEvents}.
+   * `state_changed` in {@link subscribedEvents}. From Astra 0.2.9; on 0.2.8 the
+   * stream starts silent — wait for events.
    */
   async onStateChanged(_event: StateChangedEvent): Promise<void> {}
 

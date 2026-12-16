@@ -130,9 +130,9 @@ def test_the_tool_is_registered_under_the_name_the_daemon_uses():
 `grpc_port`、`language` 和 `core_state`。**`state` 是守护进程本身，永远是 `"running"`；语音核心的
 状态是 `core_state`**——麦克风开启并等待时是 `"listening"`，而不是 `"ready"`。除非插件在
 `subscribe_events` 的 `types` 里被授予了 `state_changed`，否则它是空的；Astra 被锁定期间它也是
-空的，所以 `""` 的意思是“没有告诉你”，而不是“已停止”。
+空的，所以 `""` 的意思是“没有告诉你”，而不是“已停止”。`core_state` 自 Astra 0.2.9 起才有；在 0.2.8 上该字段不存在，读出来是 `""`。
 
-**事件流以快照开头，而不是以沉默开头。** 把你的类型列在 `subscribed_events()` 里，SDK 就会替你
+**事件流以快照开头，而不是以沉默开头。** **自 Astra 0.2.9 起；在 0.2.8 上事件流一开始是静默的——请等待事件。** 把你的类型列在 `subscribed_events()` 里，SDK 就会替你
 订阅并重连。每一次订阅——第一次，以及每一次重连——都以 `lock_state_changed`（`locked`、
 `passcode_set`）开头，随后是一个 `previous` **等于** `current` 的 `state_changed`：语音核心此刻的
 状态。两者通过与实时事件相同的过滤器，所以各自都需要在 `types` 里写上名字，而且 Astra 被锁定

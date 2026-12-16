@@ -206,7 +206,7 @@ process and is always `"running"`; the voice core's state is `core_state`** —
 empty unless the plugin is granted `state_changed` in its `subscribe_events`
 `types`, and empty while Astra is locked, so `""` means "not told", never
 "stopped". [Permissions](../3-reference/permissions.md#arguments) has the words
-it uses.
+it uses. `core_state` is from Astra 0.2.9; on 0.2.8 the field is absent and reads as `""`.
 
 `speak` returns the daemon's answer, `proto::PluginSpeakResponse`: read
 `outcome()` — `PluginSpeechOutcome::Spoken`, `Stopped` (silence was asked for;
@@ -404,7 +404,7 @@ Typed events today: `StateChangedEvent`, `CommandTriggeredEvent`,
 `CommandCompletedEvent`. Chat events are a different stream —
 `on_conversation_event`, fed by the daemon's firehose, for `client` plugins.
 
-**The stream opens with a snapshot, not with silence.** Every subscription — the
+**The stream opens with a snapshot, not with silence.** **From Astra 0.2.9; on 0.2.8 the stream starts silent — wait for events.** Every subscription — the
 first, and each reconnect the runner makes for you — begins with
 `lock_state_changed` (`locked`, `passcode_set`), then a `state_changed` whose
 `previous` **equals** `current`: the voice core's state right now. Both pass the

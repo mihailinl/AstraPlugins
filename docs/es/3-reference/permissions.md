@@ -72,7 +72,7 @@ podría leer lo mismo de su stream: tiene concedido `state_changed` en los `type
 nunca una suposición; una cadena vacía la dice también un Astra anterior al campo, así
 que significa «no se dijo», no «detenido». **`state` no es `core_state`.** `state` es
 el proceso del daemon y es siempre `running`, así que quien lo lea como el estado del
-núcleo de voz encuentra `running` para siempre.
+núcleo de voz encuentra `running` para siempre. `core_state` existe desde Astra 0.2.9; en 0.2.8 el campo no existe y se lee como `""`.
 
 ## Los catorce ids
 
@@ -302,6 +302,10 @@ en este orden:
 1. `lock_state_changed`, con `locked` y `passcode_set`;
 2. `state_changed`, con `previous` **igual a** `current` — el estado del núcleo de voz
    ahora mismo.
+
+**Desde Astra 0.2.9; en 0.2.8 el stream empieza en silencio — espera eventos.** Allí no
+hay instantánea y `core_state` no existe. Un plugin que necesita la instantánea puede fijar
+`min_astra_version = "0.2.9"`; uno que debe funcionar en ambas espera eventos.
 
 La instantánea pasa las mismas comprobaciones que un evento en vivo: los `types` que se
 te concedieron, el filtro que envía tu plugin y el filtro de bloqueo. Sin

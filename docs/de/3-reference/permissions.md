@@ -75,7 +75,7 @@ anderen bekommen einen leeren String, nie eine Vermutung; einen leeren String sa
 auch ein Astra, das älter ist als das Feld, er bedeutet also „nicht gesagt“, nicht
 „gestoppt“. **`state` ist nicht `core_state`.** `state` ist der Daemon-Prozess und
 immer `running`; wer es als Zustand des Sprachkerns liest, findet für immer
-`running`.
+`running`. `core_state` gibt es ab Astra 0.2.9; auf 0.2.8 fehlt das Feld und liest sich als `""`.
 
 ## Die vierzehn IDs
 
@@ -307,6 +307,11 @@ gesagt hätten, in dieser Reihenfolge:
 1. `lock_state_changed`, mit `locked` und `passcode_set`;
 2. `state_changed`, mit `previous` **gleich** `current` — dem Zustand des Sprachkerns
    jetzt.
+
+**Ab Astra 0.2.9; auf 0.2.8 beginnt der Stream still — warte auf Events.** Dort gibt es
+keine Momentaufnahme, und `core_state` fehlt. Ein Plugin, das die Momentaufnahme braucht,
+kann `min_astra_version = "0.2.9"` setzen; eines, das auf beiden laufen muss, wartet auf
+Events.
 
 Die Momentaufnahme besteht dieselben Prüfungen wie ein Live-Event: die dir erteilten
 `types`, den Filter, den dein Plugin sendet, und den Sperr-Filter. Ohne

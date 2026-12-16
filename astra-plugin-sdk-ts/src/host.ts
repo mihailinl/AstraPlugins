@@ -50,6 +50,8 @@ export interface DaemonInfo {
    * empty while Astra is locked. Empty is also what an Astra older than field 5 says, so
    * `""` means "not told", never "stopped". Optional in the type for that reason, and so
    * that a `DaemonInfo` literal written before the field still compiles.
+   *
+   * From Astra 0.2.9; on 0.2.8 the field is absent and reads as `""`.
    */
   coreState?: string;
 }
@@ -355,7 +357,8 @@ export interface Host {
   /**
    * Daemon event stream. Needs `subscribe_events`, which also filters the types.
    *
-   * **The stream opens with a snapshot**, not with silence: first
+   * **From Astra 0.2.9; on 0.2.8 the stream starts silent — wait for events.**
+   * From 0.2.9 the stream opens with a snapshot, not with silence: first
    * `lock_state_changed` (`locked`, `passcode_set`), then `state_changed` with
    * `previous === current` — the voice core's state now, which is not a
    * transition. Both pass the filters a live event passes (the granted types, the

@@ -64,7 +64,7 @@ plugin that could read the same from its stream: granted `state_changed` in
 string, never a guess; and the empty string is what an Astra older than the
 field says too, so it means "not told", not "stopped". **`state` is not
 `core_state`.** `state` is the daemon process and is always `running`, so
-reading it for the voice core's state finds `running` for ever.
+reading it for the voice core's state finds `running` for ever. `core_state` is from Astra 0.2.9; on 0.2.8 the field is absent and reads as `""`.
 
 ## The fourteen ids
 
@@ -556,6 +556,10 @@ have said it, in this order:
 1. `lock_state_changed`, with `locked` and `passcode_set`;
 2. `state_changed`, with `previous` **equal to** `current` — the voice core's
    state right now.
+
+**From Astra 0.2.9; on 0.2.8 the stream starts silent — wait for events.** There is no
+snapshot there, and `core_state` is absent. A plugin that needs the snapshot can set
+`min_astra_version = "0.2.9"`; one that has to run on both waits for events.
 
 The snapshot passes the same checks as a live event: the `types` you were
 granted, the filter your plugin sends, and the lock filter. Without

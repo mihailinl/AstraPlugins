@@ -364,7 +364,8 @@ class HostClient:
         plugin is granted ``state_changed`` in its ``subscribe_events`` types,
         and empty while Astra is locked (the rule the event stream's opening
         snapshot keeps). ``""`` means "not told" — an Astra older than the
-        field says it too — never "stopped".
+        field says it too — never "stopped". ``core_state`` is from Astra
+        0.2.9; on 0.2.8 the field is absent.
         """
         return await self._stub.GetDaemonInfo(
             plugin_pb2.Empty(), metadata=self._metadata
@@ -630,7 +631,9 @@ class HostClient:
     async def subscribe_events(self, event_types: list[str] | None = None, exclude_source_id: str = ""):
         """Subscribe to daemon events. Returns an async iterator.
 
-        **The stream opens with a snapshot**, not with silence: first
+        **From Astra 0.2.9; on 0.2.8 the stream starts silent — wait for
+        events.** From 0.2.9 the stream opens with a snapshot, not with
+        silence: first
         ``lock_state_changed`` (``locked``, ``passcode_set``), then
         ``state_changed`` with ``previous == current`` — the voice core's state
         now, which is not a transition. Both pass the filters a live event
