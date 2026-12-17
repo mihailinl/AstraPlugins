@@ -10565,6 +10565,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "sdkVersion": {
               "type": "string",
               "id": 8
+            },
+            "maxTokensZeroIsDefault": {
+              "type": "bool",
+              "id": 9
             }
           }
         },
@@ -12022,6 +12026,15 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "contextWindow": {
               "type": "uint32",
               "id": 3
+            },
+            "maxOutputTokens": {
+              "type": "uint32",
+              "id": 4
+            },
+            "reasoningEfforts": {
+              "rule": "repeated",
+              "type": "string",
+              "id": 5
             }
           }
         },

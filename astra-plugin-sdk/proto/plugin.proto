@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 8acbb41e8bdca0ea9de6c975b13ab00d8328381049e5bdd4057d1dbf93e048d8
+// surface-sha256: 903cda50864385044ec3650fcaeb98bddb9390f24bad06d0788bf11c5d9a213b
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -7009,6 +7009,16 @@ message PluginRegisterRequest {
     // semver. Never used to gate anything — `protocol_version` is the contract.
     string sdk_name = 7;
     string sdk_version = 8;
+
+    // The AI-provider half of the handshake: THIS PLUGIN reads
+    // `PluginAiCompleteRequest.max_tokens == 0` as "use your provider's default
+    // output limit" and never forwards a 0 upstream. Only a plugin that says so is
+    // ever sent 0; any other keeps getting a concrete number, because it may
+    // forward `max_tokens` as it is, and a 0 upstream is a 400. The request reaches
+    // the plugin author's own code, so an SDK sets this only when the author opts
+    // in, never on its own: a plugin rebuilt on a newer SDK with no change of its
+    // own must not start receiving 0. Read afresh at every registration.
+    bool max_tokens_zero_is_default = 9;
 }
 
 message PluginRegisterResponse {
@@ -7370,7 +7380,12 @@ message PluginSetVariableRequest {
 message PluginToolDef {
     string name = 1;
     string description = 2;
-    string parameters_json = 3;  // JSON Schema for parameters
+
+    // The JSON Schema of the tool's arguments. A tool the daemon offers a model
+    // (`PluginAiCompleteRequest.tools`) always carries one whose root is
+    // `"type": "object"`, never "". A plugin's own tool may leave it "" for a tool
+    // that takes no arguments.
+    string parameters_json = 3;
 
     // This tool wants the pictures the person attached to the message a call
     // answers (`PluginCallToolRequest.attachments`). Honoured only for a plugin
@@ -7859,6 +7874,12 @@ message PluginAiCompleteRequest {
     repeated PluginToolDef tools = 2;
     string system_prompt = 3;
     float temperature = 4;
+
+    // The most the reply may generate, never above the model's
+    // `PluginAiModelHints.max_output_tokens`: the person's own limit when they set
+    // one. With none set, a plugin whose registration declared
+    // `max_tokens_zero_is_default` is sent 0 = "use your provider's default limit;
+    // do NOT send 0 upstream", and any other plugin is sent 4096.
     uint32 max_tokens = 5;
     string model = 6;
 
@@ -7961,6 +7982,23 @@ message PluginAiModelHints {
     // The model's context window in tokens; 0 = unknown. Sizes how much history
     // Astra sends.
     uint32 context_window = 3;
+
+    // The most this model can generate in one reply, in tokens; 0 = unknown.
+    // `PluginAiCompleteRequest.max_tokens` is never above it. It is not sent as the
+    // default limit: a request asking for the model's whole output on top of a long
+    // prompt can exceed the context window, which an OpenAI-style endpoint refuses.
+    uint32 max_output_tokens = 4;
+
+    // The reasoning levels this model accepts, in the words
+    // `PluginAiCompleteRequest.reasoning_effort` carries: "off", "low", "medium",
+    // "high", "max". The spellings providers use are read as the nearest of those
+    // ("none" = "off", "minimal" = "low", "xhigh" = "max"); "auto" and a word Astra
+    // does not know are ignored. Strings, not an enum, for `reasoning_effort`'s
+    // reason. They are the levels the person can pick for this model and the ones a
+    // request's `reasoning_effort` is clamped to; a model that cannot reason at all
+    // lists just "off". Empty = not stated: Astra decides from the model's name, as
+    // for any model.
+    repeated string reasoning_efforts = 5;
 }
 
 // ── Actions ──

@@ -19,6 +19,25 @@ are removable in.
 
 ### Added
 
+- **Model hints: `maxOutputTokens` and `reasoningEfforts`, and an opt-in to `maxTokens` 0**
+  (Astra's `PluginAiModelHints` fields 4 and 5, `PluginRegisterRequest.max_tokens_zero_is_default`).
+  `AiModelHints.maxOutputTokens` is the most the model writes in one reply; Astra never asks for
+  more. `reasoningEfforts` lists the levels the person can pick for it, in the words
+  `AiCompleteRequest.reasoningEffort` carries (`AiReasoningEffort`: `"off" | "low" | "medium" |
+  "high" | "max"`); a model that cannot reason lists just `"off"`, and none listed leaves it to
+  Astra, which decides from the model's name as before. The words go on the wire as written, and
+  `astra-plugin test` fails on one Astra would ignore. A new opt-in, `ai: { maxTokensZeroIsDefault:
+  true }` in `plugin({...})` or `aiMaxTokensZeroIsDefault()` on a class, `false` by default: a
+  plugin whose `complete` leaves `max_tokens` out of the upstream request when `maxTokens` is `0`
+  sets it, and is then sent `0` ("use your provider's default limit") instead of 4096 when the
+  person set no limit, so a long reply (a whole file written through a tool call) is no longer cut
+  at 4096 tokens. The SDK never opts in for you, so a plugin that forwards `maxTokens` as it is
+  keeps receiving a number; an OpenAI-style API answers `max_tokens: 0` with a 400.
+  `HostClient.register` takes it as `maxTokensZeroIsDefault`, and the mock daemon's
+  `RegisterRecord` carries it.
+  Read by no Astra release yet: this proto is cut from an Astra change that is not on Astra's
+  `main` yet, and `ASTRA_PROTO.lock` moves when it lands. An Astra that predates the three fields
+  ignores them and keeps sending 4096.
 - **Native widgets** (`[capabilities] native_widgets`, `[[native_widgets]]`): widgets Astra
   draws on its taskbar and island from trees of GPUI's building blocks, with clicks and wheel
   turns coming back. `div`, `text`, `img`, `icon`, `canvas`, `progress`, `clock` with GPUI's

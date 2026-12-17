@@ -68,6 +68,8 @@ export interface WireAiModelHints {
   toolLoading: "" | "all";
   acceptsImages: boolean;
   contextWindow: number;
+  maxOutputTokens: number;
+  reasoningEfforts: string[];
 }
 
 /** Anything `Harness.create` accepts: a `Plugin`, or what `plugin()` returned. */

@@ -201,7 +201,14 @@ usable with no `conftest.py` at all.
   `AiModelHints`) is what Astra's model picker offers. Hints change only Astra's
   turns on that model, and only in a daemon built with `plugin-provider-slots`;
   a model that says `accepts_images` is sent up to 20 MiB of pictures, which
-  this SDK's capability server accepts (it receives up to 64 MiB).
+  this SDK's capability server accepts (it receives up to 64 MiB). Since 0.6.6
+  `AiModelHints` also takes `max_output_tokens` (the model's output cap) and
+  `reasoning_efforts` (the levels it offers, words from `REASONING_EFFORTS`),
+  and a plugin can opt in to `max_tokens` 0 by returning `True` from
+  `ai_max_tokens_zero_is_default()`: a request for which the person set no
+  limit then carries `0`, "your provider's default", which `ai_complete` must
+  leave out of the upstream request, instead of 4096. The SDK never opts in for
+  you, and no Astra release reads these three yet.
 - A tool marked `@tool("…", wants_attachments=True)` reads the pictures the
   person attached with `current_attachments()` — but no Astra release sends
   them yet: only a daemon built with `plugin-provider-slots` does, and only to

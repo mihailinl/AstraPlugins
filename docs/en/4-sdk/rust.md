@@ -92,11 +92,25 @@ arrives on `AiRequest::model`, and an empty one means your default. A model says
 how it wants to be driven with `AiModelInfo::with_hints(AiModelHints::new()…)`:
 `.accepts_images()` (the conversation's pictures then reach it, on
 `AiMessage::images` as `AiImage`s), `.all_tools()` (every tool in the request
-instead of Tool Search, while they fit a quarter of the window and 32k tokens)
-and `.with_context_window(n)`; `ai_provider_hints` covers every model without
-hints of its own. **Hints change only Astra's turns on that model, and only in a
-daemon built with the `plugin-provider-slots` feature** — anywhere else the
-model is driven like any other. A request to a model that reads pictures carries
+instead of Tool Search, while they fit a quarter of the window and 32k tokens),
+`.with_context_window(n)` (sizes the history), `.with_max_output_tokens(n)` (the
+most it writes in one reply; Astra never asks for more) and
+`.with_reasoning_efforts(&[AiReasoningEffort::Low, AiReasoningEffort::High])`
+(the levels the person can pick for it, in the words `AiRequest::reasoning_effort`
+carries: `Off`, `Low`, `Medium`, `High`, `Max`; a model that cannot reason lists
+just `Off`, and none listed leaves it to Astra, which decides from the model's
+name); `ai_provider_hints` covers every model without hints of its own. **Hints
+change only Astra's turns on that model, and only in a daemon built with the
+`plugin-provider-slots` feature** — anywhere else the model is driven like any
+other. `AiRequest::max_tokens` is the person's own limit, else 4096. A plugin
+whose `ai_complete` leaves the field out upstream when it is `0` says so with
+`fn ai_max_tokens_zero_is_default(&self) -> bool { true }` (a `#[hook]` under
+`#[astra::plugin]`), and is then sent `0` — "use your provider's default limit"
+— when the person set no limit, so a long reply is not cut at 4096 tokens.
+**Never send `0` upstream**: an OpenAI-style API answers `max_tokens: 0` with a
+400. The SDK never opts in for you. The opt-in and both hints are new in 0.7.7
+and read by no Astra release yet; an Astra that predates them ignores them. A
+request to a model that reads pictures carries
 up to `limits::PLUGIN_IMAGE_REQUEST_MAX_BYTES` (20 MiB) of them, so a plugin that
 states `accepts_images` must accept messages that large: the SDK's capability
 server receives up to `limits::PLUGIN_MAX_MESSAGE_BYTES` (64 MiB) since 0.7.5,

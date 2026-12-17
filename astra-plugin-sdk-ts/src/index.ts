@@ -202,6 +202,7 @@ export type {
   SttEvent,
   AiModelInfo,
   AiModelHints,
+  AiReasoningEffort,
   AiModelList,
   ActionResult,
   FieldDef,

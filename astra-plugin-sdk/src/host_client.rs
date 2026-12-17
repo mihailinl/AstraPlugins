@@ -78,11 +78,16 @@ impl BootstrapHostClient {
     ///
     /// Returns the authenticated [`HostClient`] together with the raw response
     /// (config, language, `client_session_token` for `DaemonClient`).
+    ///
+    /// `max_tokens_zero_is_default` is the plugin author's own answer
+    /// ([`PluginCapability::ai_max_tokens_zero_is_default`](crate::PluginCapability::ai_max_tokens_zero_is_default)),
+    /// never this SDK's.
     pub(crate) async fn register(
         self,
         port: u16,
         capabilities: Vec<String>,
         auth_token: String,
+        max_tokens_zero_is_default: bool,
     ) -> Result<(HostClient, proto::PluginRegisterResponse)> {
         let mut bootstrap = PluginHostServiceClient::new(self.channel.clone());
 
@@ -98,6 +103,10 @@ impl BootstrapHostClient {
                 protocol_version: crate::protocol::PROTOCOL_VERSION,
                 sdk_name: crate::protocol::SDK_NAME.to_string(),
                 sdk_version: crate::protocol::SDK_VERSION.to_string(),
+                // The daemon sends `max_tokens` 0 ("your provider's default") only to
+                // a plugin that says it reads it so; any other keeps getting 4096.
+                // Only the author can say it: the request reaches their own code.
+                max_tokens_zero_is_default,
             })
             .await
             .map_err(|s| rpc_failed("Register", s))?
@@ -954,7 +963,7 @@ mod tests {
             .await
             .expect("bootstrap connect");
         let (host, resp) = bootstrap
-            .register(1234, vec!["tools".into()], "spawn-token".into())
+            .register(1234, vec!["tools".into()], "spawn-token".into(), false)
             .await
             .expect("register");
         assert_eq!(resp.client_session_token, TOKEN);
@@ -1053,7 +1062,7 @@ mod tests {
             .await
             .expect("bootstrap connect");
         let (host, _) = bootstrap
-            .register(1234, vec!["tools".into()], "spawn-token".into())
+            .register(1234, vec!["tools".into()], "spawn-token".into(), false)
             .await
             .expect("register");
 
@@ -1119,7 +1128,7 @@ mod tests {
             .await
             .expect("bootstrap connect");
         let (host, _) = bootstrap
-            .register(1234, vec!["tools".into()], "spawn-token".into())
+            .register(1234, vec!["tools".into()], "spawn-token".into(), false)
             .await
             .expect("register");
 
@@ -1182,7 +1191,7 @@ mod tests {
             .await
             .expect("bootstrap connect");
         let (host, _) = bootstrap
-            .register(1234, vec!["tools".into()], "spawn-token".into())
+            .register(1234, vec!["tools".into()], "spawn-token".into(), false)
             .await
             .expect("register");
 
@@ -1213,7 +1222,7 @@ mod tests {
             .await
             .expect("bootstrap connect");
         bootstrap
-            .register(1234, vec!["tools".into()], "spawn-token".into())
+            .register(1234, vec!["tools".into()], "spawn-token".into(), true)
             .await
             .expect("register");
 
@@ -1221,6 +1230,9 @@ mod tests {
         assert_eq!(req.protocol_version, crate::protocol::PROTOCOL_VERSION);
         assert_eq!(req.sdk_name, crate::protocol::SDK_NAME);
         assert_eq!(req.sdk_version, crate::protocol::SDK_VERSION);
+        // The author's opt-in (`ai_max_tokens_zero_is_default`) reaches the wire: the daemon
+        // sends `max_tokens` 0 only to a plugin that said it reads 0 as its provider's default.
+        assert!(req.max_tokens_zero_is_default);
 
         handle.abort();
     }
@@ -1248,7 +1260,7 @@ mod tests {
         // `match`, not `expect_err`: the Ok half is `(HostClient, …)`, which is
         // not `Debug` — deliberately, it holds a session token.
         let err = match bootstrap
-            .register(1234, vec!["tools".into()], "spawn-token".into())
+            .register(1234, vec!["tools".into()], "spawn-token".into(), false)
             .await
         {
             Ok(_) => panic!("a daemon at floor 2 must refuse an SDK at 1"),
@@ -1293,7 +1305,7 @@ mod tests {
             .await
             .expect("bootstrap connect");
         let (host, resp) = bootstrap
-            .register(1234, vec!["tools".into()], "spawn-token".into())
+            .register(1234, vec!["tools".into()], "spawn-token".into(), false)
             .await
             .expect("a pre-handshake daemon must be served, not refused");
         assert_eq!(resp.protocol_version, 0, "it reported no protocol");

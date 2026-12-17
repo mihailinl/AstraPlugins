@@ -289,15 +289,26 @@ pub fn generate_main_rs(name: &str, capabilities: &[&str]) -> String {
             r#"    /// The models Astra's model picker offers, and the default one. The model
     /// the person picks arrives on `req.model` ("" = the default). A model's
     /// hints say how it wants to be driven: `demo-vision` reads pictures, so
-    /// Astra sends the conversation's images to it on `message.images` — only
-    /// a daemon built with `plugin-provider-slots` reads hints.
+    /// Astra sends the conversation's images to it on `message.images`; it can
+    /// write up to 16k tokens in one reply, and the person picks one of three
+    /// reasoning levels for it. Only a daemon built with `plugin-provider-slots`
+    /// reads hints.
     #[hook]
     async fn ai_models(&self) -> (Vec<AiModelInfo>, String) {
         (
             vec![
                 AiModelInfo::new("demo-1", "Demo Model"),
-                AiModelInfo::new("demo-vision", "Demo Vision")
-                    .with_hints(AiModelHints::new().accepts_images().with_context_window(128_000)),
+                AiModelInfo::new("demo-vision", "Demo Vision").with_hints(
+                    AiModelHints::new()
+                        .accepts_images()
+                        .with_context_window(128_000)
+                        .with_max_output_tokens(16_384)
+                        .with_reasoning_efforts(&[
+                            AiReasoningEffort::Low,
+                            AiReasoningEffort::Medium,
+                            AiReasoningEffort::High,
+                        ]),
+                ),
             ],
             "demo-1".into(),
         )
@@ -312,8 +323,19 @@ pub fn generate_main_rs(name: &str, capabilities: &[&str]) -> String {
         _req: AiRequest,
         chunks: tokio::sync::mpsc::Sender<AiChunk>,
     ) -> anyhow::Result<()> {
+        // TODO: stream from your model instead. `req.max_tokens` is 0 when the
+        // person set no limit (see the hook below): leave `max_tokens` out of
+        // the upstream request then, never send 0.
         chunks.send(AiChunk::text("Hello from the plugin!")).await?;
         Ok(())
+    }
+
+    /// This plugin reads `req.max_tokens == 0` as "use the provider's default
+    /// limit" and never sends 0 upstream, so Astra sends 0 when the person set
+    /// no limit, instead of 4096. Keep it only while `ai_complete` does.
+    #[hook]
+    fn ai_max_tokens_zero_is_default(&self) -> bool {
+        true
     }"#,
         ));
     }

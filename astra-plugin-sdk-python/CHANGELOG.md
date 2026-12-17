@@ -19,6 +19,27 @@ are removable in.
 
 ### Added
 
+- **Model hints: `max_output_tokens` and `reasoning_efforts`, and an opt-in to `max_tokens` 0**
+  (Astra's `PluginAiModelHints` fields 4 and 5, `PluginRegisterRequest.max_tokens_zero_is_default`).
+  `AiModelHints.max_output_tokens` is the most the model writes in one reply; Astra never asks for
+  more. `reasoning_efforts` lists the levels the person can pick for it, in the words
+  `AiCompleteRequest.reasoning_effort` carries (`REASONING_EFFORTS`: `"off"`, `"low"`, `"medium"`,
+  `"high"`, `"max"`); a model that cannot reason lists just `"off"`, and none listed leaves it to
+  Astra, which decides from the model's name as before. The words go on the wire as written: Astra
+  reads them case-insensitively and takes a provider's spelling as the nearest level (`"none"`,
+  `"minimal"`, `"xhigh"`), and `astra-plugin test` fails on a word it would ignore. A new method,
+  `Plugin.ai_max_tokens_zero_is_default()`, `False` by default: a plugin whose `ai_complete` leaves
+  `max_tokens` out of the upstream request when it is `0` returns `True`, and is then sent `0`
+  ("use your provider's default limit") instead of 4096 when the person set no limit, so a long
+  reply (a whole file written through a tool call) is no longer cut at 4096 tokens. The SDK never
+  opts in for you, so a plugin that forwards `max_tokens` as it is keeps receiving a number; an
+  OpenAI-style API answers `max_tokens: 0` with a 400. Only `True` itself opts in, and an
+  `async def` override is awaited first: a coroutine is truthy, so `async def …: return False`
+  read as-is would have opted in. `HostClientBootstrap.register` takes it as the keyword
+  `max_tokens_zero_is_default`.
+  Read by no Astra release yet: this proto is cut from an Astra change that is not on Astra's
+  `main` yet, and `ASTRA_PROTO.lock` moves when it lands. An Astra that predates the three fields
+  ignores them and keeps sending 4096.
 - **Native widgets** (`[capabilities] native_widgets`, `[[native_widgets]]`): widgets Astra
   draws on its taskbar and island from trees of GPUI's building blocks, with clicks and wheel
   turns coming back. `astra_plugin_sdk.native_widget`: `div`, `text`, `img`, `icon`, `canvas`,

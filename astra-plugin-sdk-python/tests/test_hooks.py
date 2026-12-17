@@ -24,6 +24,7 @@ from astra_plugin_sdk import (
     AudioChunk,
     NotConfigured,
     Plugin,
+    REASONING_EFFORTS,
     SttLoadState,
     SttLoadStatus,
 )
@@ -212,7 +213,14 @@ class AiGetModelsTest(unittest.TestCase):
                         AiModelInfo(
                             "vision",
                             "Vision",
-                            hints=AiModelHints(accepts_images=True, context_window=128_000),
+                            hints=AiModelHints(
+                                accepts_images=True,
+                                context_window=128_000,
+                                max_output_tokens=32_768,
+                                # As written: Astra reads the words ("xhigh" = "max"),
+                                # and `astra-plugin test` names one it would ignore.
+                                reasoning_efforts=["off", "low", "xhigh", "ludicrous"],
+                            ),
                         ),
                         AiModelInfo("text", "Text"),
                     ],
@@ -226,6 +234,10 @@ class AiGetModelsTest(unittest.TestCase):
         self.assertTrue(wire.models[0].HasField("hints"))
         self.assertTrue(wire.models[0].hints.accepts_images)
         self.assertEqual(wire.models[0].hints.context_window, 128_000)
+        self.assertEqual(wire.models[0].hints.max_output_tokens, 32_768)
+        self.assertEqual(
+            list(wire.models[0].hints.reasoning_efforts), ["off", "low", "xhigh", "ludicrous"]
+        )
         self.assertEqual(wire.models[0].hints.tool_loading, "")
         # Absent, not an empty message: absent is "the provider's hints".
         self.assertFalse(wire.models[1].HasField("hints"))
@@ -235,7 +247,12 @@ class AiGetModelsTest(unittest.TestCase):
         # And back: the dataclass reads what it wrote.
         self.assertEqual(
             AiModelList.from_proto(wire).models[0].hints,
-            AiModelHints(accepts_images=True, context_window=128_000),
+            AiModelHints(
+                accepts_images=True,
+                context_window=128_000,
+                max_output_tokens=32_768,
+                reasoning_efforts=["off", "low", "xhigh", "ludicrous"],
+            ),
         )
 
     def test_the_old_tuple_still_works_and_a_three_tuple_carries_provider_hints(self):
@@ -267,9 +284,16 @@ class AiGetModelsTest(unittest.TestCase):
         self.assertEqual(wire.default_model, "b")
 
     def test_an_unknown_tool_loading_is_sent_as_astra_decides(self):
-        wire = AiModelHints(tool_loading="everything", context_window=-5).to_proto()
+        wire = AiModelHints(
+            tool_loading="everything", context_window=-5, max_output_tokens=-1
+        ).to_proto()
         self.assertEqual(wire.tool_loading, "")
         self.assertEqual(wire.context_window, 0)
+        self.assertEqual(wire.max_output_tokens, 0)
+        self.assertEqual(list(wire.reasoning_efforts), [], "none listed = not stated")
+        # A lone word is one level, not its letters.
+        self.assertEqual(list(AiModelHints(reasoning_efforts="high").to_proto().reasoning_efforts), ["high"])
+        self.assertEqual(REASONING_EFFORTS, ("off", "low", "medium", "high", "max"))
 
     def test_a_plugin_with_no_list_answers_an_empty_one(self):
         wire = self.answer(Plugin())

@@ -221,13 +221,27 @@ function audioChunkWire(chunk: AudioChunk) {
 
 /** One model hint as the wire spells it; a `toolLoading` the SDK does not know is sent as `""`. */
 function aiModelHintsWire(hints: AiModelHints) {
-  const window = Number(hints.contextWindow ?? 0);
   return {
     toolLoading: hints.toolLoading === "all" ? "all" : "",
     acceptsImages: !!hints.acceptsImages,
-    // A uint32 on the wire: anything protobufjs could not encode is "unknown".
-    contextWindow: Number.isFinite(window) ? Math.max(0, Math.min(0xffffffff, Math.trunc(window))) : 0,
+    contextWindow: uint32OrUnknown(hints.contextWindow),
+    maxOutputTokens: uint32OrUnknown(hints.maxOutputTokens),
+    // As written: the daemon reads the words, and `astra-plugin test` names one it
+    // would ignore. Dropping it here would hide it from both.
+    reasoningEfforts: words(hints.reasoningEfforts),
   };
+}
+
+/** A list of strings; a lone string (from untyped JavaScript) is one word, not its letters. */
+function words(value: unknown): string[] {
+  if (value === undefined || value === null || value === "") return [];
+  return Array.isArray(value) ? value.map(String) : [String(value)];
+}
+
+/** A uint32 on the wire: anything protobufjs could not encode is "unknown" (0). */
+function uint32OrUnknown(value: number | undefined): number {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? Math.max(0, Math.min(0xffffffff, Math.trunc(n))) : 0;
 }
 
 /**
@@ -510,6 +524,7 @@ export abstract class Plugin {
             port,
             capabilities,
             authToken: args.authToken,
+            maxTokensZeroIsDefault: this.aiMaxTokensZeroIsDefault() === true,
           });
           this.host = host;
 
@@ -787,9 +802,34 @@ export abstract class Plugin {
    *   yield { toolCall: { id: "1", name: "get_time", argumentsJson: "{}" } };
    * }
    * ```
+   *
+   * `req.maxTokens` is the person's own limit, else 4096 — or `0` once
+   * `aiMaxTokensZeroIsDefault()` answers `true`. `0` means "use your provider's
+   * default limit": leave the field out upstream, never send `0`.
    */
   aiComplete(_request: AiCompleteRequest): AsyncIterable<AiChunk | string> {
     throw new HookUnimplemented("this plugin is not an AI provider");
+  }
+
+  /**
+   * Whether `aiComplete` reads `request.maxTokens === 0` as "use my provider's
+   * default limit" and leaves the field out upstream. Return `true` only once
+   * it does:
+   *
+   * ```typescript
+   * const body = { model: req.model, messages, ...(req.maxTokens > 0 ? { max_tokens: req.maxTokens } : {}) };
+   * ```
+   *
+   * Sent once, at registration. With it, a request for which the person set no
+   * limit arrives with `maxTokens` 0 and the reply can be as long as the model
+   * allows — a whole file written through a tool call is not cut at 4096
+   * tokens. Without it (`false`, the default) such a request arrives with 4096,
+   * as before. The SDK never answers `true` for you: a plugin that forwards
+   * `maxTokens` as it is would send 0 upstream, and an OpenAI-style API answers
+   * that with a 400. An Astra that predates this ignores it and sends 4096.
+   */
+  aiMaxTokensZeroIsDefault(): boolean {
+    return false;
   }
 
   /**

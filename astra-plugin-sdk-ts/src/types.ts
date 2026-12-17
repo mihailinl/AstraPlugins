@@ -93,7 +93,32 @@ export interface AiModelHints {
   acceptsImages?: boolean;
   /** The model's context window in tokens; 0 or absent = unknown. */
   contextWindow?: number;
+  /**
+   * The most this model can generate in one reply, in tokens; 0 or absent =
+   * unknown. Astra never asks for more: `AiCompleteRequest.maxTokens` is lowered
+   * to it. It is not sent as the default limit — a request asking for the
+   * model's whole output on top of a long prompt can overflow the context
+   * window, which an OpenAI-style API refuses.
+   */
+  maxOutputTokens?: number;
+  /**
+   * The reasoning levels this model accepts, in the words
+   * `AiCompleteRequest.reasoningEffort` carries: `"off"`, `"low"`, `"medium"`,
+   * `"high"`, `"max"`. They are the levels the person can pick for this model
+   * and the ones a request is clamped to; a model that cannot reason at all
+   * lists just `"off"`. Absent or empty = not stated: Astra decides from the
+   * model's name, as for any model. Sent as written; a word Astra does not know
+   * is ignored there, and `astra-plugin test` fails on it.
+   */
+  reasoningEfforts?: AiReasoningEffort[];
 }
+
+/**
+ * A reasoning level a model can declare in `AiModelHints.reasoningEfforts`,
+ * lowest first. The spellings providers use map onto these: OpenAI's `"none"`
+ * is `"off"`, `"minimal"` is `"low"` and `"xhigh"` is `"max"`.
+ */
+export type AiReasoningEffort = "off" | "low" | "medium" | "high" | "max";
 
 /** One model an AI-provider plugin offers in Astra's model picker. */
 export interface AiModelInfo {
@@ -318,6 +343,16 @@ export interface AiCompleteRequest {
   tools: ToolDef[];
   systemPrompt: string;
   temperature: number;
+  /**
+   * The most the reply may generate: the person's own limit when they set one,
+   * else 4096 — or `0` for a plugin whose `aiMaxTokensZeroIsDefault()` answers
+   * `true` (`ai.maxTokensZeroIsDefault` in `plugin({...})`). A number is never
+   * above the model's `AiModelHints.maxOutputTokens`. **`0` means "use your
+   * provider's default limit": leave the field out of the upstream request,
+   * never send `0`** (an OpenAI-style API answers `max_tokens: 0` with a 400;
+   * Anthropic's needs a positive number, so send the model's own maximum
+   * there). An Astra that predates the opt-in sends 4096.
+   */
   maxTokens: number;
   /** The model the person picked from `aiGetModels`' list (or typed); `""` = your `defaultModel`. */
   model: string;

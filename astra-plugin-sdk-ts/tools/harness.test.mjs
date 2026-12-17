@@ -485,7 +485,18 @@ test("AiGetModels carries each model's hints, the provider's hints, and absence 
         asked += 1;
         return {
           models: [
-            { id: "vision", name: "Vision", hints: { acceptsImages: true, contextWindow: 128000 } },
+            {
+              id: "vision",
+              name: "Vision",
+              hints: {
+                acceptsImages: true,
+                contextWindow: 128000,
+                maxOutputTokens: 32768,
+                // As written: the daemon reads the words, and `astra-plugin test` names one
+                // ("ludicrous") it would ignore.
+                reasoningEfforts: ["low", "high", "ludicrous"],
+              },
+            },
             { id: "text", name: "Text" },
           ],
           defaultModel: "text",
@@ -501,10 +512,22 @@ test("AiGetModels carries each model's hints, the provider's hints, and absence 
   assert.deepEqual(list.models[0], {
     id: "vision",
     name: "Vision",
-    hints: { toolLoading: "", acceptsImages: true, contextWindow: 128000 },
+    hints: {
+      toolLoading: "",
+      acceptsImages: true,
+      contextWindow: 128000,
+      maxOutputTokens: 32768,
+      reasoningEfforts: ["low", "high", "ludicrous"],
+    },
   });
   assert.equal(list.models[1].hints, null, "absent = the provider's hints, never an empty message");
-  assert.deepEqual(list.providerHints, { toolLoading: "all", acceptsImages: false, contextWindow: 0 });
+  assert.deepEqual(list.providerHints, {
+    toolLoading: "all",
+    acceptsImages: false,
+    contextWindow: 0,
+    maxOutputTokens: 0,
+    reasoningEfforts: [],
+  });
 
   // A plain list works too, and a provider that states no hints sends none.
   const plain = plugin({

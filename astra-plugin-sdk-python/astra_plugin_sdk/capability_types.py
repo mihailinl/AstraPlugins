@@ -214,6 +214,10 @@ class VoiceInfo(_CapabilityType):
 
 # ── AI provider ──────────────────────────────────────────────────────────────
 
+#: The reasoning levels a model may declare in `AiModelHints.reasoning_efforts`,
+#: lowest first: the words ``AiCompleteRequest.reasoning_effort`` carries.
+REASONING_EFFORTS = ("off", "low", "medium", "high", "max")
+
 
 @dataclass
 class AiModelHints(_CapabilityType):
@@ -241,6 +245,23 @@ class AiModelHints(_CapabilityType):
     accepts_images: bool = False
     #: The model's context window in tokens; 0 = unknown.
     context_window: int = 0
+    #: The most this model can generate in one reply, in tokens; 0 = unknown.
+    #: Astra never asks for more: ``AiCompleteRequest.max_tokens`` is lowered to
+    #: it. It is not sent as the default limit — a request asking for the
+    #: model's whole output on top of a long prompt can overflow the context
+    #: window, which an OpenAI-style API refuses.
+    max_output_tokens: int = 0
+    #: The reasoning levels this model accepts, from `REASONING_EFFORTS`:
+    #: ``"off"``, ``"low"``, ``"medium"``, ``"high"``, ``"max"`` — the words
+    #: ``AiCompleteRequest.reasoning_effort`` carries. They are the levels the
+    #: person can pick for this model and the ones a request is clamped to; a
+    #: model that cannot reason at all lists just ``"off"``. Empty = not stated:
+    #: Astra decides from the model's name, as for any model. Astra reads the
+    #: words case-insensitively, and the spellings providers use as the nearest
+    #: level (``"none"`` = ``"off"``, ``"minimal"`` = ``"low"``, ``"xhigh"`` =
+    #: ``"max"``); a word it does not know is ignored, and ``astra-plugin test``
+    #: fails on it.
+    reasoning_efforts: "list[str]" = field(default_factory=list)
 
     def to_proto(self) -> Any:
         return plugin_pb2.PluginAiModelHints(
@@ -249,6 +270,10 @@ class AiModelHints(_CapabilityType):
             tool_loading="all" if self.tool_loading == "all" else "",
             accepts_images=bool(self.accepts_images),
             context_window=max(0, min(int(self.context_window or 0), 0xFFFFFFFF)),
+            max_output_tokens=max(0, min(int(self.max_output_tokens or 0), 0xFFFFFFFF)),
+            # As written: Astra reads the words, and `astra-plugin test` names one
+            # it would ignore. Dropping it here would hide it from both.
+            reasoning_efforts=_words(self.reasoning_efforts),
         )
 
     @classmethod
@@ -257,7 +282,18 @@ class AiModelHints(_CapabilityType):
             tool_loading=msg.tool_loading,
             accepts_images=msg.accepts_images,
             context_window=msg.context_window,
+            max_output_tokens=msg.max_output_tokens,
+            reasoning_efforts=list(msg.reasoning_efforts),
         )
+
+
+def _words(value: Any) -> "list[str]":
+    """A list of strings; a lone string is one word, not its letters."""
+    if not value:
+        return []
+    if isinstance(value, str):
+        return [value]
+    return [str(v) for v in value]
 
 
 def _hints(value: Any, hook: str) -> "AiModelHints | None":

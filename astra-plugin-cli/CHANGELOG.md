@@ -32,6 +32,15 @@ reads to find out how to get the tool.
 
 ### Added
 
+- **AI providers: the two new model hints and the `max_tokens` opt-in.** `astra-plugin test`
+  fails on a `reasoning_efforts` word Astra would ignore, read as Astra reads it (any case, a
+  provider's spelling such as `xhigh` as the nearest level; `auto` is not a level), says on the
+  `Registered:` line when a plugin opted in to `max_tokens` 0, and sends such a plugin
+  `max_tokens: 0` in its `AiComplete` probe, as Astra does when the person set no limit (16 to any
+  other). The `ai-provider` scaffold opts in, in all three languages: its `ai_complete` says to
+  leave the field out upstream when it is 0, and its `demo-vision` model states
+  `max_output_tokens` and three reasoning levels. Those scaffolds need the SDKs of the next train
+  (Rust 0.7.7, Python 0.6.6, TypeScript 0.7.5).
 - **Native widgets.** `astra-plugin new --template native-widget` (Rust, Python, TypeScript):
   a focus timer on the bar with a flyout, started and stopped by a click. `astra-plugin test`
   probes `NativeWidgetSubscribe` (the first set at once, every tree readable) and

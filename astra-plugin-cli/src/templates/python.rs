@@ -161,15 +161,22 @@ pub fn generate_plugin_py(name: &str, capabilities: &[&str]) -> String {
         # The models Astra's model picker offers. The one the person picks
         # arrives on `request.model` ("" = `default_model`). A model's hints say
         # how it wants to be driven: `demo-vision` reads pictures, so Astra
-        # sends the conversation's images to it on `message.images` — only a
-        # daemon built with `plugin-provider-slots` reads hints.
+        # sends the conversation's images to it on `message.images`; it can
+        # write up to 16k tokens in one reply, and the person picks one of three
+        # reasoning levels for it. Only a daemon built with
+        # `plugin-provider-slots` reads hints.
         return AiModelList(
             models=[
                 AiModelInfo("demo-1", "Demo Model"),
                 AiModelInfo(
                     "demo-vision",
                     "Demo Vision",
-                    hints=AiModelHints(accepts_images=True, context_window=128_000),
+                    hints=AiModelHints(
+                        accepts_images=True,
+                        context_window=128_000,
+                        max_output_tokens=16_384,
+                        reasoning_efforts=["low", "medium", "high"],
+                    ),
                 ),
             ],
             default_model="demo-1",
@@ -180,9 +187,18 @@ pub fn generate_plugin_py(name: &str, capabilities: &[&str]) -> String {
         # yield deltas as the model produces them. The SDK appends the
         # terminating `done` chunk when you return, so the last thing you yield
         # can be content.
-        # TODO: stream from your model instead of echoing.
+        # TODO: stream from your model instead of echoing. `request.max_tokens`
+        # is 0 when the person set no limit (see the method below): leave
+        # `max_tokens` out of the upstream request then, never send 0.
         last = request.messages[-1].content if request.messages else ""
         yield AiChunk.delta(f"You said: {last}")
+
+    def ai_max_tokens_zero_is_default(self):
+        # This plugin reads `request.max_tokens == 0` as "use the provider's
+        # default limit" and never sends 0 upstream, so Astra sends 0 when the
+        # person set no limit, instead of 4096. Keep it only while
+        # `ai_complete` does.
+        return True
 "#,
         );
     }

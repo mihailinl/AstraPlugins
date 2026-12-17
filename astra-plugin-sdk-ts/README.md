@@ -217,7 +217,14 @@ checkout before it was written down.
   Astra's turns on that model, and only in a daemon built with
   `plugin-provider-slots`; a model that says `acceptsImages` is sent up to
   20 MiB of pictures, which this SDK's capability server accepts (it receives
-  up to 64 MiB).
+  up to 64 MiB). Since 0.7.5 hints also take `maxOutputTokens` (the model's
+  output cap) and `reasoningEfforts` (the levels it offers, `AiReasoningEffort`
+  words), and a plugin can opt in to `maxTokens` 0 with
+  `ai: { maxTokensZeroIsDefault: true }` (a class overrides
+  `aiMaxTokensZeroIsDefault()`): a request for which the person set no limit
+  then carries `0`, "your provider's default", which `complete` must leave out
+  of the upstream request, instead of 4096. The SDK never opts in for you, and
+  no Astra release reads these three yet.
 - A tool with `wantsAttachments: true` reads the pictures the person attached
   as `ctx.attachments` — but no Astra release sends them yet: only a daemon
   built with `plugin-provider-slots` does, and only to a plugin granted the
