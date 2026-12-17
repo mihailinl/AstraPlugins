@@ -429,6 +429,82 @@ impl AiToolLoading {
     }
 }
 
+/// A reasoning level a model can declare ([`AiModelHints::with_reasoning_efforts`]).
+///
+/// The rungs of the ladder [`AiRequest::reasoning_effort`] climbs, in its own
+/// words: a request that names a level names one of these (or `"auto"`, which
+/// is not a level but "let the model decide"). The spellings providers use map
+/// onto them: OpenAI's `"none"` is [`Off`](Self::Off), `"minimal"` is
+/// [`Low`](Self::Low) and `"xhigh"` is [`Max`](Self::Max).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AiReasoningEffort {
+    /// The model can be asked not to reason at all. A model that cannot reason
+    /// declares only this.
+    Off,
+    Low,
+    Medium,
+    High,
+    /// The deepest the model offers.
+    Max,
+}
+
+impl AiReasoningEffort {
+    const ALL: [Self; 5] = [Self::Off, Self::Low, Self::Medium, Self::High, Self::Max];
+
+    /// The wire spelling (`PluginAiModelHints.reasoning_efforts`), the same word
+    /// [`AiRequest::reasoning_effort`] carries: `"off"`, `"low"`, `"medium"`,
+    /// `"high"` or `"max"`.
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Max => "max",
+        }
+    }
+
+    fn bit(self) -> u8 {
+        1 << (self as u8)
+    }
+}
+
+/// The reasoning levels a model declares ([`AiModelHints::reasoning_efforts`]): a small `Copy`
+/// set, so [`AiModelHints`] stays `Copy`. Empty = not stated, and Astra decides from the
+/// model's name, as for any model.
+///
+/// ```
+/// # use astra_plugin_sdk::{AiReasoningEffort, AiReasoningEfforts};
+/// let set = AiReasoningEfforts::of(&[AiReasoningEffort::High, AiReasoningEffort::Low]);
+/// assert!(set.contains(AiReasoningEffort::Low) && !set.contains(AiReasoningEffort::Off));
+/// assert_eq!(set.iter().collect::<Vec<_>>(), [AiReasoningEffort::Low, AiReasoningEffort::High]);
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AiReasoningEfforts(u8);
+
+impl AiReasoningEfforts {
+    /// The levels in `efforts`.
+    pub fn of(efforts: &[AiReasoningEffort]) -> Self {
+        Self(efforts.iter().fold(0, |bits, e| bits | e.bit()))
+    }
+
+    pub fn contains(self, effort: AiReasoningEffort) -> bool {
+        self.0 & effort.bit() != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The levels, lowest first.
+    pub fn iter(self) -> impl Iterator<Item = AiReasoningEffort> {
+        AiReasoningEffort::ALL
+            .into_iter()
+            .filter(move |e| self.contains(*e))
+    }
+}
+
 /// What an AI-provider plugin says about driving one of its models
 /// (`PluginAiModelHints`), on a model ([`AiModelInfo::with_hints`]) or for the
 /// whole provider ([`PluginCapability::ai_provider_hints`]).
@@ -458,6 +534,18 @@ pub struct AiModelHints {
     /// The model's context window in tokens; 0 = unknown. Sizes how much
     /// history Astra sends.
     pub context_window: u32,
+    /// The most this model can generate in one reply, in tokens; 0 = unknown.
+    /// Astra never asks for more: [`AiRequest::max_tokens`] is lowered to it. It
+    /// is not sent as the default limit — a request asking for the model's whole
+    /// output on top of a long prompt can overflow the context window, which an
+    /// OpenAI-style API refuses.
+    pub max_output_tokens: u32,
+    /// The reasoning levels this model accepts: the levels the person can pick
+    /// for it, and the ones [`AiRequest::reasoning_effort`] is clamped to. A
+    /// model that cannot reason at all lists just [`AiReasoningEffort::Off`].
+    /// Empty (the default) = not stated: Astra decides from the model's name, as
+    /// for any model.
+    pub reasoning_efforts: AiReasoningEfforts,
 }
 
 impl AiModelHints {
@@ -493,6 +581,19 @@ impl AiModelHints {
         self.context_window = tokens;
         self
     }
+
+    /// The most the model can generate in one reply, in tokens; 0 = unknown.
+    pub fn with_max_output_tokens(mut self, tokens: u32) -> Self {
+        self.max_output_tokens = tokens;
+        self
+    }
+
+    /// The reasoning levels the model accepts; none listed = not stated (Astra
+    /// decides from the model's name).
+    pub fn with_reasoning_efforts(mut self, efforts: &[AiReasoningEffort]) -> Self {
+        self.reasoning_efforts = AiReasoningEfforts::of(efforts);
+        self
+    }
 }
 
 impl From<AiModelHints> for proto::PluginAiModelHints {
@@ -501,6 +602,12 @@ impl From<AiModelHints> for proto::PluginAiModelHints {
             tool_loading: h.tool_loading.as_wire().to_string(),
             accepts_images: h.accepts_images,
             context_window: h.context_window,
+            max_output_tokens: h.max_output_tokens,
+            reasoning_efforts: h
+                .reasoning_efforts
+                .iter()
+                .map(|e| e.as_wire().to_string())
+                .collect(),
         }
     }
 }
@@ -516,6 +623,16 @@ impl From<AiModelHints> for proto::PluginAiModelHints {
 /// `model` is the model the person picked from your
 /// [`ai_models`](PluginCapability::ai_models) list (or typed); `""` means your
 /// default.
+///
+/// `max_tokens` is the most the reply may generate: the person's own limit when
+/// they set one, else 4096 — or `0` for a plugin that opted in with
+/// [`ai_max_tokens_zero_is_default`](PluginCapability::ai_max_tokens_zero_is_default).
+/// A number is never above the model's [`AiModelHints::max_output_tokens`].
+/// **`0` means "use your provider's default limit": leave the field out of the
+/// upstream request, never send `0`** (an OpenAI-style API answers
+/// `max_tokens: 0` with a 400; Anthropic's needs a positive number, so send the
+/// model's own maximum there). An Astra that predates the opt-in ignores it and
+/// sends 4096.
 pub use proto::PluginAiCompleteRequest as AiRequest;
 /// One message in an [`AiRequest`].
 ///
@@ -1816,6 +1933,22 @@ pub trait PluginCapability: Send + Sync + 'static {
     /// pictures — up to 20 MiB in a request, which this SDK accepts.
     async fn ai_provider_hints(&self) -> Option<AiModelHints> {
         None
+    }
+
+    /// Whether this plugin reads [`AiRequest::max_tokens`] `== 0` as "use my
+    /// provider's default limit" and leaves the field out of the upstream
+    /// request. Answer `true` only once [`ai_complete`](Self::ai_complete)
+    /// does that.
+    ///
+    /// Sent once, at registration (`max_tokens_zero_is_default`). With it, a
+    /// request for which the person set no limit arrives with `max_tokens` `0`
+    /// and the reply can be as long as the model allows — a whole file written
+    /// through a tool call is not cut at 4096 tokens. Without it (`false`, the
+    /// default) such a request arrives with 4096, as before. The SDK never
+    /// answers `true` for you: a plugin that forwards `max_tokens` as it is
+    /// would send `0` upstream, and an OpenAI-style API answers that with a 400.
+    fn ai_max_tokens_zero_is_default(&self) -> bool {
+        false
     }
 
     // ── Web search ──

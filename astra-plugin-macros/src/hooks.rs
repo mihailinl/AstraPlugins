@@ -47,6 +47,7 @@ pub const KNOWN_HOOKS: &[(&str, Option<&str>)] = &[
     ("ai_complete", Some("ai_provider")),
     ("ai_models", Some("ai_provider")),
     ("ai_provider_hints", Some("ai_provider")),
+    ("ai_max_tokens_zero_is_default", Some("ai_provider")),
     // Web search
     ("web_search", Some("web_search")),
     // Image provider

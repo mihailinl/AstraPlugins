@@ -508,10 +508,15 @@ async fn drive(
         .registration()
         .expect("registration was just observed");
     hprintln!(
-        "  Registered: port {port}, protocol {}, sdk {} {}",
+        "  Registered: port {port}, protocol {}, sdk {} {}{}",
         registration.protocol_version,
         registration.sdk_name,
-        registration.sdk_version
+        registration.sdk_version,
+        if registration.max_tokens_zero_is_default {
+            ", reads max_tokens 0 as the provider's default"
+        } else {
+            ""
+        }
     );
 
     let mut client = connect(port).await?;
@@ -604,6 +609,7 @@ async fn drive(
                     &actions,
                     &triggers,
                     &voices,
+                    registration.max_tokens_zero_is_default,
                 )
                 .await
             }
@@ -1446,6 +1452,7 @@ async fn probe_one(
     actions: &[String],
     triggers: &[String],
     voices: &[String],
+    max_tokens_zero_is_default: bool,
 ) -> (Status, String) {
     let rpc = hook.rpc.as_str();
     let result: Result<String, tonic::Status> = match rpc {
@@ -1537,7 +1544,7 @@ async fn probe_one(
         }
         "SttGetLoadState" => probe_call!(client, rpc, stt_get_load_state(proto::Empty {}))
             .map(|r| format!("state = {}", r.state)),
-        "AiComplete" => return ai_complete(client).await,
+        "AiComplete" => return ai_complete(client, max_tokens_zero_is_default).await,
         "AiGetModels" => match probe_call!(client, rpc, ai_get_models(proto::Empty {})) {
             Ok(list) => match ai_model_list_verdict(&list) {
                 Ok(summary) => Ok(summary),
@@ -1881,6 +1888,28 @@ fn image_model_list_verdict(list: &proto::PluginImageModelsResponse) -> Result<S
     ))
 }
 
+/// A word of `PluginAiModelHints.reasoning_efforts` as Astra reads it: the rung of
+/// astra-core's `ReasoningEffort::parse`, which is case-insensitive, treats `-`, `_` and a
+/// space alike, and reads the spellings providers use as the nearest rung. `None` = a word
+/// Astra ignores — `"auto"` and its spellings among them, because "let the model decide"
+/// is not a level a model can declare.
+fn reasoning_rung(word: &str) -> Option<&'static str> {
+    let word: String = word
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c == '_' || c == ' ' { '-' } else { c })
+        .collect();
+    Some(match word.as_str() {
+        "off" | "none" | "no" | "disabled" | "disable" => "off",
+        "low" | "minimal" => "low",
+        "medium" => "medium",
+        "high" | "highest" => "high",
+        "max" | "xhigh" | "x-high" | "extra-high" | "ultra" | "maximum" => "max",
+        _ => return None,
+    })
+}
+
 /// `AiGetModels`' answer, read the way Astra admits it.
 ///
 /// The daemon DROPS a model whose id is empty, longer than
@@ -1898,6 +1927,19 @@ fn ai_model_list_verdict(list: &proto::PluginAiModelsResponse) -> Result<String,
                 "{owner}: tool_loading `{}` is not one Astra knows, so it reads as \"\" \
                  (Astra decides). Use \"\" or \"all\".",
                 brief(&hints.tool_loading)
+            ));
+        }
+        // The daemon ignores a word it does not read as a level, and "auto" is not one: the
+        // person is then offered fewer levels than the plugin meant to declare, in silence.
+        if let Some(level) = hints
+            .reasoning_efforts
+            .iter()
+            .find(|word| reasoning_rung(word).is_none())
+        {
+            return Err(format!(
+                "{owner}: reasoning_efforts `{}` is not a level Astra knows, so it is ignored. \
+                 Use off, low, medium, high or max, the words a request's reasoning_effort carries.",
+                brief(level)
             ));
         }
         Ok(())
@@ -1950,14 +1992,19 @@ fn ai_model_list_verdict(list: &proto::PluginAiModelsResponse) -> Result<String,
 
 async fn ai_complete(
     client: &mut PluginCapabilityServiceClient<tonic::transport::Channel>,
+    max_tokens_zero_is_default: bool,
 ) -> (Status, String) {
+    // What Astra sends when the person set no limit: 0 ("use your provider's default") to
+    // a plugin whose registration opted in, a number to any other — a small one here,
+    // since the probe only needs the stream to end.
+    let max_tokens = if max_tokens_zero_is_default { 0 } else { 16 };
     let request = proto::PluginAiCompleteRequest {
         messages: vec![proto::PluginAiMessage {
             role: "user".into(),
             content: "ping".into(),
             ..Default::default()
         }],
-        max_tokens: 16,
+        max_tokens,
         ..Default::default()
     };
     let resp = match tokio::time::timeout(PROBE_TIMEOUT, client.ai_complete(req(request))).await {
@@ -2003,7 +2050,10 @@ async fn ai_complete(
                 .into(),
         );
     }
-    (Status::Ok, format!("{chunks} chunk(s)"))
+    (
+        Status::Ok,
+        format!("{chunks} chunk(s), sent max_tokens {max_tokens}"),
+    )
 }
 
 /// The verdict on one music answer: an in-band refusal is an answer (and the
@@ -3155,6 +3205,9 @@ mod tests {
             tool_loading: String::new(),
             accepts_images: true,
             context_window: 128_000,
+            max_output_tokens: 32_768,
+            // Read as Astra reads them: any case, and a provider's spelling ("xhigh" = max).
+            reasoning_efforts: vec!["off".into(), "HIGH".into(), "xhigh".into()],
         });
         let mut good = list(vec![model("text"), vision], "text");
         good.provider_hints = Some(proto::PluginAiModelHints {
@@ -3183,6 +3236,43 @@ mod tests {
             ..Default::default()
         });
         assert!(ai_model_list_verdict(&padded).is_ok());
+        // A reasoning level the daemon does not know is ignored there, so it is an error here;
+        // the levels it does know are read case-insensitively.
+        let mut ludicrous = list(vec![model("a")], "");
+        ludicrous.provider_hints = Some(proto::PluginAiModelHints {
+            reasoning_efforts: vec!["low".into(), "ludicrous".into()],
+            ..Default::default()
+        });
+        let problem = ai_model_list_verdict(&ludicrous).unwrap_err();
+        assert!(problem.contains("ludicrous"), "{problem}");
+        // "auto" is not a level a model declares: Astra ignores it too.
+        let mut auto = list(vec![model("a")], "");
+        auto.provider_hints = Some(proto::PluginAiModelHints {
+            reasoning_efforts: vec!["auto".into()],
+            ..Default::default()
+        });
+        assert!(ai_model_list_verdict(&auto).is_err());
+    }
+
+    #[test]
+    fn a_reasoning_level_is_read_the_way_astra_reads_it() {
+        for (word, rung) in [
+            ("off", "off"),
+            ("None", "off"),
+            (" low ", "low"),
+            ("minimal", "low"),
+            ("MEDIUM", "medium"),
+            ("high", "high"),
+            ("max", "max"),
+            ("xhigh", "max"),
+            ("x_high", "max"),
+            ("extra high", "max"),
+        ] {
+            assert_eq!(reasoning_rung(word), Some(rung), "{word:?}");
+        }
+        for word in ["", "auto", "adaptive", "default", "ludicrous"] {
+            assert_eq!(reasoning_rung(word), None, "{word:?}");
+        }
     }
 
     #[test]

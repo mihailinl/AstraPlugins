@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "astra-plugin-macros"
-version = "0.7.6"
+version = "0.7.7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "astra-plugin-sdk"
-version = "0.7.6"
+version = "0.7.7"
 dependencies = [
  "anyhow",
  "arc-swap",

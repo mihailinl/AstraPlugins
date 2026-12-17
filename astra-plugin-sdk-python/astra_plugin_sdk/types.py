@@ -145,6 +145,14 @@ class AiCompleteRequest:
     tools: list[dict] = field(default_factory=list)
     system_prompt: str = ""
     temperature: float = 0.0
+    #: The most the reply may generate: the person's own limit when they set
+    #: one, else 4096 — or 0 for a plugin whose
+    #: ``Plugin.ai_max_tokens_zero_is_default()`` answers ``True``. A number is
+    #: never above the model's ``AiModelHints.max_output_tokens``. **0 means
+    #: "use your provider's default limit": leave the field out of the upstream
+    #: request, never send 0** (an OpenAI-style API answers ``max_tokens: 0``
+    #: with a 400; Anthropic's needs a positive number, so send the model's own
+    #: maximum there). An Astra that predates the opt-in sends 4096.
     max_tokens: int = 0
     #: The model the person picked from `ai_get_models`' list (or typed);
     #: "" = your default model.

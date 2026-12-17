@@ -252,6 +252,13 @@ export interface AiDefinition {
    * starts and whenever the AI page refreshes; see `Plugin.aiGetModels`.
    */
   models?: AiModelList | ((ctx: PluginContext) => AiModelList | Promise<AiModelList>);
+  /**
+   * `complete` reads `req.maxTokens === 0` as "use my provider's default limit"
+   * and leaves the field out upstream. Set it only once it does: then a request
+   * for which the person set no limit arrives with `maxTokens` 0 instead of
+   * 4096. See `Plugin.aiMaxTokensZeroIsDefault`.
+   */
+  maxTokensZeroIsDefault?: boolean;
 }
 
 export interface UiDefinition {
@@ -552,6 +559,10 @@ class DefinedPlugin extends Plugin {
 
   override async sttConfigFields(): Promise<FieldDef[]> {
     return await resolve(this.def.stt?.configFields, this.ctx(), []);
+  }
+
+  override aiMaxTokensZeroIsDefault(): boolean {
+    return this.def.ai?.maxTokensZeroIsDefault === true;
   }
 
   override async aiGetModels(): Promise<AiModelList> {

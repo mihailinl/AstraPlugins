@@ -215,6 +215,49 @@ async fn level_2_registers_with_the_capabilities_the_daemon_stated() {
     assert_eq!(reg.protocol_version, astra_plugin_sdk::PROTOCOL_VERSION);
     assert!(!reg.sdk_version.is_empty());
     assert!(reg.port > 0, "the daemon has to be told a port it can dial");
+    assert!(
+        !reg.max_tokens_zero_is_default,
+        "only the author opts in to `max_tokens` 0; the SDK never does on its own"
+    );
+
+    w.shutdown().await.unwrap();
+}
+
+/// An AI provider whose author opted in to `max_tokens` 0 ("use your
+/// provider's default limit"), through the macro's `#[hook]`.
+#[derive(Default)]
+struct Provider;
+
+#[astra::plugin]
+impl Provider {
+    #[hook]
+    async fn ai_complete(
+        &self,
+        _ctx: &PluginContext,
+        req: AiRequest,
+        chunks: tokio::sync::mpsc::Sender<AiChunk>,
+    ) -> anyhow::Result<()> {
+        // 0 = the provider's default: the field is left out upstream.
+        let limit = (req.max_tokens > 0).then_some(req.max_tokens);
+        chunks.send(AiChunk::text(format!("{limit:?}"))).await?;
+        Ok(())
+    }
+
+    #[hook]
+    fn ai_max_tokens_zero_is_default(&self) -> bool {
+        true
+    }
+}
+
+/// **Level 2.** The opt-in exists only on the `Register` message: the daemon
+/// sends `max_tokens` 0 to a plugin that set it and 4096 to any other, so an
+/// author's `true` has to reach the wire, and nothing else may put it there.
+#[tokio::test]
+async fn level_2_registers_the_authors_max_tokens_opt_in() {
+    let w = WireHarness::start(Provider).await.unwrap();
+
+    let reg = w.daemon().registration().expect("the plugin registered");
+    assert!(reg.max_tokens_zero_is_default);
 
     w.shutdown().await.unwrap();
 }

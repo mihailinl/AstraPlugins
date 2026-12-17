@@ -305,9 +305,24 @@ hook has always taken. The model the person picks arrives on
 `AiModelHints(accepts_images=True)` sends that model the conversation's pictures
 (on `AiMessage.images`, as `AiImage`s), `tool_loading="all"` puts every tool in
 the request instead of Tool Search while they fit a quarter of the window and
-32k tokens, and `context_window` sizes the history; `provider_hints` covers
-every model without hints of its own. **Hints change only Astra's turns on that
-model, and only in a daemon built with the `plugin-provider-slots` feature.** A
+32k tokens, and `context_window` sizes the history. `max_output_tokens` is the
+most the model writes in one reply (Astra never asks for more), and
+`reasoning_efforts=["low", "high"]` lists the levels the person can pick for it,
+in the words `AiCompleteRequest.reasoning_effort` carries (`REASONING_EFFORTS`:
+`"off"`, `"low"`, `"medium"`, `"high"`, `"max"`); a model that cannot reason lists
+just `"off"`, and none listed leaves it to Astra, which decides from the model's
+name. `provider_hints` covers every model without hints of its own. **Hints
+change only Astra's turns on that model, and only in a daemon built with the
+`plugin-provider-slots` feature.** `AiCompleteRequest.max_tokens` is the
+person's own limit, else 4096. A plugin whose `ai_complete` leaves the field out
+upstream when it is `0` says so by returning `True` from
+`ai_max_tokens_zero_is_default()` (an `async def` is awaited; any answer but
+`True` itself is read as no), and is then sent `0` — "use your provider's
+default limit" — when the person set no limit, so a long reply is not cut at
+4096 tokens. **Never send `0` upstream**: an OpenAI-style API answers
+`max_tokens: 0` with a 400. The SDK never opts in for you. The opt-in and both
+hints are new in 0.6.6 and read by no Astra release yet; an Astra that predates
+them ignores them. A
 request to a model that reads pictures carries up to 20 MiB of them, so the
 SDK's capability server receives messages up to `limits.PLUGIN_MAX_MESSAGE_BYTES`
 (64 MiB) since 0.6.5, where gRPC's default is 4 MiB.

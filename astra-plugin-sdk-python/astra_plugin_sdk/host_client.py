@@ -229,7 +229,12 @@ class HostClientBootstrap:
         self._stub = plugin_pb2_grpc.PluginHostServiceStub(self._channel)
 
     async def register(
-        self, port: int, capabilities: list[str], auth_token: str = ""
+        self,
+        port: int,
+        capabilities: list[str],
+        auth_token: str = "",
+        *,
+        max_tokens_zero_is_default: bool = False,
     ) -> tuple[plugin_pb2.PluginRegisterResponse, "HostClient | None"]:
         """Register this plugin with the daemon.
 
@@ -237,6 +242,9 @@ class HostClientBootstrap:
         :class:`HostClient` when the daemon accepted the registration and
         issued a session token, and ``None`` otherwise — a refused plugin has
         no token, and therefore no way to make any further host call.
+
+        ``max_tokens_zero_is_default`` is the plugin author's own answer
+        (``Plugin.ai_max_tokens_zero_is_default()``), never this SDK's.
         """
         if self._stub is None:
             raise RuntimeError("connect() must be awaited before register()")
@@ -253,6 +261,10 @@ class HostClientBootstrap:
                 protocol_version=protocol.PROTOCOL_VERSION,
                 sdk_name=protocol.SDK_NAME,
                 sdk_version=protocol.sdk_version(),
+                # The daemon sends `max_tokens` 0 ("your provider's default") only
+                # to a plugin that says it reads it so; any other keeps getting
+                # 4096. Only the author can say it: the request reaches their code.
+                max_tokens_zero_is_default=max_tokens_zero_is_default is True,
             )
         )
 

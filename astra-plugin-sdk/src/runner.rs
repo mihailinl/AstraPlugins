@@ -436,7 +436,12 @@ pub async fn run_with<P: PluginCapability>(plugin: P, config: RunConfig) -> Resu
     let is_client_plugin = plugin.is_client() || capabilities.iter().any(|c| c == "client");
 
     let (host, reg_response) = match bootstrap
-        .register(port, capabilities, args.auth_token.clone())
+        .register(
+            port,
+            capabilities,
+            args.auth_token.clone(),
+            plugin.ai_max_tokens_zero_is_default(),
+        )
         .await
     {
         Ok(pair) => pair,
@@ -2417,7 +2422,7 @@ mod tests {
     /// hints say `accepts_images` is sent.
     #[tokio::test]
     async fn a_provider_lists_its_models_with_hints_and_receives_large_pictures() {
-        use crate::capability::{AiModelHints, AiModelInfo, AiToolLoading};
+        use crate::capability::{AiModelHints, AiModelInfo, AiReasoningEffort, AiToolLoading};
 
         struct Provider;
         #[async_trait::async_trait]
@@ -2430,7 +2435,13 @@ mod tests {
                         AiModelInfo::new("vision", "Vision").with_hints(
                             AiModelHints::new()
                                 .accepts_images()
-                                .with_context_window(128_000),
+                                .with_context_window(128_000)
+                                .with_max_output_tokens(32_768)
+                                .with_reasoning_efforts(&[
+                                    AiReasoningEffort::Max,
+                                    AiReasoningEffort::Low,
+                                    AiReasoningEffort::Off,
+                                ]),
                         ),
                         AiModelInfo::new("text", "Text"),
                     ],
@@ -2472,6 +2483,12 @@ mod tests {
         let vision = list.models[0].hints.clone().expect("the model's own hints");
         assert!(vision.accepts_images);
         assert_eq!(vision.context_window, 128_000);
+        assert_eq!(vision.max_output_tokens, 32_768);
+        assert_eq!(
+            vision.reasoning_efforts,
+            ["off", "low", "max"],
+            "the levels, lowest first, in the words a request's reasoning_effort carries"
+        );
         assert_eq!(
             vision.tool_loading, "",
             "Auto is the empty string on the wire"
@@ -2483,6 +2500,11 @@ mod tests {
         let provider = list.provider_hints.expect("the provider's hints");
         assert_eq!(provider.tool_loading, "all");
         assert!(!provider.accepts_images);
+        assert_eq!(provider.max_output_tokens, 0);
+        assert!(
+            provider.reasoning_efforts.is_empty(),
+            "none listed = not stated, and Astra decides from the model's name"
+        );
 
         // 20 MiB of pictures — the daemon's per-request budget — is five times
         // tonic's default receive limit, and must still reach the hook.

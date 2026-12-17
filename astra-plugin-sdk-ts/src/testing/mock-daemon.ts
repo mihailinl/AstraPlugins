@@ -54,6 +54,11 @@ export interface RegisterRecord {
   protocolVersion: number;
   sdkName: string;
   sdkVersion: string;
+  /**
+   * The plugin's author opted in to `AiCompleteRequest.maxTokens === 0` meaning
+   * "your provider's default" (`aiMaxTokensZeroIsDefault`).
+   */
+  maxTokensZeroIsDefault: boolean;
 }
 
 /** One host RPC the plugin made, with the token it presented. */
@@ -612,6 +617,7 @@ export class MockDaemon {
           protocolVersion: Number(req.protocolVersion ?? 0),
           sdkName: String(req.sdkName ?? ""),
           sdkVersion: String(req.sdkVersion ?? ""),
+          maxTokensZeroIsDefault: Boolean(req.maxTokensZeroIsDefault),
         };
         this.registrations.push(record);
 

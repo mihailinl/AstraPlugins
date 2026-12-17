@@ -106,10 +106,23 @@ means `defaultModel`. A model's `hints` say how it wants to be driven:
 `acceptsImages: true` sends it the conversation's pictures (on
 `message.images`, as `AiImage`s), `toolLoading: "all"` puts every tool in the
 request instead of Tool Search while they fit a quarter of the window and 32k
-tokens, and `contextWindow` sizes the history; `providerHints` covers every
-model without hints of its own. **Hints change only Astra's turns on that model,
-and only in a daemon built with the `plugin-provider-slots` feature.** A request
-to a model that reads pictures carries up to 20 MiB of them, so the SDK's
+tokens, and `contextWindow` sizes the history. `maxOutputTokens` is the most the
+model writes in one reply (Astra never asks for more), and
+`reasoningEfforts: ["low", "high"]` lists the levels the person can pick for it,
+in the words `req.reasoningEffort` carries (`AiReasoningEffort`: `"off"`, `"low"`,
+`"medium"`, `"high"`, `"max"`); a model that cannot reason lists just `"off"`, and
+none listed leaves it to Astra, which decides from the model's name.
+`providerHints` covers every model without hints of its own. **Hints change only
+Astra's turns on that model, and only in a daemon built with the
+`plugin-provider-slots` feature.** `req.maxTokens` is the person's own limit,
+else 4096. A plugin whose `complete` leaves the field out upstream when it is `0`
+says so with `ai: { maxTokensZeroIsDefault: true }` (a class overrides
+`aiMaxTokensZeroIsDefault()`), and is then sent `0` — "use your provider's default
+limit" — when the person set no limit, so a long reply is not cut at 4096 tokens.
+**Never send `0` upstream**: an OpenAI-style API answers `max_tokens: 0` with a
+400. The SDK never opts in for you. The opt-in and both hints are new in 0.7.5 and
+read by no Astra release yet; an Astra that predates them ignores them.
+A request to a model that reads pictures carries up to 20 MiB of them, so the SDK's
 capability server receives messages up to `limits.PLUGIN_MAX_MESSAGE_BYTES`
 (64 MiB) since 0.7.4, where gRPC's default is 4 MiB. A class-based plugin
 overrides `aiGetModels()` instead.

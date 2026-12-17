@@ -407,6 +407,8 @@ export class HostClient implements Host {
     port: number;
     capabilities: string[];
     authToken?: string;
+    /** The plugin author's own answer (`Plugin.aiMaxTokensZeroIsDefault()`), never this SDK's. */
+    maxTokensZeroIsDefault?: boolean;
   }): Promise<{ host: HostClient; response: RegisterResponse }> {
     const PluginHostService = service("PluginHostService");
     const stub = new PluginHostService(
@@ -430,6 +432,10 @@ export class HostClient implements Host {
             protocolVersion: PROTOCOL_VERSION,
             sdkName: SDK_NAME,
             sdkVersion: SDK_VERSION,
+            // The daemon sends `maxTokens` 0 ("your provider's default") only to a plugin
+            // that says it reads it so; any other keeps getting 4096. Only the author can
+            // say it: the request reaches their own code.
+            maxTokensZeroIsDefault: opts.maxTokensZeroIsDefault === true,
           },
           (err: grpc.ServiceError | null, res: RegisterResponse) => {
             if (err) reject(err);

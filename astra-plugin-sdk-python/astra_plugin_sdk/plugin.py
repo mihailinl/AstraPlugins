@@ -420,7 +420,12 @@ class Plugin:
         self._capabilities = list(capabilities)
         print(f"Registering with capabilities: {capabilities}", flush=True)
 
-        response, host = await bootstrap.register(port, capabilities, auth_token)
+        response, host = await bootstrap.register(
+            port,
+            capabilities,
+            auth_token,
+            max_tokens_zero_is_default=await self._reads_max_tokens_zero_as_default(),
+        )
 
         # The protocol verdict comes BEFORE the generic refusal below: "your
         # plugin is too old for this Astra" is a different problem from "the
@@ -853,8 +858,60 @@ class Plugin:
         string (``""`` means the daemon did not say — distinct from ``"auto"``),
         and ``request.show_reasoning`` says whether anyone will read the
         ``AiChunk.thinking_delta`` chunks you emit.
+
+        ``request.max_tokens`` is the person's own limit, else 4096 — or ``0``
+        once `ai_max_tokens_zero_is_default` answers ``True``. **0 means "use
+        your provider's default limit": leave the field out of the upstream
+        request, never send 0** (an OpenAI-style API answers ``max_tokens: 0``
+        with a 400)::
+
+            body = {"model": request.model, "messages": messages}
+            if request.max_tokens:
+                body["max_tokens"] = request.max_tokens
         """
         raise NotImplementedError
+
+    def ai_max_tokens_zero_is_default(self) -> bool:
+        """Whether `ai_complete` reads ``request.max_tokens == 0`` as "use my
+        provider's default limit" and leaves the field out upstream. Return
+        ``True`` only once it does.
+
+        Sent once, at registration. With it, a request for which the person set
+        no limit arrives with ``max_tokens`` 0 and the reply can be as long as
+        the model allows — a whole file written through a tool call is not cut
+        at 4096 tokens. Without it (``False``, the default) such a request
+        arrives with 4096, as before. The SDK never answers ``True`` for you: a
+        plugin that forwards ``max_tokens`` as it is would send 0 upstream, and
+        an OpenAI-style API answers that with a 400. An Astra that predates this
+        ignores it and sends 4096.
+
+        An ``async def`` override is awaited. Only ``True`` itself opts in: any
+        other answer (``1``, ``"yes"``, ``None``) is read as ``False``.
+        """
+        return False
+
+    async def _reads_max_tokens_zero_as_default(self) -> bool:
+        """`ai_max_tokens_zero_is_default`'s answer, as the registration sends it.
+
+        Fails closed. ``bool()`` of the bare call would read an ``async def``
+        override's coroutine as ``True`` — whatever it returns — and the daemon
+        would then send 0 to a plugin that forwards it upstream: the 400 this
+        flag exists to avoid. So an awaitable is awaited, and only ``True``
+        itself opts in.
+        """
+        answer = self.ai_max_tokens_zero_is_default()
+        if inspect.isawaitable(answer):
+            answer = await answer
+        if answer is True:
+            return True
+        if answer is not False:
+            print(
+                f"ai_max_tokens_zero_is_default() returned {answer!r}, not True or "
+                "False; read as False, so this plugin keeps being sent max_tokens 4096",
+                file=sys.stderr,
+                flush=True,
+            )
+        return False
 
     async def web_search(
         self, request: WebSearchRequest

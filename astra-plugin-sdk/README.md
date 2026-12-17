@@ -218,7 +218,13 @@ The block above is the generated scaffold's own test, verbatim, and it passes.
   Astra's turns on that model, and only in a daemon built with
   `plugin-provider-slots`; a model that says `accepts_images` is sent up to
   20 MiB of pictures, which this SDK's capability server accepts (it receives
-  up to 64 MiB).
+  up to 64 MiB). Since 0.7.7 a model can also state its output cap
+  (`AiModelHints::with_max_output_tokens`) and the reasoning levels it offers
+  (`with_reasoning_efforts`), and a plugin can opt in to `max_tokens` 0 with
+  the `ai_max_tokens_zero_is_default()` hook: a request for which the person
+  set no limit then carries `0`, "your provider's default", which `ai_complete`
+  must leave out of the upstream request, instead of 4096. The SDK never opts
+  in for you, and no Astra release reads these three yet.
 - A tool marked `#[tool(wants_attachments)]` (or
   `ToolDef::with_attachments(true)`) reads the pictures the person attached
   with `ctx.attachments()` — but no Astra release sends them yet: only a daemon

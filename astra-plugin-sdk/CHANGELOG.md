@@ -14,10 +14,16 @@ than two minors and one quarter; a deprecation note names its replacement; and a
 what replaced it. Deprecations live under `### Deprecated`, with the release they
 are removable in.
 
-## [0.7.6] — unreleased
+## [0.7.7] — unreleased
 
-Proto re-synced to Astra `28c5682b3` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.5` and this release the protocol gained 71 fields on
-40 messages that already existed, 40 new messages and 14 new rpcs (`tools/check-protocol-counts.py --count sdk-v0.7.5`).
+**No 0.7.6 was published.** The `sdk-v0.7.6` tag exists, but its release run stopped at gate 5
+(`proto (upstream drift)`) before any publish job, and a pushed tag is not moved: what was to ship
+as 0.7.6 ships under this number, with astra-plugin-macros at the same one. Python stays at 0.6.6
+and TypeScript at 0.7.5: the train is named by this crate's version, and neither of those reached
+its registry.
+
+Proto re-synced to Astra `28c5682b3` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.5` and this release the protocol gained 74 fields on
+42 messages that already existed, 40 new messages and 14 new rpcs (`tools/check-protocol-counts.py --count sdk-v0.7.5`).
 Seven fields went upstream. Six are on the app's own messages, none on a message `PluginHostService` or
 `PluginCapabilityService` carries: `tainting_plugins` on `SubmitUserMessageRequest` (11),
 `RegenerateAssistantMessageRequest` (5), `EditUserMessageRequest` (8), `SetVoicePendingImagesRequest` (2)
@@ -28,6 +34,23 @@ still does.
 
 ### Added
 
+- **Model hints: `max_output_tokens` and `reasoning_efforts`, and an opt-in to `max_tokens` 0**
+  (Astra's `PluginAiModelHints` fields 4 and 5, `PluginRegisterRequest.max_tokens_zero_is_default`).
+  `AiModelHints::with_max_output_tokens(n)` is the most the model writes in one reply; Astra never
+  asks for more. `with_reasoning_efforts(&[AiReasoningEffort::Low, …])` lists the levels the person
+  can pick for it, in the words `AiRequest::reasoning_effort` carries (`Off`, `Low`, `Medium`,
+  `High`, `Max`; a `Copy` set, `AiReasoningEfforts`, so `AiModelHints` stays `Copy`); a model that
+  cannot reason lists just `Off`, and none listed leaves it to Astra, which decides from the model's
+  name as before. A new hook, `ai_max_tokens_zero_is_default()`, `false` by default: a plugin whose
+  `ai_complete` leaves `max_tokens` out of the upstream request when it is `0` answers `true`, and
+  is then sent `0` ("use your provider's default limit") instead of 4096 when the person set no
+  limit, so a long reply (a whole file written through a tool call) is no longer cut at 4096 tokens.
+  The SDK never opts in for you, so a plugin that forwards `max_tokens` as it is keeps receiving a
+  number; an OpenAI-style API answers `max_tokens: 0` with a 400. Under `#[astra::plugin]` it is
+  `#[hook] fn ai_max_tokens_zero_is_default(&self) -> bool { true }` (astra-plugin-macros 0.7.7).
+  Read by no Astra release yet: this proto is cut from an Astra change that is not on Astra's
+  `main` yet, and `ASTRA_PROTO.lock` moves when it lands. An Astra that predates the three fields
+  ignores them and keeps sending 4096.
 - **Native widgets** (`[capabilities] native_widgets`, `[[native_widgets]]`): widgets Astra
   draws on its taskbar and island from trees of GPUI's building blocks, with clicks and wheel
   turns coming back. `astra_plugin_sdk::native_widget`: `div`, `text`, `img`, `icon`, `canvas`,

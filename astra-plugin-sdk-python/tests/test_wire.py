@@ -62,10 +62,58 @@ def test_a_plugin_registers_and_answers_over_a_real_socket():
         assert registration.protocol_version >= 1
         assert registration.sdk_name == "astra-plugin-sdk-python"
         assert registration.sdk_version
+        # Only the author opts in to max_tokens 0 ("my provider's default"); a
+        # plugin that did not keeps being sent 4096, whatever SDK it is built on.
+        assert not registration.max_tokens_zero_is_default
 
         reply = w.call_tool("word_count", text="one two three")
         assert reply.success
         assert json.loads(reply.result)["words"] == 3
+
+
+class _Provider(Plugin):
+    async def ai_complete(self, request):
+        # 0 = the provider's default: the field is left out upstream.
+        yield f"limit={request.max_tokens or None}"
+
+    def ai_max_tokens_zero_is_default(self):
+        return True
+
+
+def test_the_authors_max_tokens_opt_in_reaches_the_registration():
+    # The daemon sends max_tokens 0 only to a plugin whose registration says it
+    # reads 0 as its provider's default, so the author's True must be on the wire.
+    with WireHarness(_Provider()) as w:
+        assert w.daemon.registrations[0].max_tokens_zero_is_default
+
+
+class _AsyncNo(Plugin):
+    async def ai_max_tokens_zero_is_default(self):
+        return False
+
+
+class _AsyncYes(Plugin):
+    async def ai_max_tokens_zero_is_default(self):
+        return True
+
+
+class _Truthy(Plugin):
+    def ai_max_tokens_zero_is_default(self):
+        return "yes"
+
+
+@pytest.mark.parametrize(
+    ("plugin", "opted_in"),
+    [(_AsyncNo, False), (_AsyncYes, True), (_Truthy, False)],
+    ids=["async-false", "async-true", "truthy-not-true"],
+)
+def test_only_the_authors_plain_true_opts_in_to_max_tokens_0(plugin, opted_in):
+    # An `async def` answer is a coroutine, and a coroutine is truthy: read
+    # as-is, `async def …: return False` would opt in, and the daemon would send
+    # 0 to a plugin that forwards it upstream. The answer is awaited, and
+    # anything but True itself stays out.
+    with WireHarness(plugin()) as w:
+        assert w.daemon.registrations[0].max_tokens_zero_is_default is opted_in
 
 
 def test_the_daemons_config_reaches_the_plugin_through_registration():

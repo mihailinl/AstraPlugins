@@ -67,12 +67,34 @@ test("the plugin registers, and the handshake carries what the daemon needs", as
   assert.equal(reg.protocolVersion, PROTOCOL_VERSION);
   assert.equal(reg.sdkName, SDK_NAME);
   assert.equal(reg.sdkVersion, SDK_VERSION);
+  assert.equal(
+    reg.maxTokensZeroIsDefault,
+    false,
+    "only the author opts in to max_tokens 0; the SDK never does on its own"
+  );
   assert.deepEqual([...reg.capabilities].sort(), ["tools", "triggers", "tts"]);
   assert.ok(reg.port > 0 && reg.port === wire.port);
 
   // The config and language from the Register response reached the plugin.
   assert.deepEqual(wire.plugin.config, { indent: 4 });
   assert.equal(wire.plugin.language, "uk");
+});
+
+test("the author's max_tokens opt-in reaches the registration", async () => {
+  // The daemon sends max_tokens 0 ("your provider's default") only to a plugin whose
+  // registration says it reads 0 that way, so the author's `true` must be on the wire.
+  const d = await daemon();
+  await d.launch(
+    plugin({
+      ai: {
+        maxTokensZeroIsDefault: true,
+        async *complete(req) {
+          yield `limit=${req.maxTokens || "default"}`;
+        },
+      },
+    })
+  );
+  assert.equal(d.registrations[0].maxTokensZeroIsDefault, true);
 });
 
 test("every host RPC after Register carries the session token", async () => {
@@ -566,7 +588,11 @@ test("AiGetModels hints survive real protobuf, and a 20 MiB picture request reac
     ai: {
       models: {
         models: [
-          { id: "vision", name: "Vision", hints: { acceptsImages: true, contextWindow: 128000 } },
+          {
+            id: "vision",
+            name: "Vision",
+            hints: { acceptsImages: true, contextWindow: 128000, maxOutputTokens: 32768, reasoningEfforts: ["off", "low", "max"] },
+          },
           { id: "text", name: "Text" },
         ],
         defaultModel: "text",
@@ -585,6 +611,8 @@ test("AiGetModels hints survive real protobuf, and a 20 MiB picture request reac
   assert.equal(list.defaultModel, "text");
   assert.equal(list.models[0].hints.acceptsImages, true);
   assert.equal(list.models[0].hints.contextWindow, 128000);
+  assert.equal(list.models[0].hints.maxOutputTokens, 32768);
+  assert.deepEqual(list.models[0].hints.reasoningEfforts, ["off", "low", "max"]);
   assert.equal(list.models[0].hints.toolLoading, "");
   assert.equal(list.models[1].hints, null, "absent on the wire = the provider's hints");
   assert.equal(list.providerHints.toolLoading, "all");
