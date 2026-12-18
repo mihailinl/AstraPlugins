@@ -14,6 +14,11 @@ than two minors and one quarter; a deprecation note names its replacement; and a
 what replaced it. Deprecations live under `### Deprecated`, with the release they
 are removable in.
 
+## [0.7.8] — unreleased
+
+Nothing yet. The version is open so that the next change has an entry to land under: couplings C4
+wants each CHANGELOG's newest entry to be the version its manifest names.
+
 ## [0.7.7] — 2026-12-18
 
 **No 0.7.6 was published.** The `sdk-v0.7.6` tag exists, but its release run stopped at gate 5
