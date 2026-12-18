@@ -5,10 +5,10 @@
 Generación de protocolo **1**. 10 servicios, 209 RPC. Fuente:
 [`proto/plugin.proto`](../../../proto/plugin.proto), un recorte
 generado del `astra.proto` de Astra
-(`surface-sha256: 903cda5086438504…`, el digest del cuerpo orientado a
+(`surface-sha256: dbc33503692b2052…`, el digest del cuerpo orientado a
 plugins del que trata esta página), fijado por
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) en
-`sha256:16b62030d71ef2c5…`. Cada copia vendorizada en los tres SDK tiene
+`sha256:cecf0d11e9114128…`. Cada copia vendorizada en los tres SDK tiene
 ese mismo hash; `tools/check-proto.sh` es lo que lo confirma.
 
 ## Los tres servicios de plugin

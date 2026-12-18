@@ -22,8 +22,8 @@ as 0.7.6 ships under this number, with astra-plugin-macros at the same one. Pyth
 and TypeScript at 0.7.5: the train is named by this crate's version, and neither of those reached
 its registry.
 
-Proto re-synced to Astra `28c5682b3` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.5` and this release the protocol gained 74 fields on
-42 messages that already existed, 40 new messages and 14 new rpcs (`tools/check-protocol-counts.py --count sdk-v0.7.5`).
+Proto re-synced to Astra `28c5682b3` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.5` and this release the protocol gained 75 fields on
+42 messages that already existed, 41 new messages and 14 new rpcs (`tools/check-protocol-counts.py --count sdk-v0.7.5`).
 Seven fields went upstream. Six are on the app's own messages, none on a message `PluginHostService` or
 `PluginCapabilityService` carries: `tainting_plugins` on `SubmitUserMessageRequest` (11),
 `RegenerateAssistantMessageRequest` (5), `EditUserMessageRequest` (8), `SetVoicePendingImagesRequest` (2)
