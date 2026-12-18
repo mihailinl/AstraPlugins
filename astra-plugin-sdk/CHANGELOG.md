@@ -14,7 +14,7 @@ than two minors and one quarter; a deprecation note names its replacement; and a
 what replaced it. Deprecations live under `### Deprecated`, with the release they
 are removable in.
 
-## [0.7.7] — unreleased
+## [0.7.7] — 2026-12-18
 
 **No 0.7.6 was published.** The `sdk-v0.7.6` tag exists, but its release run stopped at gate 5
 (`proto (upstream drift)`) before any publish job, and a pushed tag is not moved: what was to ship
