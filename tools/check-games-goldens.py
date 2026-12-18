@@ -363,6 +363,9 @@ def _load_content_checker():
     import importlib.util
     spec = importlib.util.spec_from_file_location("check_content_goldens", ROOT / "tools" / "check-content-goldens.py")
     mod = importlib.util.module_from_spec(spec)
+    # Registered before it runs: a dataclass in it looks its own module up in
+    # sys.modules while the class is being built.
+    sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
     return mod
 
