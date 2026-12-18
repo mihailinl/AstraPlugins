@@ -352,7 +352,10 @@ is the publisher's re-encoding of a source picture.
      is missing at `finalize`, or cannot be decoded or re-encoded within the
      limits above, is **never a refusal and never a hold**: the answer to
      `finalize` carries `"preview": "missing"` or `"preview": "unreadable"`,
-     and the next source applies.
+     and the next source applies. That is about decoding only: **the
+     admission hook's verdict on the preview is the version's, as its verdict
+     on the bundle is** ([`ingest-v1.md`](ingest-v1.md) §1), so a preview the
+     hook holds holds the version, and is never skipped for the next source.
   2. **The picture the body's VRM meta names** (below).
 - **The VRM's picture.** For a body-only `.astrachar` the body is
   `body.file`; for `format: vrm` it is the artefact. A body carrying both

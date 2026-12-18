@@ -411,7 +411,9 @@ its own; it passes the admission hook (§1) as itself, the same bytes the
 author uploaded. It is the publisher's door (the plugins service's content
 upload session). At `finalize` a preview that is missing or cannot be decoded
 never refuses the version: the answer carries `"preview": "missing"` or
-`"preview": "unreadable"`. **An animset's part holds at least one clip
+`"preview": "unreadable"`; the hook's verdict on it is the version's, as
+its verdict on the bundle is (§1), so a preview the hook holds holds the
+version. **An animset's part holds at least one clip
 file** (animsets-index-v1.md §2.1), checked at step 10.
 
 ## 6. Declared versus derived
