@@ -22,7 +22,7 @@ as 0.7.6 ships under this number, with astra-plugin-macros at the same one. Pyth
 and TypeScript at 0.7.5: the train is named by this crate's version, and neither of those reached
 its registry.
 
-Proto re-synced to Astra `28c5682b3` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.5` and this release the protocol gained 75 fields on
+Proto re-synced to Astra `3884c76b0` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.5` and this release the protocol gained 75 fields on
 42 messages that already existed, 41 new messages and 14 new rpcs (`tools/check-protocol-counts.py --count sdk-v0.7.5`).
 Seven fields went upstream. Six are on the app's own messages, none on a message `PluginHostService` or
 `PluginCapabilityService` carries: `tainting_plugins` on `SubmitUserMessageRequest` (11),
@@ -59,6 +59,11 @@ still does.
   whole set; the latest goes to every subscriber). Hooks `native_widgets()` and
   `native_widget_action(ctx, WidgetAction)`. One tree is written the same way by all three
   SDKs (`testdata/native-widget/kitchen-sink.json`). Formats: `bar.s` / `bar.m` / `bar.l` (the taskbar), `island.s` / `island.m` / `island.l` (2 × 2, 4 × 2 and 4 × 4 cells of the island's Home grid) and `flyout`. Astra reads the trees on its `feat/dock` branch, in no Astra release yet; the proto here is synced from that branch, and `ASTRA_PROTO.lock` moves when it reaches Astra's `main`.
+- **`AstraEvent.character_wardrobe_changed`** (`CharacterWardrobeChangedEvent`, field 58): the
+  worn character's wardrobe moved. A doorbell like `character_library_changed`: a plugin gets the
+  `generation` alone (`0` means "refetch"), never a part, outfit or garment name. No typed hook;
+  it reaches `on_event` as `character_wardrobe_changed`. Astra `9c4080508`, on Astra's `main`, in
+  no Astra release yet.
 
 ### Changed (Astra `28c5682b3` — #782, no SDK change needed)
 

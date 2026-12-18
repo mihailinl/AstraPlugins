@@ -52,6 +52,11 @@ are removable in.
   told", never "stopped". `MockDaemonOptions.coreState` sets what the mock
   answers (empty by default, as Astra answers a plugin it has not granted
   `state_changed`), and the mock's `GetDaemonInfo` now carries `language` too.
+- **`AstraEvent.character_wardrobe_changed`** (`CharacterWardrobeChangedEvent`, field 58): the
+  worn character's wardrobe moved. A doorbell like `character_library_changed`: a plugin gets the
+  `generation` alone (`0` means "refetch"), never a part, outfit or garment name. No typed hook;
+  it reaches `onEvent` / `events.on` as `character_wardrobe_changed`. Astra `9c4080508`, on
+  Astra's `main`, in no Astra release yet.
 
 ### Changed (Astra `28c5682b3` — #782)
 
