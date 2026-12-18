@@ -48,8 +48,8 @@ still does.
   The SDK never opts in for you, so a plugin that forwards `max_tokens` as it is keeps receiving a
   number; an OpenAI-style API answers `max_tokens: 0` with a 400. Under `#[astra::plugin]` it is
   `#[hook] fn ai_max_tokens_zero_is_default(&self) -> bool { true }` (astra-plugin-macros 0.7.7).
-  Read by no Astra release yet: this proto is cut from an Astra change that is not on Astra's
-  `main` yet, and `ASTRA_PROTO.lock` moves when it lands. An Astra that predates the three fields
+  Read by no Astra release yet: the change is on Astra's `main` and ships with its next
+  release. An Astra that predates the three fields
   ignores them and keeps sending 4096.
 - **Native widgets** (`[capabilities] native_widgets`, `[[native_widgets]]`): widgets Astra
   draws on its taskbar and island from trees of GPUI's building blocks, with clicks and wheel
@@ -58,7 +58,7 @@ still does.
   `Widget` (one tree per format, pictures as bytes) and `NativeWidgetPublisher` (publish the
   whole set; the latest goes to every subscriber). Hooks `native_widgets()` and
   `native_widget_action(ctx, WidgetAction)`. One tree is written the same way by all three
-  SDKs (`testdata/native-widget/kitchen-sink.json`). Formats: `bar.s` / `bar.m` / `bar.l` (the taskbar), `island.s` / `island.m` / `island.l` (2 × 2, 4 × 2 and 4 × 4 cells of the island's Home grid) and `flyout`. Astra reads the trees on its `feat/dock` branch, in no Astra release yet; the proto here is synced from that branch, and `ASTRA_PROTO.lock` moves when it reaches Astra's `main`.
+  SDKs (`testdata/native-widget/kitchen-sink.json`). Formats: `bar.s` / `bar.m` / `bar.l` (the taskbar), `island.s` / `island.m` / `island.l` (2 × 2, 4 × 2 and 4 × 4 cells of the island's Home grid) and `flyout`. Astra reads the trees from its `main`, in no Astra release yet; they ship with its next release.
 - **`AstraEvent.character_wardrobe_changed`** (`CharacterWardrobeChangedEvent`, field 58): the
   worn character's wardrobe moved. A doorbell like `character_library_changed`: a plugin gets the
   `generation` alone (`0` means "refetch"), never a part, outfit or garment name. No typed hook;
