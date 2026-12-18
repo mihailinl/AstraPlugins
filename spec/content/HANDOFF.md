@@ -53,12 +53,12 @@ reference, test use only).
   v1 publisher emits for an item with no picture to list. A character's and a
   model's `thumbnail` is the publisher's re-encoding of a source, which the
   checker cannot reproduce, so it derives as "listed or absent but never the
-  source's own bytes": a model's, whatever its body (an uploaded preview the
-  checker cannot see may exist; `index/models/vrm-thumbnail` and
-  `index/models/uploaded-preview`, common-v1.md §3.3.1), against its VRM
-  meta's picture; a character's against her root `thumb.png`, and absent when
-  she has none (`index/characters/thumb-and-credit`, and
-  `index/characters/thumb-raw-bytes`, which the derivation refuses).
+  source's own bytes", whatever the artefact (an uploaded preview the checker
+  cannot see may exist; common-v1.md §3.3.1): a model's against its VRM
+  meta's picture (`index/models/vrm-thumbnail`, `index/models/uploaded-preview`);
+  a character's against her root `thumb.png`
+  (`index/characters/thumb-and-credit`, `index/characters/uploaded-preview`,
+  and `index/characters/thumb-raw-bytes`, which the derivation refuses).
   `valid.json` keeps a thumbnail and a free-form credit on every kind
   so a client is still held to accepting them. Each kind spec's
   `min_astra` table is read from the page and compared with `MIN_ASTRA`.

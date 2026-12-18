@@ -1892,16 +1892,19 @@ def character_credits(man: dict) -> list[dict]:
     return [{"name": author, "role": "author", "url": https_or_none(c.get("url"))}]
 
 
-def character_thumbnail_fact(files: dict[str, bytes]) -> "ReEncodingOf | None":
+def character_thumbnail_fact(files: dict[str, bytes]) -> "ReEncodingOf":
     """common-v1.md §3.3 and §3.3.1: a character's thumbnail is the publisher's
-    re-encoding of the bundle's root `thumb.png`, when that is a PNG of 1 byte
-    to 1 MiB; otherwise the member is ABSENT (`None`) and no other picture
-    stands in: none is read out of her VRM or taken from a model she requires.
-    With a usable `thumb.png` the entry MAY list the re-encoding or omit the
-    member, but never `thumb.png`'s own bytes (`ReEncodingOf`)."""
+    re-encoding of, first, the preview her author uploaded with the version
+    (outside the bundle, which the checker cannot see) and, second, the
+    bundle's root `thumb.png` when that is a PNG of 1 byte to 1 MiB. No other
+    picture stands in: none is read out of her VRM or taken from a model she
+    requires. So whatever her bundle, the entry MAY list the re-encoding or
+    omit the member; what the checker holds is that it is never `thumb.png`'s
+    own bytes, when she has a usable one (`source_sha256`), and there is
+    nothing to refuse when she has none (`None`)."""
     b = files.get(THUMB_PATH)
     if b is None or not b.startswith(PNG_MAGIC) or not (1 <= len(b) <= MAX_THUMB):
-        return None
+        return ReEncodingOf(None)
     return ReEncodingOf(hashlib.sha256(b).hexdigest())
 
 
@@ -1970,8 +1973,8 @@ class ReEncodingOf:
     picture it can read in the artefact (common-v1.md §3.3.1): the entry MAY list that re-encoding,
     which a checker cannot reproduce, or omit the member. It may NOT list the source's own bytes.
     `source_sha256` is `None` when the artefact holds no source to refuse: a model whose VRM names no
-    readable picture may still list the re-encoding of the preview its author uploaded, which the
-    checker cannot see."""
+    readable picture, or a character with no usable `thumb.png`, may still list the re-encoding of
+    the preview its author uploaded, which the checker cannot see."""
     source_sha256: str | None
 
 
@@ -1986,8 +1989,8 @@ def model_thumbnail_fact(body: bytes) -> ReEncodingOf:
 def entry_facts(kind: str, raw: bytes, entry: dict, ctx: dict) -> dict:
     """What a v1 publisher writes for the artefact `raw` of `kind`. A value of
     `None` for `thumbnail` means the member is ABSENT; a `ReEncodingOf` means a
-    re-encoded picture may exist (a model's always, a character's with a usable
-    `thumb.png`), so the member may be there or not. `licence` is the whole
+    re-encoded picture may exist (a model's and a character's always: the author's
+    upload may), so the member may be there or not. `licence` is the whole
     object where the rule gives one, or the members the rule fixes (a VRM
     body: the verdict fields are §4's, pinned by the archive goldens)."""
     table = MIN_ASTRA[kind]

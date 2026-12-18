@@ -554,8 +554,8 @@ CHAR_FILES = {"characters/aiko/character.toml": b'name = "Aiko"\nmodel = "aiko-b
 VRM_PICTURE = b"\x89PNG\r\n\x1a\n" + b"TEST-EMBEDDED-VRM-PICTURE"
 VRM_THUMB = b"\x89PNG\r\n\x1a\n" + b"TEST-REENCODED-256PX"  # stands for that re-encoding; only its digest is pinned
 VRM_THUMBNAIL = {"sha256": sha(VRM_THUMB), "size": len(VRM_THUMB)}
-# a model whose VRM names no readable picture but whose author uploaded a preview with the version
-# (common-v1.md §3.3.1): the entry lists the publisher's re-encoding of that upload. The upload lies outside
+# a model or a character whose artefact holds no readable picture but whose author uploaded a preview with
+# the version (common-v1.md §3.3.1): the entry lists the publisher's re-encoding of that upload. The upload lies outside
 # the artefact, so no golden holds its bytes; only the re-encoding's digest is pinned, as a stand-in
 PREVIEW_THUMB = b"\x89PNG\r\n\x1a\n" + b"TEST-REENCODED-UPLOADED-PREVIEW"
 PREVIEW_THUMBNAIL = {"sha256": sha(PREVIEW_THUMB), "size": len(PREVIEW_THUMB)}
@@ -877,6 +877,10 @@ def gen_index(cmds: dict[str, bytes], bundles: dict[str, bytes]) -> dict[str, di
     # may list the re-encoding of that preview, which a v1 publisher does for a model with an uploaded one
     put_doc("index/models/uploaded-preview.json", "models", "index", index_signed("models", [
         as_published(model, thumbnail=PREVIEW_THUMBNAIL)]))
+    # character-aiko has no root thumb.png: her picture is the preview her author uploaded (Astra's export uploads
+    # its card render rather than put it in the bundle, where it would be an `art` part and raise a licence hold)
+    put_doc("index/characters/uploaded-preview.json", "characters", "index", index_signed("characters", [
+        as_published(char, thumbnail=PREVIEW_THUMBNAIL)]))
     put_doc("index/animsets/no-thumbnail.json", "animsets", "index", index_signed("animsets", [as_published(anim)]))
     put_doc("index/characters/no-thumbnail.json", "characters", "index", index_signed("characters", [as_published(char)]))
     # her root thumb.png and her file's own credits: ONE `author` row. Her `licence` is the one declared

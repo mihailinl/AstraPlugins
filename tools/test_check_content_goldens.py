@@ -1152,11 +1152,12 @@ class EntrySourcesAreReadFromBytes(unittest.TestCase):
         self.assertEqual(cg.character_credits({"credits": ["A"]}), [])
         self.assertEqual(cg.character_credits({}), [])
 
-    def test_a_thumbnail_for_a_character_with_no_picture_of_her_own(self):
-        placeholder = {"sha256": hashlib.sha256(b"placeholder").hexdigest(), "size": 11}
+    def test_a_character_without_a_picture_in_her_bundle_may_still_list_the_uploaded_previews_reencoding(self):
+        # the old rule put back: "a character with no usable thumb.png MUST omit the member". Her first source is
+        # the author's upload, outside the bundle, which the checker cannot see
         orig = cg.character_thumbnail_fact
-        self.assertRedOn(Mutation("character_thumbnail_fact", lambda files: orig(files) or placeholder),
-                         "index/characters/no-thumbnail: aiko")
+        self.assertRedOn(Mutation("character_thumbnail_fact", lambda files: orig(files) if cg.THUMB_PATH in files else None),
+                         "index/characters/uploaded-preview: aiko")
 
     def test_a_thumbnail_dropped_although_the_file_carries_one(self):
         self.assertRedOn(Mutation("character_thumbnail_fact", lambda files: None), "index/characters/thumb-and-credit: aiko")
@@ -1167,14 +1168,15 @@ class EntrySourcesAreReadFromBytes(unittest.TestCase):
         self.assertRedOn(Mutation("character_thumbnail_fact", lambda files: cg.ReEncodingOf(None)),
                          "index/characters/thumb-raw-bytes: aiko")
 
-    def test_the_thumbnail_is_a_reencoding_of_the_root_png_within_the_cap_or_nothing(self):
+    def test_the_source_is_the_root_png_within_the_cap_or_there_is_none(self):
         png = cg.PNG_MAGIC + b"x"
+        none = cg.ReEncodingOf(None)  # no source to refuse; the upload may still stand behind a listing
         self.assertEqual(cg.character_thumbnail_fact({"thumb.png": png}), cg.ReEncodingOf(hashlib.sha256(png).hexdigest()))
-        self.assertIsNone(cg.character_thumbnail_fact({"characters/aiko/thumb.png": png}))  # the path decides
-        self.assertIsNone(cg.character_thumbnail_fact({"thumb.png": b"RIFF....WEBP"}))  # a name and its content agree
-        self.assertIsNone(cg.character_thumbnail_fact({"thumb.png": cg.PNG_MAGIC + b"\0" * cg.MAX_THUMB}))
-        self.assertIsNotNone(cg.character_thumbnail_fact(
-            {"thumb.png": cg.PNG_MAGIC + b"\0" * (cg.MAX_THUMB - len(cg.PNG_MAGIC))}))
+        self.assertEqual(cg.character_thumbnail_fact({"characters/aiko/thumb.png": png}), none)  # the path decides
+        self.assertEqual(cg.character_thumbnail_fact({"thumb.png": b"RIFF....WEBP"}), none)  # a name and its content agree
+        self.assertEqual(cg.character_thumbnail_fact({"thumb.png": cg.PNG_MAGIC + b"\0" * cg.MAX_THUMB}), none)
+        self.assertNotEqual(cg.character_thumbnail_fact(
+            {"thumb.png": cg.PNG_MAGIC + b"\0" * (cg.MAX_THUMB - len(cg.PNG_MAGIC))}), none)
 
     def test_her_thumbnail_may_be_listed_or_omitted_but_never_the_files_own_bytes(self):
         raw = cg.load_json("index/characters/thumb-raw-bytes.json")["signed"]["entries"][0]
@@ -1187,10 +1189,15 @@ class EntrySourcesAreReadFromBytes(unittest.TestCase):
         self.assertEqual(differ(good), [], "the re-encoding is listed")
         self.assertEqual(differ({k: v for k, v in good.items() if k != "thumbnail"}), [], "or the member is left out")
         self.assertTrue(differ(raw), "her thumb.png's own bytes are never her thumbnail")
-        # a character with no usable thumb.png has no picture to re-encode: no thumbnail, and no other picture stands in
+        # a character with no thumb.png in her bundle may still list a thumbnail: her first source is the author's
+        # upload, which the checker cannot see (`index/characters/uploaded-preview`)
         plain = (cg.DATA / "archives/valid/character-aiko.astrachar").read_bytes()
-        listed = dict(good, artefact=cg.load_json("index/characters/no-thumbnail.json")["signed"]["entries"][0]["artefact"])
-        self.assertTrue(cg.facts_differ(listed, cg.entry_facts("characters", plain, listed, ctx), ["thumbnail"]))
+        up = cg.load_json("index/characters/uploaded-preview.json")["signed"]["entries"][0]
+        self.assertTrue(up["thumbnail"])
+        self.assertEqual(cg.facts_differ(up, cg.entry_facts("characters", plain, up, {"item_licence": "CC-BY-4.0"}), ["thumbnail"]), [])
+        # ...but never her thumb.png's own bytes, when she has one
+        self.assertTrue(differ(dict(good, thumbnail={"sha256": hashlib.sha256(cg.read_bundle(bundle)[0]["thumb.png"]).hexdigest(),
+                                                    "size": len(cg.read_bundle(bundle)[0]["thumb.png"])})))
 
     def test_a_min_astra_the_page_does_not_print(self):
         table = {**cg.MIN_ASTRA, "animsets": {("astra.animpack", "1"): "0.3.0"}}
