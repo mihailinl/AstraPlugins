@@ -35,8 +35,8 @@ are removable in.
   keeps receiving a number; an OpenAI-style API answers `max_tokens: 0` with a 400.
   `HostClient.register` takes it as `maxTokensZeroIsDefault`, and the mock daemon's
   `RegisterRecord` carries it.
-  Read by no Astra release yet: this proto is cut from an Astra change that is not on Astra's
-  `main` yet, and `ASTRA_PROTO.lock` moves when it lands. An Astra that predates the three fields
+  Read by no Astra release yet: the change is on Astra's `main` and ships with its next
+  release. An Astra that predates the three fields
   ignores them and keeps sending 4096.
 - **Native widgets** (`[capabilities] native_widgets`, `[[native_widgets]]`): widgets Astra
   draws on its taskbar and island from trees of GPUI's building blocks, with clicks and wheel
@@ -44,7 +44,7 @@ are removable in.
   style names in camelCase, `relative`, `linearGradient`, `Widget` and `NativeWidgetPublisher`;
   `plugin({ nativeWidgets: { publisher, action } })` or `nativeWidgets` / `nativeWidgetAction` on
   a `Plugin`; harness `nativeWidgets()`. One tree is written the same way by all three SDKs
-  (`testdata/native-widget/kitchen-sink.json`). Formats: `bar.s` / `bar.m` / `bar.l` (the taskbar), `island.s` / `island.m` / `island.l` (2 × 2, 4 × 2 and 4 × 4 cells of the island's Home grid) and `flyout`. Astra reads the trees on its `feat/dock` branch, in no Astra release yet; the proto here is synced from that branch, and `ASTRA_PROTO.lock` moves when it reaches Astra's `main`.
+  (`testdata/native-widget/kitchen-sink.json`). Formats: `bar.s` / `bar.m` / `bar.l` (the taskbar), `island.s` / `island.m` / `island.l` (2 × 2, 4 × 2 and 4 × 4 cells of the island's Home grid) and `flyout`. Astra reads the trees from its `main`, in no Astra release yet; they ship with its next release.
 - **`DaemonInfo.coreState?: string`** — `PluginDaemonInfoResponse.core_state`
   (field 5), the voice core's state; see *Changed* below. Optional, so a
   `DaemonInfo` literal written before the field still compiles (`language` was
@@ -52,6 +52,11 @@ are removable in.
   told", never "stopped". `MockDaemonOptions.coreState` sets what the mock
   answers (empty by default, as Astra answers a plugin it has not granted
   `state_changed`), and the mock's `GetDaemonInfo` now carries `language` too.
+- **`AstraEvent.character_wardrobe_changed`** (`CharacterWardrobeChangedEvent`, field 58): the
+  worn character's wardrobe moved. A doorbell like `character_library_changed`: a plugin gets the
+  `generation` alone (`0` means "refetch"), never a part, outfit or garment name. No typed hook;
+  it reaches `onEvent` / `events.on` as `character_wardrobe_changed`. Astra `9c4080508`, on
+  Astra's `main`, in no Astra release yet.
 
 ### Changed (Astra `28c5682b3` — #782)
 

@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 903cda50864385044ec3650fcaeb98bddb9390f24bad06d0788bf11c5d9a213b
+// surface-sha256: dbc33503692b2052ad44a9aecd6516c5424b87ca9bb2892e38a5718455dfbe3f
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -472,6 +472,10 @@ message AstraEvent {
         // The action journal changed: re-read JournalService.ListDeeds. A doorbell
         // (`JournalChangedEvent`). Main window only; never delivered to plugins.
         JournalChangedEvent journal_changed = 57;
+        // The worn character's wardrobe moved: re-read CharacterService.GetCharacterWardrobe. A
+        // doorbell (`CharacterWardrobeChangedEvent`, the generation only, no names). Plugins see
+        // the generation and nothing else.
+        CharacterWardrobeChangedEvent character_wardrobe_changed = 58;
     }
 
     // Which set of capabilities the daemon could serve when this event was
@@ -538,6 +542,18 @@ message MemoryChangedEvent {
 // reconnect after any gap would otherwise leave every open tab showing a library
 // from before the gap with nothing to say so.
 message CharacterLibraryChangedEvent {
+    uint32 generation = 1;
+}
+
+// The worn character's wardrobe moved — the engine pushed a document with a NEW generation (a
+// Studio click, a hand edit, a character switch, a body finishing its load, a garment that failed
+// to load), or the engine left and the daemon dropped its copy.
+//
+// A doorbell: the generation, and never a part, outfit or garment name — this event reaches
+// plugins (`plugins::event_view`), and what she wears is the user's to show. **`0` means "the
+// daemon cannot say which; refetch"** (the engine connected, left, or re-stated its capabilities),
+// as for `CharacterLibraryChangedEvent`. NOT the phone's wardrobe (`Notice::WardrobeChanged`).
+message CharacterWardrobeChangedEvent {
     uint32 generation = 1;
 }
 

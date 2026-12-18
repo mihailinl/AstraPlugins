@@ -386,6 +386,8 @@
     "--tone-ink",
     "--tracking-display",
     "--ui-advanced-gap",
+    "--ui-slider-entry-pad",
+    "--ui-slider-entry-w",
     "--ui-slider-hit",
     "--ui-slider-knob-h",
     "--ui-slider-knob-w",
@@ -556,5 +558,5 @@
       "jsxDEV"
     ]
   },
-  "sourceHash": "f35cca39cf627e1333fd4f70e4a2b55829fc51b1ee92408fdaaa6de2c35d0a57"
+  "sourceHash": "44dbb9a181b7c1df02b5aa3d332af3c57f8d19603347d72db73006a6dd671f28"
 }

@@ -10,6 +10,8 @@ export interface SelectOption<T extends string> {
     badge?: React.ReactNode;
     actions?: React.ReactNode;
     disabled?: boolean;
+    group?: string;
+    selectedLabel?: React.ReactNode;
 }
 export interface SelectProps<T extends string> {
     value: T | null;

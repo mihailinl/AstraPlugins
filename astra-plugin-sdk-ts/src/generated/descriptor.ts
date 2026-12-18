@@ -398,7 +398,8 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
                 "providerRuleUpdatesChanged",
                 "steamPurchase",
                 "islandKey",
-                "journalChanged"
+                "journalChanged",
+                "characterWardrobeChanged"
               ]
             }
           },
@@ -615,6 +616,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "type": "JournalChangedEvent",
               "id": 57
             },
+            "characterWardrobeChanged": {
+              "type": "CharacterWardrobeChangedEvent",
+              "id": 58
+            },
             "capabilityEpoch": {
               "type": "string",
               "id": 28
@@ -650,6 +655,14 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
           }
         },
         "CharacterLibraryChangedEvent": {
+          "fields": {
+            "generation": {
+              "type": "uint32",
+              "id": 1
+            }
+          }
+        },
+        "CharacterWardrobeChangedEvent": {
           "fields": {
             "generation": {
               "type": "uint32",

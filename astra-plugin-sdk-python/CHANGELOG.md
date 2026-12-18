@@ -37,8 +37,8 @@ are removable in.
   `async def` override is awaited first: a coroutine is truthy, so `async def …: return False`
   read as-is would have opted in. `HostClientBootstrap.register` takes it as the keyword
   `max_tokens_zero_is_default`.
-  Read by no Astra release yet: this proto is cut from an Astra change that is not on Astra's
-  `main` yet, and `ASTRA_PROTO.lock` moves when it lands. An Astra that predates the three fields
+  Read by no Astra release yet: the change is on Astra's `main` and ships with its next
+  release. An Astra that predates the three fields
   ignores them and keeps sending 4096.
 - **Native widgets** (`[capabilities] native_widgets`, `[[native_widgets]]`): widgets Astra
   draws on its taskbar and island from trees of GPUI's building blocks, with clicks and wheel
@@ -47,7 +47,12 @@ are removable in.
   `Widget` and `NativeWidgetPublisher`; `Plugin.native_widgets` (publish the whole set) and the
   `native_widget_action(action)` hook; harness `native_widgets()` / `native_widget_action(...)`.
   One tree is written the same way by all three SDKs
-  (`testdata/native-widget/kitchen-sink.json`). Formats: `bar.s` / `bar.m` / `bar.l` (the taskbar), `island.s` / `island.m` / `island.l` (2 × 2, 4 × 2 and 4 × 4 cells of the island's Home grid) and `flyout`. Astra reads the trees on its `feat/dock` branch, in no Astra release yet; the proto here is synced from that branch, and `ASTRA_PROTO.lock` moves when it reaches Astra's `main`.
+  (`testdata/native-widget/kitchen-sink.json`). Formats: `bar.s` / `bar.m` / `bar.l` (the taskbar), `island.s` / `island.m` / `island.l` (2 × 2, 4 × 2 and 4 × 4 cells of the island's Home grid) and `flyout`. Astra reads the trees from its `main`, in no Astra release yet; they ship with its next release.
+- **`AstraEvent.character_wardrobe_changed`** (`CharacterWardrobeChangedEvent`, field 58): the
+  worn character's wardrobe moved. A doorbell like `character_library_changed`: a plugin gets the
+  `generation` alone (`0` means "refetch"), never a part, outfit or garment name. No typed hook;
+  it reaches `on_event` as `character_wardrobe_changed`. Astra `9c4080508`, on Astra's `main`, in
+  no Astra release yet.
 
 ### Changed (Astra `28c5682b3` — #782, no SDK change needed)
 
