@@ -27,7 +27,7 @@ A model is a VRM body or a body-only `.astrachar`. The base fields
 | `content_confirmed` | non-empty |
 | `licence` | its one part's facts (common-v1.md §3.1.2): the SERVER-read VRM verdict (`source: vrm`) of the body ([`ingest-v1.md`](ingest-v1.md) §4), so `spdx: null` and `license_url` the meta's own licence URL when it is `https://`, else `null` (rule `licence-vrm-spdx`); only an Allowed verdict is ever listed (rule `licence-allowed`) |
 | `credits` | `[]` in v1 (common-v1.md §3.2). A VRM meta's author and contact fields are never copied |
-| `thumbnail` | optional: the publisher's re-encoding (PNG or WebP, at most 256 px a side, at most 1 MiB) of the picture the body's VRM meta names through a `bufferView`; absent when the meta names none, or one that cannot be read that way (common-v1.md §3.3 and §3.3.1). A model's bundle may hold nothing but its body, so no loose picture is ever its thumbnail |
+| `thumbnail` | optional: the publisher's re-encoding (PNG or WebP, at most 256 px a side, at most 1 MiB) of, first, the preview image the author uploaded with the version (outside the artefact: not a part, never installed), else the picture the body's VRM meta names through a `bufferView`; absent when neither yields one (common-v1.md §3.3 and §3.3.1). A model's bundle may hold nothing but its body, so no loose picture is ever its thumbnail |
 | `min_astra` | derived, §4 |
 
 The rights part kind of a model is `character` (§11a.10). Moderation is as for
@@ -37,8 +37,11 @@ characters: held until the author is established for the kind (§8 (b)).
 
 `testdata/content/index/models/` — `valid` (its part digest is the body of
 `archives/valid/model-aiko.astrachar`), `no-thumbnail` (the same entry as a
-publisher emits it for a body whose VRM names no picture: no `thumbnail`),
-`vrm-thumbnail` (the body of `archives/valid/model-vrm-thumbnail.astrachar`
+publisher emits it for a body whose VRM names no picture and whose author
+uploaded no preview: no `thumbnail`), `uploaded-preview` (the same body, whose
+VRM names no readable picture, and an entry that lists a thumbnail: the
+re-encoding of the preview its author uploaded, which the checker cannot see
+and so does not ask for; common-v1.md §3.3.1), `vrm-thumbnail` (the body of `archives/valid/model-vrm-thumbnail.astrachar`
 names its preview through a `bufferView`, and the entry lists the thumbnail;
 common-v1.md §3.3.1), `none-listed` (an index with no entry),
 `licence-vrm-spdx`, `two-parts`, `format-vrm-body-pixel`,

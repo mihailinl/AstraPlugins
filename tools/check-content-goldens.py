@@ -1892,14 +1892,20 @@ def character_credits(man: dict) -> list[dict]:
     return [{"name": author, "role": "author", "url": https_or_none(c.get("url"))}]
 
 
-def character_thumbnail(files: dict[str, bytes]) -> dict | None:
-    """common-v1.md §3.3: a character's thumbnail is the bundle's root
-    `thumb.png`, when it is a PNG of 1 byte to 1 MiB; otherwise the member is
-    absent. Nothing is rendered, resized or taken from a VRM."""
+def character_thumbnail_fact(files: dict[str, bytes]) -> "ReEncodingOf":
+    """common-v1.md §3.3 and §3.3.1: a character's thumbnail is the publisher's
+    re-encoding of, first, the preview her author uploaded with the version
+    (outside the bundle, which the checker cannot see) and, second, the
+    bundle's root `thumb.png` when that is a PNG of 1 byte to 1 MiB. No other
+    picture stands in: none is read out of her VRM or taken from a model she
+    requires. So whatever her bundle, the entry MAY list the re-encoding or
+    omit the member; what the checker holds is that it is never `thumb.png`'s
+    own bytes, when she has a usable one (`source_sha256`), and there is
+    nothing to refuse when she has none (`None`)."""
     b = files.get(THUMB_PATH)
     if b is None or not b.startswith(PNG_MAGIC) or not (1 <= len(b) <= MAX_THUMB):
-        return None
-    return {"sha256": hashlib.sha256(b).hexdigest(), "size": len(b)}
+        return ReEncodingOf(None)
+    return ReEncodingOf(hashlib.sha256(b).hexdigest())
 
 
 def vrm_licence_url(raw: bytes, spec: str) -> str | None:
@@ -1963,21 +1969,28 @@ def vrm_meta_picture(raw: bytes) -> bytes | None:
 
 @dataclasses.dataclass(frozen=True)
 class ReEncodingOf:
-    """What `entry_facts` derives for a model's `thumbnail` when its VRM names a readable picture:
-    the entry MAY list the publisher's re-encoding of it, which a checker cannot reproduce, or omit
-    the member. It may NOT list the picture's own bytes (common-v1.md §3.3.1)."""
-    source_sha256: str
+    """What `entry_facts` derives for a `thumbnail` the publisher makes by re-encoding a source
+    picture it can read in the artefact (common-v1.md §3.3.1): the entry MAY list that re-encoding,
+    which a checker cannot reproduce, or omit the member. It may NOT list the source's own bytes.
+    `source_sha256` is `None` when the artefact holds no source to refuse: a model whose VRM names no
+    readable picture, or a character with no usable `thumb.png`, may still list the re-encoding of
+    the preview its author uploaded, which the checker cannot see."""
+    source_sha256: str | None
 
 
-def model_thumbnail_fact(body: bytes) -> ReEncodingOf | None:
+def model_thumbnail_fact(body: bytes) -> ReEncodingOf:
+    """A model's thumbnail may ALWAYS be listed or omitted, whatever its body: its first source is
+    the author's uploaded preview, outside the artefact, and the VRM's picture is the second. What
+    the checker can hold is that the member is never the VRM meta's picture's own bytes."""
     picture = vrm_meta_picture(body)
-    return None if picture is None else ReEncodingOf(hashlib.sha256(picture).hexdigest())
+    return ReEncodingOf(None if picture is None else hashlib.sha256(picture).hexdigest())
 
 
 def entry_facts(kind: str, raw: bytes, entry: dict, ctx: dict) -> dict:
     """What a v1 publisher writes for the artefact `raw` of `kind`. A value of
     `None` for `thumbnail` means the member is ABSENT; a `ReEncodingOf` means a
-    model's picture exists, so the member may be there or not. `licence` is the whole
+    re-encoded picture may exist (a model's and a character's always: the author's
+    upload may), so the member may be there or not. `licence` is the whole
     object where the rule gives one, or the members the rule fixes (a VRM
     body: the verdict fields are §4's, pinned by the archive goldens)."""
     table = MIN_ASTRA[kind]
@@ -1993,7 +2006,7 @@ def entry_facts(kind: str, raw: bytes, entry: dict, ctx: dict) -> dict:
     files, man = read_bundle(raw)
     facts = {"min_astra": table[(man["format"], str(man["format_version"]))], "credits": [], "thumbnail": None}
     if kind == "characters":
-        facts.update(credits=character_credits(man), thumbnail=character_thumbnail(files),
+        facts.update(credits=character_credits(man), thumbnail=character_thumbnail_fact(files),
                      licence=declared_licence_object(ctx["item_licence"]))
     elif kind == "models":
         body = man["body"]["file"]
@@ -2012,8 +2025,9 @@ def facts_differ(entry: dict, facts: dict, members: list[str]) -> list[str]:
     out = []
     for m in members:
         want, have = facts[m], entry.get(m)
-        if isinstance(want, ReEncodingOf):  # listed or absent; never the picture's own bytes
-            if have is not None and (not isinstance(have, dict) or have.get("sha256") == want.source_sha256):
+        if isinstance(want, ReEncodingOf):  # listed or absent; never the source picture's own bytes
+            if have is not None and (not isinstance(have, dict)
+                                     or (want.source_sha256 is not None and have.get("sha256") == want.source_sha256)):
                 out.append(f"{m}: entry {have!r} lists the picture's own bytes, not a re-encoding of it")
             continue
         if m == "licence" and isinstance(want, dict) and isinstance(have, dict):
@@ -2414,6 +2428,9 @@ def main() -> int:
             # the members no author types in are what the publisher derives from the artefact's
             # bytes (common-v1.md §3.2-§3.4): `derive` names the members this golden pins that way
             if v.get("derive"):
+                # `refused` names the members a publisher's derivation must refuse: the golden is a valid
+                # document that no publisher would write (e.g. a character listing thumb.png's own bytes)
+                refused = v["derive"].get("refused", [])
                 for e in env["signed"]["entries"]:
                     raw = artefact_by_sha.get(e["artefact"]["sha256"])
                     try:
@@ -2421,7 +2438,11 @@ def main() -> int:
                                 if raw is not None else ["its artefact is not a golden"])
                     except Refusal as r:
                         diff = [f"its artefact is refused: {r.code}"]
-                    report(f"{label}: {e['id']} is what the publisher derives from its artefact", not diff, "; ".join(diff))
+                    if refused:
+                        report(f"{label}: {e['id']} is refused by the publisher's derivation of {', '.join(refused)}",
+                               [d.split(":", 1)[0] for d in diff] == refused, "; ".join(diff) or "nothing differed")
+                    else:
+                        report(f"{label}: {e['id']} is what the publisher derives from its artefact", not diff, "; ".join(diff))
             # the client shows what IT derives; an index claim that differs is claim-mismatch (capabilities-v1.md §6)
             if kind == "commands" and doc == "index" and v["verdict"] == "accept":
                 for e in env["signed"]["entries"]:

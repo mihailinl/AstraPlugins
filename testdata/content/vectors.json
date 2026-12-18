@@ -928,7 +928,7 @@
         ],
         "item_licence": "CC-BY-4.0"
       },
-      "note": "character-aiko.astrachar has no root thumb.png and no manifest credits: the member is absent and credits is []"
+      "note": "character-aiko.astrachar has no root thumb.png, no uploaded preview and no manifest credits: the member is absent and credits is []"
     },
     {
       "name": "thumb-and-credit",
@@ -947,7 +947,42 @@
           "thumb.png": "CC-BY-4.0"
         }
       },
-      "note": "character-thumb-credits.astrachar: the root thumb.png is the thumbnail (the same bytes, still an art part of the bundle); the manifest's credits give ONE author row, its license and notes not copied; the entry's licence is the ITEM's declared CC0-1.0, not the picture's CC-BY-4.0"
+      "note": "character-thumb-credits.astrachar: the thumbnail is the publisher's re-encoding of the root thumb.png (a stand-in digest, never the file's own bytes; the file is still an art part of the bundle); the manifest's credits give ONE author row, its license and notes not copied; the entry's licence is the ITEM's declared CC0-1.0, not the picture's CC-BY-4.0"
+    },
+    {
+      "name": "uploaded-preview",
+      "kind": "characters",
+      "file": "index/characters/uploaded-preview.json",
+      "verdict": "accept",
+      "derive": {
+        "members": [
+          "min_astra",
+          "credits",
+          "thumbnail",
+          "licence"
+        ],
+        "item_licence": "CC-BY-4.0"
+      },
+      "note": "character-aiko.astrachar has no root thumb.png, yet the entry lists a thumbnail: the publisher's re-encoding (a stand-in) of the preview its author uploaded with the version, outside the bundle (common-v1.md §3.3.1). The checker cannot see an upload, so a character entry MAY list or omit the member whatever its bundle, and holds only that it is never thumb.png's own bytes"
+    },
+    {
+      "name": "thumb-raw-bytes",
+      "kind": "characters",
+      "file": "index/characters/thumb-raw-bytes.json",
+      "verdict": "accept",
+      "derive": {
+        "members": [
+          "thumbnail"
+        ],
+        "refused": [
+          "thumbnail"
+        ],
+        "item_licence": "CC0-1.0",
+        "declared_licence": {
+          "thumb.png": "CC-BY-4.0"
+        }
+      },
+      "note": "the same entry as thumb-and-credit but its thumbnail is character-thumb-credits.astrachar's root thumb.png's OWN bytes (the digest of the file as the author wrote it): valid as a document, and refused by the checker's derivation, because a character's thumbnail is the publisher's re-encoding of that file and never the raw bytes (common-v1.md §3.3.1)"
     },
     {
       "name": "requires-stale-digest",
@@ -999,7 +1034,7 @@
           "licence"
         ]
       },
-      "note": "what a publisher emits for a body whose VRM meta names no picture (model-aiko's names none): no thumbnail, credits []. Every member in `derive` is re-derived from the artefact's bytes; `licence`: source vrm, spdx null, license_url the body's VRM 1.0 licenseUrl"
+      "note": "what a publisher emits for a body whose VRM meta names no picture (model-aiko's names none) and whose author uploaded no preview: no thumbnail, credits []. Every member in `derive` is re-derived from the artefact's bytes; `licence`: source vrm, spdx null, license_url the body's VRM 1.0 licenseUrl"
     },
     {
       "name": "vrm-thumbnail",
@@ -1015,6 +1050,21 @@
         ]
       },
       "note": "model-vrm-thumbnail.astrachar's body names its picture through a bufferView, so the entry MAY list a thumbnail: the publisher's re-encoding of it (here a stand-in, a different and smaller PNG), which the checker cannot reproduce and so holds only to not being the picture's own bytes. Dropping the member is equally valid"
+    },
+    {
+      "name": "uploaded-preview",
+      "kind": "models",
+      "file": "index/models/uploaded-preview.json",
+      "verdict": "accept",
+      "derive": {
+        "members": [
+          "min_astra",
+          "credits",
+          "thumbnail",
+          "licence"
+        ]
+      },
+      "note": "model-aiko's VRM names no readable picture, yet the entry lists a thumbnail: the publisher's re-encoding (a stand-in) of the preview its author uploaded with the version, outside the artefact (common-v1.md §3.3.1). The checker cannot see an upload, so a model entry MAY list or omit the member whatever its body, and holds only that it is never the VRM meta picture's own bytes"
     },
     {
       "name": "none-listed",
@@ -2139,7 +2189,7 @@
       "parts": {
         "art:thumb.png": "814f7454ba61fb5693cdec93f0e8675cd927941dbb44a402c728aa12ef01b47a"
       },
-      "note": "a root thumb.png is a standalone image like any other: an art part with its own declared licence. That it is ALSO the entry's thumbnail changes nothing at ingest"
+      "note": "a root thumb.png is a standalone image like any other: an art part with its own declared licence. That the entry's thumbnail is a re-encoding of it changes nothing at ingest"
     },
     {
       "name": "character-thumb-undeclared",
@@ -4912,7 +4962,7 @@
     "E_PUBLISH_REGION_CLOSED": "a begin-door state (the request's region is not open to publishing), not a property of a file; the checker covers no doors",
     "E_CONTENT_HANDLE_REQUIRED": "door-level refusal from minice-id claims; the bundle checker covers no doors"
   },
-  "expected_checks": 544,
+  "expected_checks": 550,
   "declared_licence": {
     "code": "E_CONTENT_LICENCE_DECLARATION_INVALID",
     "valid": [
