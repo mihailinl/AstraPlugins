@@ -296,38 +296,67 @@ object or a placeholder's digest.
 
 | kind | the thumbnail is |
 |---|---|
-| `pack` | its upload: **required** (packs-index-v1.md; `index/packs/no-thumbnail.json` is refused) |
-| `character` | the bundle's ROOT `thumb.png` — the file astra-companion's `docs/character-files.md` marks `role: "thumbnail"` — when it is present, begins with the PNG signature and is 1 byte to 1 MiB. The PATH decides, not the `role` word: no other file becomes a thumbnail by carrying it. Otherwise absent |
-| `model` | the PUBLISHER'S RE-ENCODING of the picture the body's own VRM meta names (§3.3.1). Otherwise absent. A loose picture in a model's bundle is still refused: a model has exactly one part |
+| `pack` | its upload, as it is: **required** (packs-index-v1.md; `index/packs/no-thumbnail.json` is refused) |
+| `character` | the PUBLISHER'S RE-ENCODING (§3.3.1) of the bundle's ROOT `thumb.png` — the file astra-companion's `docs/character-files.md` marks `role: "thumbnail"` — when it is present, begins with the PNG signature and is 1 byte to 1 MiB. The PATH decides, not the `role` word: no other file becomes a thumbnail by carrying it. Otherwise absent; no other picture stands in |
+| `model` | the PUBLISHER'S RE-ENCODING (§3.3.1) of, in this order: the preview its author uploaded with the version, else the picture the body's own VRM meta names. Otherwise absent. A loose picture in a model's bundle is still refused: a model has exactly one part |
 | `command`, `animset` | **absent in v1.** A command is one JSON artefact; an animset has exactly one part, so a loose picture in its bundle is refused; neither carries a picture a publisher reads. A later version of this contract names a source; the schema already allows the member, so a client written to v1 accepts it when it comes |
 
-- **Every thumbnail a publisher lists, except a model's (§3.3.1), MUST have
-  passed the admission hook ([`ingest-v1.md`](ingest-v1.md) §1) as the same
-  bytes**: the `sha256` and `size` in the entry are those of exactly the bytes
-  the hook read — not of a second read of the file, a re-encoding, or a
-  picture rendered later. A picture that has not passed, or whose check could
-  not be completed, is not listed, and the entry goes out without the
-  member.
+- **Every thumbnail a publisher lists comes from bytes the admission hook
+  ([`ingest-v1.md`](ingest-v1.md) §1) read as exactly the bytes the author
+  gave.** A pack's thumbnail is those bytes themselves: the `sha256` and
+  `size` in the entry are those of exactly the bytes the hook read — not of a
+  second read of the file, a re-encoding, or a picture rendered later. A
+  character's and a model's is the re-encoding of such a source (§3.3.1), and
+  its `sha256` and `size` are those of the re-encoded bytes served; it is
+  never derived from bytes the hook did not read. A picture that has not
+  passed, or whose check could not be completed, is not listed, and the entry
+  goes out without the member (a model's next source, §3.3.1, still applies).
 - A character's `thumb.png` is still a file of her bundle like any other: a
   standalone image, so an `art` part with its own declared licence and rights
-  confirmation ([`ingest-v1.md`](ingest-v1.md) §5). Being the thumbnail
-  excuses it from nothing.
-- **For every kind but `model`, nothing is resized, converted or taken from
-  inside a VRM**: a character's thumbnail is her `thumb.png` as it is, and no
-  picture is read out of her VRM. A `thumb.png` that is not a PNG, is empty or
-  is over 1 MiB is not a refusal of the bundle; the entry simply has no
-  thumbnail.
+  confirmation ([`ingest-v1.md`](ingest-v1.md) §5). Being the source of her
+  thumbnail excuses it from nothing.
+- **A pack's thumbnail is never resized or converted. A character's is the
+  re-encoding of her `thumb.png` and nothing else**: no picture is read out of
+  her VRM and none is taken from a model she requires. A `thumb.png` that is
+  not a PNG, is empty, is over 1 MiB, or that the publisher cannot decode
+  (or will not decode within its own limits) is not a refusal of the bundle;
+  the entry simply has no thumbnail.
 - **A client draws its own placeholder** for an entry with no thumbnail, and
   never treats the absence as a defect of the entry.
 
-#### 3.3.1 A model's thumbnail
+#### 3.3.1 A re-encoded thumbnail: a character's and a model's
 
-A model is the one kind whose picture is taken from inside a VRM: the image
-its body's VRM names as its own preview.
+A character's and a model's thumbnail is never the bytes an author wrote: it
+is the publisher's re-encoding of a source picture.
 
-- **The source** is the picture the body's VRM meta names. For a body-only
-  `.astrachar` the body is `body.file`; for `format: vrm` it is the artefact.
-  A body carrying both metas is read as the engine reads it for display
+- **What is listed**: PNG or WebP, at most 256 px on each side (scaled down
+  keeping the aspect ratio, never up), at most 1 MiB. `sha256` and `size` are
+  those of the re-encoded bytes served. A re-encoding over 1 MiB is not
+  listed: the entry goes out without the member. A source the publisher
+  cannot decode, or will not decode within its own limits, is no source.
+- **A character's source** is her root `thumb.png` (§3.3) and nothing else.
+  Without a usable one she has no thumbnail.
+- **A model's sources, in this order; the first that yields a listable
+  re-encoding is the thumbnail, and with none the member is absent:**
+  1. **The author's uploaded preview.** A model version MAY come with ONE
+     preview image the author uploads in the same upload session, OUTSIDE the
+     artefact. The door is the publisher's (the plugins service's content
+     upload session), not a client's: `BeginRequest.preview` (`{sha256,
+     size}`, a model only, 1 byte to 1 MiB) declares it, and its bytes go by
+     `PUT content/uploads/{upload_id}/preview` — one body, matching that
+     `sha256` and `size`, PNG, WebP or JPEG by its magic bytes. It is not a
+     part, not in the bundle, and changes no part digest and nothing a client
+     installs; being a depiction of the item that is never installed, it
+     carries no part licence and no separate rights confirmation. It MUST pass
+     the admission hook as the same bytes the author uploaded. A preview that
+     is missing at `finalize`, or cannot be decoded or re-encoded within the
+     limits above, is **never a refusal and never a hold**: the answer to
+     `finalize` carries `"preview": "missing"` or `"preview": "unreadable"`,
+     and the next source applies.
+  2. **The picture the body's VRM meta names** (below).
+- **The VRM's picture.** For a body-only `.astrachar` the body is
+  `body.file`; for `format: vrm` it is the artefact. A body carrying both
+  metas is read as the engine reads it for display
   ([`ingest-v1.md`](ingest-v1.md) §4.2): the VRM 1.0 meta when the file has
   one, otherwise the 0.x meta.
 
@@ -343,18 +372,14 @@ its body's VRM names as its own preview.
   index out of range (a 0.x `texture` of `-1` is one), a meta member that is
   missing or is not an integer, a view that does not resolve, or a source the
   publisher cannot decode (or will not decode within its own limits) gives NO
-  thumbnail.** That is the entry without the member, never a refusal of the
-  version and never a hold: a model without a readable picture is an ordinary
-  model.
-- **What is listed is the PUBLISHER'S RE-ENCODING of that source, never its
-  raw embedded bytes**: PNG or WebP, at most 256 px on each side (scaled down
-  keeping the aspect ratio, never up), at most 1 MiB. `sha256` and `size` are
-  those of the re-encoded bytes served. A re-encoding over 1 MiB is not
-  listed: the entry goes out without the member.
-- **Admission**: the source picture is inside the artefact the admission hook
-  ([`ingest-v1.md`](ingest-v1.md) §1) read, so the re-encoding inherits that
-  version's admission verdict and hold state; it is never derived from bytes
-  the hook did not read.
+  thumbnail from this source.** That is the entry without the member (when
+  there is no uploaded preview either), never a refusal of the version and
+  never a hold: a model without a readable picture is an ordinary model.
+- **Admission**: the VRM's picture is inside the artefact the admission hook
+  ([`ingest-v1.md`](ingest-v1.md) §1) read, and a character's `thumb.png` is a
+  file of her bundle that it read, so the re-encoding inherits that version's
+  admission verdict and hold state; an uploaded preview is hooked as itself.
+  Nothing is ever derived from bytes the hook did not read.
 - **Served only while listed.** The thumbnail is fetched like the artefact —
   by its own `sha256` under the same compiled base (§4) — and its bytes are
   served only while the version is published, not held and not withdrawn.
@@ -408,9 +433,9 @@ the other does not have yet.
 - The client hashes what it downloaded and refuses a size or sha256 that is not
   the entry's (`artefact-digest-mismatch`). It does not trust the CDN for
   integrity.
-- A thumbnail is fetched the same way, by its own sha256 (§3.3). A model's is
-  served only while its version is published, not held and not withdrawn
-  (§3.3.1).
+- A thumbnail is fetched the same way, by its own sha256 (§3.3). A character's
+  and a model's is served only while its version is published, not held and
+  not withdrawn (§3.3.1).
 
 ## 5. Unknown values in an index (client)
 

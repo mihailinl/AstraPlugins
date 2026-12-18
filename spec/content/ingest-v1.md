@@ -397,9 +397,21 @@ model has exactly one part (`character`), an animset exactly one (`animations`,
 or `art` for 2D), and the index says so (models-index-v1.md, animsets-index-v1.md).
 
 A character's root `thumb.png` is a standalone image like any other — an
-`art` part, with its own declared licence — and is ALSO what her entry lists
-as its `thumbnail` (common-v1.md §3.3; goldens `character-thumb-credits`,
-`character-thumb-undeclared`). **An animset's part holds at least one clip
+`art` part, with its own declared licence — and is ALSO the source of her
+entry's `thumbnail`, which lists the publisher's re-encoding of it, never its
+bytes (common-v1.md §3.3; goldens `character-thumb-credits`,
+`character-thumb-undeclared`). **A model's uploaded preview is not a part**
+(common-v1.md §3.3.1): it is one image the author uploads in the same session,
+outside the artefact — declared by `BeginRequest.preview` (`{sha256, size}`, a
+model only, 1 byte to 1 MiB) and sent by `PUT
+content/uploads/{upload_id}/preview` (one body, matching that `sha256` and
+`size`, PNG, WebP or JPEG by its magic bytes) — so it is not in the bundle,
+enters no part digest, and has no declared licence or rights confirmation of
+its own; it passes the admission hook (§1) as itself, the same bytes the
+author uploaded. It is the publisher's door (the plugins service's content
+upload session). At `finalize` a preview that is missing or cannot be decoded
+never refuses the version: the answer carries `"preview": "missing"` or
+`"preview": "unreadable"`. **An animset's part holds at least one clip
 file** (animsets-index-v1.md §2.1), checked at step 10.
 
 ## 6. Declared versus derived

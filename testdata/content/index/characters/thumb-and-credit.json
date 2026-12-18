@@ -20,8 +20,8 @@
           }
         },
         "thumbnail": {
-          "sha256": "ce883b20b1d17b7120cda6d4606c2ba37f1073d02d777bad6b78f552edff9807",
-          "size": 22
+          "sha256": "5a9e80a1a9e94b99645186c7dff85999291a24adbc2745190a3d73ba3f1a3e20",
+          "size": 38
         },
         "artefact": {
           "sha256": "c388e55bdcca86df284a8c419e649ad0bb242f4408d024e5a10646379c2bd135",
@@ -88,7 +88,7 @@
   "signatures": [
     {
       "key_id": "astra-characters-2026a",
-      "sig": "CGGGhpPPvERRuq2Hf/EdsGlytClGlHJ7RkJHXVeFlnKXz8R0W0GiVKBwkiO1/ePpEUJBWfFCm0rzrHAuXDTNCg=="
+      "sig": "J2nuLXsSpm2ewy3bVXNu6ArpkFpfEw6PVPn8ZvvfO0w8wAVEpEQZ2JFVYZfElbTi1yQB5XDt2lfVOVOQwHKZCw=="
     }
   ]
 }

@@ -31,7 +31,7 @@ withdrawn on its own. The base fields (common-v1.md §3), with
 | `needs` | the bundle's closed `needs` tokens (astra-companion `config/bundle.rs` `Need`: `sprite-sheet`, `sprite-filter` today). A client that does not know a token does not offer the entry (`need-unknown`) |
 | `licence` | **the item declaration** (common-v1.md §3.1.2), `BeginRequest.licence`, required at `begin` — for a character with no parts and for one with several. Her parts keep their own facts in the service's record, and she is listed only when every part would pass `licence-allowed` on its own |
 | `credits` | at most ONE row, from `astrachar.json`'s own `credits`: `{name: <author>, role: "author", url: <its url if https, else null>}`; otherwise `[]` (common-v1.md §3.2) |
-| `thumbnail` | the bundle's root `thumb.png`, when present and a PNG of at most 1 MiB; otherwise the member is absent (common-v1.md §3.3). It is also an `art` part of the bundle, like any other standalone image |
+| `thumbnail` | the publisher's re-encoding (PNG or WebP, at most 256 px a side, at most 1 MiB) of the bundle's root `thumb.png`, when present and a PNG of at most 1 MiB; otherwise the member is absent, and no other picture stands in (common-v1.md §3.3 and §3.3.1). The `thumb.png` is also an `art` part of the bundle, like any other standalone image, and the part keeps its own digest |
 | `min_astra` | derived, §5 |
 
 ## 3. Client rules
@@ -53,9 +53,12 @@ withdrawn on its own. The base fields (common-v1.md §3), with
 `testdata/content/index/characters/` — `valid`, `no-thumbnail` (the entry a
 v1 publisher emits for `archives/valid/character-aiko.astrachar`: no root
 `thumb.png`, no manifest credits), `thumb-and-credit` (for
-`archives/valid/character-thumb-credits.astrachar`: her `thumb.png` as the
-thumbnail and as an `art` part, one `author` credit, and the item's declared
-`CC0-1.0` beside a part declared `CC-BY-4.0`), `requires-stale-digest` (valid;
+`archives/valid/character-thumb-credits.astrachar`: the re-encoding of her
+`thumb.png` as the thumbnail, her `thumb.png` itself as an `art` part, one
+`author` credit, and the item's declared `CC0-1.0` beside a part declared
+`CC-BY-4.0`), `thumb-raw-bytes` (the same entry listing her `thumb.png`'s own
+bytes as the thumbnail: valid as a document, and the checker's derivation
+refuses it), `requires-stale-digest` (valid;
 the client refuses it), `requires-no-model`, `requires-two-models`,
 `part-kind-animations`.
 

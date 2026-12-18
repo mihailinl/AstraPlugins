@@ -39,7 +39,7 @@ context; `animset` for the `clips` and `states` an animset bundle's entry
 must carry; `derive` on an index golden — `{members, item_licence?,
 declared_licence?}` — for the entry members the checker re-derives from the
 entry's artefact (found among the valid goldens by its sha256) and compares:
-`min_astra`, `credits`, `thumbnail` (derived `null` = the member absent; a model's, when its VRM names a readable picture, is "listed or absent" — the publisher's re-encoding cannot be reproduced, so the checker only refuses the picture's own bytes),
+`min_astra`, `credits`, `thumbnail` (derived `null` = the member absent, which is what a command, an animset and a character without a valid root `thumb.png` get; a model's, and a character's with one, is "listed or absent" — the publisher's re-encoding cannot be reproduced, and a model's uploaded preview cannot be seen, so the checker only refuses the source picture's own bytes: the VRM meta's picture for a model, `thumb.png` for a character),
 `licence`, and an animset's `clips`, `states` and `dimension`;
 `declared_licence.item[]` for the item's own declaration at `begin`;
 `scenarios[]` for several documents judged together (a

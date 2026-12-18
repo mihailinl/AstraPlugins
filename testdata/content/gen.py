@@ -554,6 +554,11 @@ CHAR_FILES = {"characters/aiko/character.toml": b'name = "Aiko"\nmodel = "aiko-b
 VRM_PICTURE = b"\x89PNG\r\n\x1a\n" + b"TEST-EMBEDDED-VRM-PICTURE"
 VRM_THUMB = b"\x89PNG\r\n\x1a\n" + b"TEST-REENCODED-256PX"  # stands for that re-encoding; only its digest is pinned
 VRM_THUMBNAIL = {"sha256": sha(VRM_THUMB), "size": len(VRM_THUMB)}
+# a model whose VRM names no readable picture but whose author uploaded a preview with the version
+# (common-v1.md §3.3.1): the entry lists the publisher's re-encoding of that upload. The upload lies outside
+# the artefact, so no golden holds its bytes; only the re-encoding's digest is pinned, as a stand-in
+PREVIEW_THUMB = b"\x89PNG\r\n\x1a\n" + b"TEST-REENCODED-UPLOADED-PREVIEW"
+PREVIEW_THUMBNAIL = {"sha256": sha(PREVIEW_THUMB), "size": len(PREVIEW_THUMB)}
 PICTURE_BODY = vrm1_with_picture(VRM1_ALLOWED, VRM_PICTURE)
 PICTURE_FILES = {BODY_PATH: PICTURE_BODY}
 PICTURE_PART = C.part_digest(PICTURE_FILES, root=None)
@@ -562,6 +567,10 @@ LISTING = {"en": {"title": "Aiko", "description": "A test character."},
            "ru": {"title": "Айко", "description": "Тестовый персонаж."}}
 THUMB = b"\x89PNG\r\n\x1a\n" + b"TEST-THUMBNAIL"
 THUMBNAIL = {"sha256": sha(THUMB), "size": len(THUMB)}
+# a character's thumbnail is the publisher's re-encoding of her root thumb.png (common-v1.md §3.3.1), never
+# the file's own bytes (THUMBNAIL above is those); this stands for that re-encoding, only its digest is pinned
+CHAR_THUMB = b"\x89PNG\r\n\x1a\n" + b"TEST-REENCODED-CHARACTER-THUMB"
+CHAR_THUMBNAIL = {"sha256": sha(CHAR_THUMB), "size": len(CHAR_THUMB)}
 UNKNOWN_USAGE = {"violent": "unknown", "sexual": "unknown", "political": "unknown", "antisocial": "unknown"}
 DECLARED_CC_BY = {
     "source": "declared", "spec": "none", "commercial_detail": None, "redistribution": "allowed",
@@ -864,6 +873,10 @@ def gen_index(cmds: dict[str, bytes], bundles: dict[str, bytes]) -> dict[str, di
     model_pic["parts"] = [{"part_kind": "character", "digest": PICTURE_PART, "size": len(PICTURE_BODY)}]
     put_doc("index/models/vrm-thumbnail.json", "models", "index", index_signed("models", [
         as_published(model_pic, thumbnail=VRM_THUMBNAIL)]))
+    # a body whose VRM names no readable picture (model-aiko's) and an upload the checker cannot see: the entry
+    # may list the re-encoding of that preview, which a v1 publisher does for a model with an uploaded one
+    put_doc("index/models/uploaded-preview.json", "models", "index", index_signed("models", [
+        as_published(model, thumbnail=PREVIEW_THUMBNAIL)]))
     put_doc("index/animsets/no-thumbnail.json", "animsets", "index", index_signed("animsets", [as_published(anim)]))
     put_doc("index/characters/no-thumbnail.json", "characters", "index", index_signed("characters", [as_published(char)]))
     # her root thumb.png and her file's own credits: ONE `author` row. Her `licence` is the one declared
@@ -872,8 +885,12 @@ def gen_index(cmds: dict[str, bytes], bundles: dict[str, bytes]) -> dict[str, di
     thumb_char.update({"format": "astra.character", "requires": copy.deepcopy(char["requires"]),
                        "parts": [{"part_kind": "art", "digest": THUMB_PART, "size": len(THUMB)}],
                        "content_confirmed": {"art-rights-v1": 1}, "needs": [],
-                       "licence": DECLARED_LICENCES["CC0-1.0"], "credits": AUTHOR_CREDIT})
+                       "licence": DECLARED_LICENCES["CC0-1.0"], "credits": AUTHOR_CREDIT,
+                       "thumbnail": CHAR_THUMBNAIL})  # her thumbnail is the re-encoding of her thumb.png (§3.3.1)
     put_doc("index/characters/thumb-and-credit.json", "characters", "index", index_signed("characters", [thumb_char]))
+    # the same entry listing her thumb.png's OWN bytes: valid as a document, and no publisher writes it
+    put_doc("index/characters/thumb-raw-bytes.json", "characters", "index", index_signed("characters", [
+        dict(thumb_char, thumbnail=THUMBNAIL)]))
     # nothing listed: what a served index is while a kind has no item (scenario `pins-character-unlisted`)
     put_doc("index/models/none-listed.json", "models", "index", index_signed("models", []))
 
