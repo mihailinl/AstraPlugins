@@ -893,6 +893,79 @@ author's own words for what the player gets **in this game**; it is not
   missing `en`, a malformed locale key and an over-long text; those rules are
   schema rules, carried by `manifest.schema.json` (§4's goldens).
 
+### 2.11 `[[integration.third_party]]` — a mod by someone else, from its author
+
+**Launcher 0.10 (merged as `260ae9f`, not released yet) / Astra 0.2.9. Astra's own
+integrations only** (§4.1).
+
+```toml
+[[integration.third_party]]
+id = "some-mod"
+name = "Some Mod"
+author = "someone"
+license = "MIT"
+page = "https://github.com/someone/some-mod/releases/tag/v1.2.0"
+url = "https://github.com/someone/some-mod/releases/download/v1.2.0/SomeMod-1.2.0.zip"
+version = "1.2.0"
+sha256 = "<64 hex digits>"
+size = 2878615
+folder = "red4ext/plugins/SomeMod"
+keep_if_others_in = ["red4ext/plugins"]
+
+[integration.third_party.why]
+en = "Petting needs Some Mod."
+ru = "Для поглаживания нужен Some Mod."
+```
+
+A free mod by someone else that **one feature** of the integration needs: Astra in
+Cyberpunk 2077's petting needs psiberx's Codeware, and everything else in that integration
+works without it. It is never in the release zip. Whoever hands out a copy distributes it,
+so the player's machine downloads it from the author's own GitHub release, after the
+install and with the player's consent. There is no mirror, no cache, no fallback and no
+other host. When it cannot be had, the player is told and given the author's page to
+install it by hand.
+
+| key | meaning |
+|---|---|
+| `id` | `[a-z0-9._-]`, 1 to 64 characters, not dot-led; named once per manifest |
+| `name`, `author`, `version` | shown on the consent sheet |
+| `license` | the mod's licence, shown on the consent sheet; never allowlist-checked (unlike `[integration] license`) |
+| `url` | the author's release asset, exactly `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>`. Each segment is ASCII letters, digits, `.`, `_`, `+`, `-`, never `.` or `..` alone: no `%`, `?`, `#`, `@` or `:` a URL could be bent with. Otherwise `third-party-source{field, reason=not-https\|host\|path}` |
+| `page` | a page of the same repository, `https://github.com/<owner>/<repo>[/…]` (owner and repository in any letter case): where the player installs it by hand. Otherwise `third-party-source{field, reason=other-repo\|…}` |
+| `sha256`, `size` | the archive's digest (64 hex digits) and size (1 byte to 256 MiB), both checked before a byte of it is read |
+| `folder` | where the mod lives, relative to `${game_root}` and written without the placeholder. Every file of the archive lies below it, and every folder entry is on the way to it or below it (`zip-unsafe-entry{reason=outside-folder}`). No root, drive, `\`, `.` or `..` segment, or `${…}` (`path-escapes`). No two entries' folders one inside the other, and no `[[game_files]]` destination in a folder or on its way (`manifest-invalid`) |
+| `keep_if_others_in` | folders, the same rules as `folder`, where anything that is not this install's means another mod may need this one; uninstall then keeps it whole. May be empty |
+| `why` | language tag → one sentence: why the integration needs it. `en` is required. A tag is 2–3 lower-case letters, then subtags of 1–8 letters or digits (`pt-BR`, `zh-Hans`) |
+
+- **Every key is required.** The table acts, so a key it does not know is `unknown-key`, as
+  in `[integration.loader]`.
+- **Old clients ignore it** (§1): a launcher before 0.10 installs the integration without
+  the mod, and the feature that needs it stays off. A release may carry the table before
+  its players have a launcher that reads it.
+- **What the launcher does with it** (`astra-game-launcher` `src/third_party.rs` is the
+  definition):
+  - **plan:** `InstallPlan.third_party` is what the consent sheet shows beside Install
+    (what, whose, which licence, from where, why), and `present` when the folder already
+    holds the player's own copy, which is used and never downloaded or recorded;
+  - **install:** a step of its own after a successful install, so the integration works
+    whatever happens there. The launcher downloads from `url` only. Redirects may go only to
+    `objects.githubusercontent.com` or `release-assets.githubusercontent.com`, over https on
+    every hop. It verifies, unpacks the archive as the author ships it (licence files
+    included) into a temporary folder, records it in the ledger (schema 8) and moves it into
+    place. It never writes over anything. A failure leaves nothing behind and reports
+    `unavailable` with the author's page;
+  - **update:** the same `id` and `folder` is carried over whatever the digest. A new digest
+    replaces our copy, but only while every file of it is ours and unchanged. A copy the
+    player changed is left alone (`third-party-changed`);
+  - **uninstall:** the mod is kept whole while a `keep_if_others_in` folder holds anything
+    that is not this install's. Otherwise the files that still have our digest go, then the
+    folders they leave empty.
+- **No real mod in this repository.** The goldens (`testdata/games/manifests/*/third-party*`)
+  name a fictional one.
+- **Catalogue:** ingest copies nothing from the table yet. gi-probe built from launcher 0.10
+  reports `community-limit{rule=third-party}` for a community release (§4.1); gi-probe 0.9.1
+  ignores the table.
+
 ## 3. Reserved names and ids
 
 **An `[integration] id` is 1 to 100 characters of `[A-Za-z0-9._-]`**
@@ -995,9 +1068,9 @@ every other semantic rule in this document.
 A release from any repository that is not one of Astra's own
 (`astra-games-catalogue`'s `first-party.json`) is checked as
 `gi-probe check <zip> --provenance community`, and the launcher plans its
-install the same way. Five refusals apply, from four checks, and every one is read from
+install the same way. Six refusals apply, from five checks, and every one is read from
 the manifest alone. They are the launcher's, and its code is the definition:
-[`astra-game-launcher` `src/plan.rs`, `community_limits`](https://github.com/mihailinl/astra-game-launcher/blob/ede231babfc101df6c57e4a56bd4e346d233efb7/src/plan.rs#L402-L423).
+[`astra-game-launcher` `src/plan.rs`, `community_limits`](https://github.com/mihailinl/astra-game-launcher/blob/260ae9f8db67fce942c6fac15c043453ff0c6f8e/src/plan.rs#L473-L536).
 `gi-probe check` reports every one it finds. The install refuses with the
 first. Astra's own integrations are not asked.
 
@@ -1008,6 +1081,7 @@ first. Astra's own integrations are not asked.
 | `community-limit{rule=launch-env}` | any `[launch] env` | none for a community release; pass what you need as a `[launch]` argument |
 | `community-limit{rule=launch-override, field}` | a Proton DLL override for a DLL that this manifest's own `[[game_files]]` does not place directly beside the program, or any value other than `native,builtin` / `n,b` | override only the proxy you place beside the program, and only with `native,builtin` |
 | `community-limit{rule=launch-arg-path, field}` | a `[launch]` argument holding a path outside `${profile}/` and `${game}/` | keep every path argument under one of the two |
+| `community-limit{rule=third-party, id}` | any `[[integration.third_party]]` entry (§2.11), launcher 0.10 and later | none for a community release: tell the player in your description which mod to install and link its page |
 
 A first-party manifest is not a template for a community one. Astra's own
 BepInEx integrations place `winhttp.dll` without `[integration.loader]`,
