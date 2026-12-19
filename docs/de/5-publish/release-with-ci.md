@@ -173,6 +173,8 @@ Die Matrix wird aus der Sprache deines Plugins bestimmt: `linux-x64` +
 `windows-x64` + `macos-arm64` für Rust, ein einzelner `noarch`-Zweig für TypeScript und
 Python.
 
+Bei Rust grenzt `[platform] os` in der `plugin.toml` das ein: `os = ["windows"]` baut nur `windows-x64`, `os = ["linux", "macos"]` baut `linux-x64` und `macos-arm64`, und ein fehlendes oder leeres `os` baut alle drei. Gültige Werte sind `linux`, `windows` und `macos`; jeder andere Wert stoppt das Release in `plan`, bevor ein Build startet. TypeScript- und Python-Plugins ignorieren `os`: ihr einziges `noarch`-Bundle gilt für jeden Host.
+
 ### Das Wecksignal an die Registry: `notify`
 
 Auf `master` hat `plugin-release.yml` einen vierten Job, und er ist **noch nicht

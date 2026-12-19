@@ -170,6 +170,8 @@ Release it:
 `linux-x64` + `windows-x64` + `macos-arm64`、TypeScript と Python には単一の `noarch`
 の脚です。
 
+Rust では、`plugin.toml` の `[platform] os` がこれを絞り込みます。`os = ["windows"]` なら `windows-x64` だけ、`os = ["linux", "macos"]` なら `linux-x64` と `macos-arm64` をビルドし、`os` が無いか空なら 3 つすべてをビルドします。値は `linux`、`windows`、`macos` のいずれかで、それ以外はビルドが始まる前に `plan` でリリースを止めます。TypeScript と Python のプラグインは `os` を無視します。単一の `noarch` バンドルがすべてのホストに対応するためです。
+
 ### レジストリへの通知: `notify`
 
 `master` の `plugin-release.yml` には 4 つ目のジョブがありますが、**まだ
