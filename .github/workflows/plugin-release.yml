@@ -305,25 +305,80 @@ jobs:
                   "pyproject.toml or requirements.txt"
               )
 
+          # ── which native legs ────────────────────────────────────────────
+          # `[platform] os` is the author's own statement of where the plugin
+          # runs. A Windows-only Rust plugin cannot compile on Linux or macOS,
+          # and planning those legs anyway failed them and kept the whole
+          # release a draft. So for native code the plan builds one leg per
+          # `os` the manifest names, and all three when it names none (absent
+          # `[platform]`, absent `os`, or `os = []` — the manifest's "any host",
+          # which is what a plugin that never wrote the key has always got).
+          #
+          # The vocabulary is the manifest crate's KNOWN_OS_VALUES, exact and
+          # lowercase, the same strings the daemon compares against its own
+          # host. Anything else — a typo, a non-list, a value Astra has no leg
+          # for — is an error HERE, before a runner is started: dropping an
+          # unknown value silently would ship fewer platforms than the author
+          # wrote down, and a release that quietly omits one is the failure
+          # `publish` exists to refuse. A leg is only ever left out because the
+          # author asked for it.
+          #
+          # Interpreted code is not filtered: `astra-plugin build` stamps its
+          # `[platform]` as two empty lists (one `noarch` bundle serves every
+          # host), so what the source manifest says about `os` never reaches
+          # the artifact and is not this step's to judge.
+          NATIVE_LEGS = {
+              "linux": {"target": "linux-x64", "runner": "ubuntu-24.04"},
+              "windows": {"target": "windows-x64", "runner": "windows-2022"},
+              # Apple Silicon, built NATIVELY on GitHub's arm64 macOS image:
+              # the attestation covers a binary GitHub built, and an arm64
+              # Mach-O is not valid until it is code-signed, which the
+              # native linker does and a cross-link from Linux does not.
+              "macos": {"target": "macos-arm64", "runner": "macos-15"},
+          }
+          native_os = list(NATIVE_LEGS)
+          if language == "rust":
+              platform = data.get("platform", {})
+              declared = platform.get("os", []) if isinstance(platform, dict) else None
+              known = ", ".join(f'"{o}"' for o in NATIVE_LEGS)
+              if not isinstance(platform, dict):
+                  fail.append(
+                      f"[platform] in {rel}/plugin.toml must be a table "
+                      "(`[platform]` with `os = [\"windows\"]` under it)"
+                  )
+              elif not isinstance(declared, list):
+                  fail.append(
+                      f"[platform].os in {rel}/plugin.toml must be a list of strings "
+                      f"such as [\"windows\"], not {declared!r}. Known values: {known}."
+                  )
+              else:
+                  unknown = [v for v in declared if not (isinstance(v, str) and v in NATIVE_LEGS)]
+                  if unknown:
+                      fail.append(
+                          f"[platform].os in {rel}/plugin.toml names {unknown!r}, which has no "
+                          f"release leg. Known values: {known}. Leave `os` empty or absent "
+                          "to build all three."
+                      )
+                  elif declared:
+                      # Canonical order, not the author's: the legs, the artifact
+                      # list and the log read the same on every run.
+                      native_os = [o for o in NATIVE_LEGS if o in declared]
+
           if fail:
               for f in fail:
                   print(f"::error::{f}")
               sys.exit(1)
 
-          # Native code gets one leg per platform. Interpreted code gets ONE
-          # leg, `noarch` — the same collapse `astra-plugin build` makes when
-          # no --target is given, so the target key in the filename and the
+          # Native code gets one leg per platform its `[platform] os` allows
+          # (all three when it says nothing). Interpreted code gets ONE leg,
+          # `noarch` — the same collapse `astra-plugin build` makes when no
+          # --target is given, so the target key in the filename and the
           # platform key the registry indexes under agree by construction.
+          # `publish` takes its expected file set from these legs' artifacts,
+          # never from a list of its own, so a planned subset is the whole
+          # release.
           if language == "rust":
-              legs = [
-                  {"target": "linux-x64", "runner": "ubuntu-24.04"},
-                  {"target": "windows-x64", "runner": "windows-2022"},
-                  # Apple Silicon, built NATIVELY on GitHub's arm64 macOS image:
-                  # the attestation covers a binary GitHub built, and an arm64
-                  # Mach-O is not valid until it is code-signed, which the
-                  # native linker does and a cross-link from Linux does not.
-                  {"target": "macos-arm64", "runner": "macos-15"},
-              ]
+              legs = [dict(NATIVE_LEGS[o]) for o in native_os]
           else:
               legs = [{"target": "noarch", "runner": "ubuntu-24.04"}]
 

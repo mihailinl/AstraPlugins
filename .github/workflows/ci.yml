@@ -4198,6 +4198,16 @@ jobs:
       - name: C26 sees the variable behind `pick(name)` and the client behind an alias
         run: python3 tools/test_c26_agent_key.py
 
+      # The release workflow's `plan` step, run as GitHub runs it
+      # (tools/test_plugin_release_plan.py). Its Python lives in a heredoc in
+      # a YAML `run:` block, so nothing could execute it, and it planned all
+      # three native legs for a Windows-only plugin whatever `[platform] os`
+      # said. The test cuts the heredoc out of plugin-release.yml itself, runs
+      # it on scratch plugins, and holds `publish`'s file-set check to the
+      # same legs, so the two cannot disagree about how many there are.
+      - name: the release plan builds the legs `[platform] os` names, and publish accepts exactly those
+        run: python3 tools/test_plugin_release_plan.py
+
       # C24 — every documented `plugin-release/v1` SHA is that tag's commit.
       #
       # The bug: `init-ci` teaches an author to check their build by reading
