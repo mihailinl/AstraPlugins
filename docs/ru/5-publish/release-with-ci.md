@@ -167,6 +167,8 @@ Release it:
 Матрица решается по языку вашего плагина: `linux-x64` + `windows-x64` + `macos-arm64` для
 Rust, единственная ветка `noarch` для TypeScript и Python.
 
+Для Rust эту матрицу сужает `[platform] os` в `plugin.toml`: `os = ["windows"]` собирает только `windows-x64`, `os = ["linux", "macos"]` — `linux-x64` и `macos-arm64`, а отсутствующий или пустой `os` — все три. Допустимые значения: `linux`, `windows` и `macos`; любое другое останавливает релиз в `plan`, до начала сборки. Плагины на TypeScript и Python `os` игнорируют: их единственный бандл `noarch` подходит любому хосту.
+
 ### Сигнал реестру: `notify`
 
 На `master` в `plugin-release.yml` есть четвёртая задача, и её **пока нет в

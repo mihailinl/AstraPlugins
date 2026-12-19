@@ -160,6 +160,8 @@ hashes them itself, and attests what it hashed.
 The matrix is decided from your plugin's language: `linux-x64`,
 `windows-x64` and `macos-arm64` for Rust, a single `noarch` leg for TypeScript and Python.
 
+For Rust, `[platform] os` in `plugin.toml` narrows that: `os = ["windows"]` builds only `windows-x64`, `os = ["linux", "macos"]` builds `linux-x64` and `macos-arm64`, and an absent or empty `os` builds all three. The values are `linux`, `windows` and `macos`; anything else stops the release in `plan`, before a build starts. TypeScript and Python plugins ignore `os`: their one `noarch` bundle serves every host.
+
 ### The registry wake: `notify`
 
 On `master`, `plugin-release.yml` has a fourth job, and it is **not yet in
