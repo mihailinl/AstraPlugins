@@ -1,0 +1,33 @@
+# Invalid: third-party-page-other-repo. page must be a page of url's repository
+# (manifest.md §2.11, third-party-source{reason=other-repo}). The schema accepts it: a cross-field rule.
+schema = 1
+
+[integration]
+id = "someone.some-game-astra"
+name = "Astra in Some Game"
+version = "1.0.0"
+license = "MIT"
+
+[[integration.third_party]]
+id = "some-mod"
+name = "Some Mod"
+author = "someone"
+license = "MIT"
+page = "https://github.com/someone-else/some-mod"
+url = "https://github.com/someone/some-mod/releases/download/v1.2.0/SomeMod-1.2.0.zip"
+version = "1.2.0"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+size = 2878615
+folder = "plugins/SomeMod"
+keep_if_others_in = ["plugins"]
+
+[integration.third_party.why]
+en = "Petting needs Some Mod."
+ru = "Для поглаживания нужен Some Mod."
+pt-BR = "O carinho precisa do Some Mod."
+
+[target]
+steam_appid = 1966720
+exe = "SomeGame.exe"
+platforms = ["windows-x64"]
+anti_cheat = "none"

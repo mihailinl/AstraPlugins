@@ -2143,7 +2143,36 @@ def rule_knowledge_without_licence(manifest: dict) -> bool:
     return "knowledge" not in link or bool(link.get("knowledge_licence"))
 
 
+def _github_repo(url: str):
+    """(owner, repo) of https://github.com/<owner>/<repo>[/...], lower-cased; None otherwise."""
+    m = re.match(r"^https://github\.com/([^/]+)/([^/]+)", url)
+    return (m.group(1).lower(), m.group(2).lower()) if m else None
+
+
+def rule_third_party_source(manifest: dict) -> bool:
+    """manifest.md §2.11: each entry's page is a page of its url's repository (third-party-source)."""
+    for e in manifest.get("integration", {}).get("third_party", []) or []:
+        if _github_repo(e.get("page", "")) != _github_repo(e.get("url", "")):
+            return False
+    return True
+
+
+def rule_third_party_folder_overlap(manifest: dict) -> bool:
+    """manifest.md §2.11: no two entries' folders one inside the other, in any letter case."""
+    folders = [
+        [c.lower() for c in e.get("folder", "").split("/")]
+        for e in manifest.get("integration", {}).get("third_party", []) or []
+    ]
+    for i, a in enumerate(folders):
+        for b in folders[:i]:
+            if all(x == y for x, y in zip(a, b)):
+                return False
+    return True
+
+
 SEMANTIC_MANIFEST_RULES = {
+    "third-party-source": rule_third_party_source,
+    "third-party-folder-overlap": rule_third_party_folder_overlap,
     "knowledge-without-licence": rule_knowledge_without_licence,
     "game-without-stop": rule_game_without_stop,
     "stops-not-low": rule_stops_not_low,

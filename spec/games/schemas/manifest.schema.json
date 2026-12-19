@@ -44,6 +44,7 @@
         "foundation": { "$ref": "#/$defs/integrationFoundation" },
         "link": { "$ref": "#/$defs/integrationLink" },
         "content": { "$ref": "#/$defs/integrationContent" },
+        "third_party": { "$ref": "#/$defs/integrationThirdParty" },
         "description": {
           "type": "object",
           "description": "manifest.md §2.10: locale -> plain text of what the integration gives the player in this game. en is required once the table exists. maxLength counts code points. Old clients ignore it (this table has no key check).",
@@ -190,6 +191,52 @@
         "credit": { "type": "string", "minLength": 1 },
         "licence": { "type": "string", "minLength": 1 }
       }
+    },
+
+    "integrationThirdParty": {
+      "type": "array",
+      "description": "manifest.md §2.11. A free mod by someone else that one feature of the integration needs, downloaded by the launcher from its author's own GitHub release asset; never in the release zip. Cross-entry and cross-field rules a JSON Schema cannot express -- an id named twice, page in another repository than url (third-party-source), two folders one inside the other, a [[game_files]] destination inside a folder, a community release carrying the table (community-limit{rule=third-party}) -- are the launcher's and gi-probe check's.",
+      "items": { "$ref": "#/$defs/integrationThirdPartyEntry" }
+    },
+
+    "integrationThirdPartyEntry": {
+      "type": "object",
+      "description": "manifest.md §2.11. Every key is required; the table acts, so an unknown key is unknown-key.",
+      "required": ["id", "name", "author", "license", "page", "url", "version", "sha256", "size", "folder", "keep_if_others_in", "why"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^(?!\\.)[a-z0-9._-]{1,64}$" },
+        "name": { "type": "string", "pattern": "\\S" },
+        "author": { "type": "string", "pattern": "\\S" },
+        "license": { "type": "string", "pattern": "\\S", "description": "the mod's licence, shown on the consent sheet; not allowlist-checked" },
+        "version": { "type": "string", "pattern": "\\S" },
+        "url": {
+          "type": "string",
+          "pattern": "^https://github\\.com/(?!(.*/)?\\.{1,2}(/|$))[A-Za-z0-9._+-]{1,255}/[A-Za-z0-9._+-]{1,255}/releases/download/[A-Za-z0-9._+-]{1,255}/[A-Za-z0-9._+-]{1,255}$",
+          "description": "the author's release asset; no %, ?, #, @ or : anywhere after the host, no . or .. segment (third-party-source{reason=not-https|host|path})"
+        },
+        "page": {
+          "type": "string",
+          "pattern": "^https://github\\.com/(?!(.*/)?\\.{1,2}(/|$))[A-Za-z0-9._+-]{1,255}/[A-Za-z0-9._+-]{1,255}(/[A-Za-z0-9._+-]{1,255})*$",
+          "description": "a page of the same repository as url, owner and repo in any letter case (a cross-field rule: third-party-source{reason=other-repo})"
+        },
+        "sha256": { "type": "string", "pattern": "^[0-9A-Fa-f]{64}$" },
+        "size": { "type": "integer", "minimum": 1, "maximum": 268435456 },
+        "folder": { "$ref": "#/$defs/gameRootFolder" },
+        "keep_if_others_in": { "type": "array", "items": { "$ref": "#/$defs/gameRootFolder" } },
+        "why": {
+          "type": "object",
+          "required": ["en"],
+          "propertyNames": { "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$" },
+          "additionalProperties": { "type": "string", "pattern": "\\S" }
+        }
+      }
+    },
+
+    "gameRootFolder": {
+      "type": "string",
+      "description": "manifest.md §2.11: a folder relative to ${game_root}, written without the placeholder. No root, drive, backslash, '..' or '.' segment, empty segment or placeholder (path-escapes).",
+      "pattern": "^(?!/)(?!.*//)(?!.*/$)(?!(.*/)?\\.{1,2}(/|$))(?!.*\\$\\{)[^\\\\:\\u0000-\\u001F\\u007F]+$"
     },
 
     "target": {
