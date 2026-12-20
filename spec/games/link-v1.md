@@ -122,15 +122,18 @@ never a Link event (§5 "Events are edges").
   the socket closed. The game does not send that token or resume again: it
   reads the link file once more for a new token. A hello with no answer at
   all may be repeated.
-- **Off until a new link file.** When no session can be had (`end`, whatever
-  its reason; Astra quitting says `end{stopped}`; a resume and the file's token
-  both refused; the file expired unanswered), Link is off for that game until
+- **Off until a new link file.** When no session can be had (`end`, for any
+  reason but `replaced`; Astra quitting says `end{stopped}`; a resume and the
+  file's token both refused; the file expired unanswered), Link is off for that game until
   Astra writes a new link file for it: a new Play, or a daemon started again
   while the game runs. Meanwhile the game watches the file: it looks at the
   file's write time and size every few seconds and opens it only when they
   change. A file without POSIX renames (FAT32, exFAT) cannot be replaced while
   it is open. The game then says `hello` with the first token it has not
   spent, and that session is a new one: its `welcome` grants anew.
+  `end{replaced}` is different: another connection holds the session (a
+  second copy of the game), and the replaced one stays off for good, so it
+  never races that copy for the next token.
 - **Peer process.** The daemon records the connecting socket's peer pid and
   exe; the chat chip shows them. The peer is expected to be the process of
   the game the daemon's watcher of running games recognised, or that game's
@@ -178,7 +181,7 @@ never a Link event (§5 "Events are edges").
 | game→A | `quiet` | `on` | `true` while the game is in a menu, a cutscene or paused, `false` again when play resumes; ≤2/s (§5 "Speaking on her own") |
 | game→A | `world` | `alone` | `true` while the player is alone in the world (the game is its host and no other player is in it), `false` otherwise; sent when it changes; ≤1/s; until the first one the player counts as not alone (§5 "Actions in the game") |
 | A→game | `grants` | the new granted set | sent on any switch change |
-| A→game | `end` | `reason` | one of `withdrawn`, `stopped`, `replaced`, `game_exited`, `catalogue_stale`; Link is then off until a new link file (§3) |
+| A→game | `end` | `reason` | one of `withdrawn`, `stopped`, `replaced`, `game_exited`, `catalogue_stale`; Link is then off until a new link file, after `replaced` for good (§3) |
 | A→game | `error` | `code` | one of `not_granted`, `rate_limited`, `too_large`, `bad_schema`, `unknown_event`, `withdrawn` |
 
 See [`schemas/link-v1-message.schema.json`](schemas/link-v1-message.schema.json).
