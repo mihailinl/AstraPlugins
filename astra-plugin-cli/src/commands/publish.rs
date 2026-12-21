@@ -38,9 +38,6 @@
 //! who exported one for an agent still gets the page from a plain `publish`.
 //! What a key may do, and how it is held, is [`crate::agent_key`].
 //!
-//! `--notify` is kept for this one minor release (FLOW-47): it says detection
-//! is automatic and opens the same page. The next minor removes it.
-//!
 //! What the registry does with a release after it is submitted is its
 //! `docs/POLICY.md` (contract 3.0.0, DEC-19), and the panel shows which: a
 //! release that passes every automatic check publishes at once, marked as not
@@ -66,9 +63,6 @@ pub struct PublishOptions<'a> {
     pub tag: Option<&'a str>,
     /// Run the local half of the registry's checks and stop.
     pub dry_run: bool,
-    /// FLOW-47's one-minor stub: says detection is automatic, then opens the
-    /// same page.
-    pub notify: bool,
     /// Print the URL and do not try to open a browser.
     pub print_url: bool,
     /// `--agent-key`: submit with the agent key rather than open the page.
@@ -149,9 +143,9 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Published> {
     let url = crate::panel::submission_url(&repo, &tag).map_err(|e| anyhow::anyhow!("{e}"))?;
     let bound = bound_at_head(&dir);
 
-    // `--print-url` and `--notify` are for a release that already exists: they
-    // tag, push and wait for nothing.
-    let page_only = opts.print_url || opts.notify;
+    // `--print-url` is for a release that already exists: it tags, pushes and
+    // waits for nothing.
+    let page_only = opts.print_url;
     let release = if page_only {
         None
     } else {
@@ -212,16 +206,6 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Published> {
     hprintln!("{id} {version} — submission for {repo}@{tag}, in the panel\n");
     if page_only {
         warn_if_tag_is_missing(&dir, &tag);
-    }
-    if opts.notify {
-        // FLOW-47: kept one minor so a script that runs it does not break, and
-        // told the truth rather than silently doing something else.
-        hprintln!(
-            "  `--notify` is no longer needed and goes in the next minor release. The registry\n\
-             \x20 detects a new tag of a listed plugin by itself; there is nothing to ping. If a\n\
-             \x20 release has not appeared, its state and the reason are on the panel's page for\n\
-             \x20 it, which is the link below.\n"
-        );
     }
     match &bound {
         Some(token) => hprintln!(
@@ -716,7 +700,6 @@ mod tests {
             repo: Some("you/chess"),
             tag: Some("v0.1.0"),
             dry_run: true,
-            notify: false,
             print_url: true,
             agent_key: false,
             yes: false,

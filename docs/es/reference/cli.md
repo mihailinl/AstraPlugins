@@ -346,7 +346,6 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | Opción | Descripción |
 |---|---|
 | `--dry-run` | Ejecuta cada comprobación del registro que puede correr en local, nombra las que solo el registro puede ejecutar, y se detiene |
-| `--notify` | Ya no hace falta, y se elimina en la próxima versión menor: el registro detecta una etiqueta nueva por sí mismo. Lo dice y luego abre la misma página de envío |
 | `--repo <REPO>` | Repositorio fuente como `owner/name`. Por defecto: el remoto `origin` |
 | `--tag <TAG>` | Etiqueta de release. Por defecto: el prefijo de etiqueta del plugin más su versión |
 | `--print-url` | Solo imprime la URL de la página de envío: sin comprobaciones, sin etiqueta, sin push, sin espera, sin navegador |
