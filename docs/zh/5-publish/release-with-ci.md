@@ -54,7 +54,7 @@ astra-plugin init-ci --reusable
 ```
   Created:   .github/workflows/release.yml
     calls  mihailinl/AstraPlugins/.github/workflows/plugin-release.yml
-    pinned 468a9731577f28055cec8009411dce75bf52908c (plugin-release/v1)
+    pinned b43526241b57e9ee0fda27933662f7cba2285209 (plugin-release/v1)
     with   plugin-dir: .
            tag-prefix: v
 
@@ -107,7 +107,7 @@ jobs:
     # `plugin-release/v1` in mihailinl/AstraPlugins would otherwise own the build
     # step of every plugin that trusts it — and that build step runs in YOUR
     # repository with the token above. `astra-plugin init-ci` keeps this current.
-    uses: mihailinl/AstraPlugins/.github/workflows/plugin-release.yml@468a9731577f28055cec8009411dce75bf52908c  # plugin-release/v1
+    uses: mihailinl/AstraPlugins/.github/workflows/plugin-release.yml@b43526241b57e9ee0fda27933662f7cba2285209  # plugin-release/v1
     with:
       plugin-dir: .
       tag-prefix: "v"
