@@ -156,10 +156,10 @@ astra-plugin test .
 
 <!-- doctest: cli -->
 ```bash
-astra-plugin init-ci
+astra-plugin init-ci --reusable
 ```
 
-<!-- doctest: output from="astra-plugin init-ci" unrun="writes .github/workflows/release.yml into the working directory; re-run it in your own plugin" -->
+<!-- doctest: output from="astra-plugin init-ci --reusable" unrun="writes .github/workflows/release.yml into the working directory; re-run it in your own plugin" -->
 ```
   Created:   .github/workflows/release.yml
     calls  mihailinl/AstraPlugins/.github/workflows/plugin-release.yml

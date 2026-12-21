@@ -285,6 +285,7 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 | `--ref <WORKFLOW_REF>` | 要固定的一个 40 位十六进制 commit（原样使用，不联网），或者一个需要解析的 ref 名字。默认：已发布的工作流标签，否则为默认分支的 HEAD |
 | `--linux-packages <LINUX_PACKAGES>` | 设置 linux-packages 输入，例如 "libasound2-dev pkg-config"。省略时，保留已有文件中的值 |
 | `--offline` | 完全不联网：保留文件中已有的固定值 |
+| `--reusable` | Write the caller of the Astra reusable workflow, pinned to a commit of it, instead of a workflow you own. Re-run it to upgrade the pin; it keeps your inputs. A file that already calls the reusable workflow stays that way on a re-run without this flag |
 | `--binding <TOKEN>` | 把 `astra-binding: <TOKEN>` 写成仓库根目录 `.well-known/astra-plugin-owner` 的第一行，删除之前所有大小写形式的绑定行，除此之外什么都不做。TOKEN 是面板铸造的那个。不联网 |
 | `--agent-key` | 用代理密钥为 `origin` 仓库签发绑定 token，并像 `--binding` 那样写入它的那一行。不接受值：密钥来自 ASTRA_AGENT_KEY，否则来自标准输入的一行。会调用 minice-id 和插件服务(ASTRA_ID_URL、ASTRA_PLUGINS_URL 可覆盖) |
 

@@ -383,7 +383,7 @@ Y los códigos de release con los que más tropiezan los autores:
 | `E_ATTESTATION_MISSING` | El paquete no tiene certificación de build | Subiste un paquete que compilaste tú. Deja que lo compile la CI: [release con CI](release-with-ci.md) |
 | `E_NO_BUNDLE_ASSETS` | El release no lleva ningún asset `.astraplugin` | El workflow no se ejecutó, o se ejecutó y falló. Mira la pestaña Actions, adjunta los assets y luego Recheck |
 | `E_RELEASE_NOT_FOUND` | Ese repositorio no tiene ningún release con esa etiqueta | Un borrador de release es invisible para todos menos para ti, y un repositorio privado parece idéntico a uno inexistente. Publícalo y luego Recheck |
-| `E_WORKFLOW_NOT_ALLOWED` | El build ejecutó un workflow que este registro no permite | Fija el workflow reutilizable de Astra por SHA de commit — `astra-plugin init-ci` lo hace — y vuelve a etiquetar |
+| `E_WORKFLOW_NOT_ALLOWED` | El build ejecutó un workflow que este registro no permite | Fija el workflow reutilizable de Astra por SHA de commit — `astra-plugin init-ci --reusable` lo hace — y vuelve a etiquetar |
 | `E_ASSET_URL_FOREIGN` | Una URL de asset no está bajo los releases de tu propio repositorio | Toda URL de descarga debe estar bajo `https://github.com/<owner>/<repo>/releases/download/<tag>/` |
 | `E_INPUT_REPO` / `E_INPUT_TAG` | El repositorio o la etiqueta no tienen la forma esperada | `you/dice-roller`, no una URL; `v0.2.0`, no un SHA de commit ni una rama |
 
