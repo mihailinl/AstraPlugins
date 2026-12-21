@@ -809,6 +809,7 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
                 doc["commit"] = released.commit.into();
                 doc["pushed_tag"] = released.pushed.into();
                 doc["release_url"] = released.release_url.into();
+                doc["failed_workflow_url"] = released.failed_run.into();
             }
             if let Some(answer) = done.submission {
                 // The service's answer, member for member, beside the three
@@ -827,6 +828,7 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
                             | "commit"
                             | "pushed_tag"
                             | "release_url"
+                            | "failed_workflow_url"
                     ) {
                         obj.entry(k).or_insert(v);
                     }
