@@ -30,7 +30,7 @@ irm https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.ps1 
 Otras plataformas y compilación desde el código: [Instalar la
 CLI](install-cli.md).
 
-Esta página describe un `publish` que crea la etiqueta él mismo. Si
+Desde la 0.6.0, `publish` crea la etiqueta él mismo. Si
 `astra-plugin publish --help` no muestra `--yes`, tu versión es anterior: sube
 tú la etiqueta (`git tag v0.1.0 && git push origin v0.1.0`), espera la Release
 de GitHub y después ejecuta `publish`.

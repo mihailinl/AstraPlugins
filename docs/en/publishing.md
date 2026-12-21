@@ -26,7 +26,7 @@ irm https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.ps1 
 
 Other platforms and building from source: [Install the CLI](install-cli.md).
 
-This page describes `publish` as it creates the tag itself. If
+`publish` creates the tag itself from 0.6.0. If
 `astra-plugin publish --help` lists no `--yes`, your release is older: push the
 tag yourself (`git tag v0.1.0 && git push origin v0.1.0`), wait for the
 GitHub Release, then run `publish`.

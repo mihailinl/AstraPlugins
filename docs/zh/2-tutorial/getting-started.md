@@ -15,28 +15,28 @@
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
-./astra-plugin-0.2.1-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
+./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
 ```
 
 把解压出来的 `astra-plugin` 放到 `PATH` 中的某个位置，比如
 `~/.local/bin`。任何 Linux 上都用 **musl** 那个归档 —— gnu 那个需要
 glibc 2.39 或更新版本，而 Ubuntu 22.04、Debian 12、RHEL 9 都没有。
-Windows 上用 `astra-plugin-0.2.1-windows-x64.zip`。`--ignore-missing`
-很重要：`SHA256SUMS.txt` 列出了全部三个归档文件，没有它，`sha256sum`
-会因为你没下载的那两个而以退出码 1 结束。
+Windows 上用 `astra-plugin-0.6.0-windows-x64.zip`。`--ignore-missing`
+很重要：`SHA256SUMS.txt` 列出了全部四个归档文件，没有它，`sha256sum`
+会因为你没下载的那三个而以退出码 1 结束。
 
 <!-- doctest: output from="astra-plugin --version" -->
 ```
 astra-plugin <version>
 ```
 
-下载的 `0.2.1` 二进制文件会打印出 `astra-plugin 0.2.1`。
+下载的 `0.6.0` 二进制文件会打印出 `astra-plugin 0.6.0`。
 
-**或者从源码构建** —— 这是 macOS 和 ARM Linux 上的路，那里还没有
+**或者从源码构建** —— 这是 ARM Linux 和 Intel Mac 上的路，那里还没有
 归档文件。需要几分钟：
 
 <!-- doctest: cli -->
@@ -74,11 +74,7 @@ https://github.com/mihailinl/AstraPlugins.git refs/tags/plugin-release/v1
 版本见
 [安装 CLI](../install-cli.md#会破坏第一次发布的那个-bug以及如何判断你的构建是否包含修复)。
 
-顺带一提，这不会阻碍你继续：CLI 不在 crates.io 上，所以
-`cargo install astra-plugin-cli` 会失败 —— 它依赖一个以路径方式引入的
-vendor 依赖，而 cargo 不会把它打包。下载一个归档文件，或者从 git 构建。
-完整细节，包括如何用 Sigstore 包核对下载内容：
-[安装 CLI](../install-cli.md)。
+如何用 Sigstore 包校验下载的文件，见[安装 CLI](../install-cli.md)。
 
 在怀疑代码之前，先检查一下这台机器：
 

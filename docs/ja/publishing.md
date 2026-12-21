@@ -30,7 +30,7 @@ irm https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.ps1 
 その他のプラットフォームとソースからのビルドは [CLI をインストールする](install-cli.md)
 を参照してください。
 
-このページは、`publish` がタグを自分で作る版について説明しています。
+0.6.0 以降、`publish` はタグを自分で作ります。
 `astra-plugin publish --help` に `--yes` がなければ、お使いのリリースは古い版です。
 タグを自分でプッシュし（`git tag v0.1.0 && git push origin v0.1.0`）、GitHub Release
 を待ってから `publish` を実行してください。

@@ -10,26 +10,16 @@
 
 ## Два шляхи, і який вам потрібен
 
-**Завантажте бінарник.** Реліз [`cli-v0.2.1`][rel] несе готові архіви для
-Linux і Windows, файл контрольних сум і пакет Sigstore, який можна
+**Завантажте бінарник.** Реліз [`cli-v0.6.0`][rel] несе готові архіви для Linux, macOS і Windows, файл контрольних сум і пакет Sigstore, який можна
 перевірити. Нічого не треба компілювати, тулчейн не задіяний. Це шлях,
 який потрібен більшості людей, і він нижче.
 
 **Або зберіть із вихідників** — потрібен Rust 1.85 або новіший і `protoc`.
-Беріть цей шлях, якщо ви на платформі без архіву — сьогодні це macOS і ARM
-Linux, — або якщо хочете читати чи змінювати CLI, а не лише запускати її.
+Беріть цей шлях, якщо ви на платформі без архіву — сьогодні це ARM Linux і Mac на Intel, — або якщо хочете читати чи змінювати CLI, а не лише запускати її.
 
-**`cargo install astra-plugin-cli` стане одним зі шляхів, лише коли CLI
-з'явиться на crates.io, а до 0.4.0 включно його там не було жодного разу.**
-Крейт залежав від завендореного `astra-plugin-manifest` лише за шляхом, а
-`cargo publish` відхиляє таке з *all dependencies must have a version
-requirement specified* — тому релізи `cli-v0.2.1`, `cli-v0.3.0` і `cli-v0.4.0`
-випустили бінарники й нічого не завантажили на crates.io. Тепер залежність має
-версію, і реліз CLI завантажує спершу `astra-plugin-manifest`, а потім сам CLI.
-Доки `https://index.crates.io/as/tr/astra-plugin-cli` відповідає `404`, а не
-`200`, беріть бінарник або зберіть з вихідників.
+**Або з crates.io**, потрібні Rust і `protoc`: `cargo install astra-plugin-cli --locked`.
 
-[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.2.1
+[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.6.0
 
 ## Завантажте бінарник
 
@@ -37,9 +27,10 @@ requirement specified* — тому релізи `cli-v0.2.1`, `cli-v0.3.0` і `
 
 | Ви на | Беріть |
 |---|---|
-| **Будь-який Linux** | `astra-plugin-0.2.1-linux-x64-musl.tar.gz` |
-| Linux, і вам конкретно потрібна збірка glibc | `astra-plugin-0.2.1-linux-x64-gnu.tar.gz` |
-| **Windows** | `astra-plugin-0.2.1-windows-x64.zip` |
+| **Будь-який Linux** | `astra-plugin-0.6.0-linux-x64-musl.tar.gz` |
+| Linux, і вам конкретно потрібна збірка glibc | `astra-plugin-0.6.0-linux-x64-gnu.tar.gz` |
+| **macOS** (Apple Silicon) | `astra-plugin-0.6.0-macos-arm64.tar.gz` |
+| **Windows** | `astra-plugin-0.6.0-windows-x64.zip` |
 
 **musl — безпечний вибір за замовчуванням, і причина не в смаку.** Збірка
 gnu динамічно злінкована, і її таблиця символів вимагає **glibc 2.39 або
@@ -51,13 +42,14 @@ gnu динамічно злінкована, і її таблиця символ
 
 Повний список артефактів цього релізу, тобто все опубліковане:
 
-<!-- doctest: output from="gh release view cli-v0.2.1 --repo mihailinl/AstraPlugins --json assets" unrun="reads a GitHub release over the network; re-run the command in the from= to confirm the list, or open the release page" -->
+<!-- doctest: output from="gh release view cli-v0.6.0 --repo mihailinl/AstraPlugins --json assets --jq .assets[].name" unrun="reads a GitHub release over the network; re-run the command in the from= to confirm the list, or open the release page" -->
 ```
-astra-plugin-0.2.1-linux-x64-gnu.tar.gz     3372607
-astra-plugin-0.2.1-linux-x64-musl.tar.gz    3425289
-astra-plugin-0.2.1-windows-x64.zip          3450755
-SHA256SUMS.txt                                  314
-astra-plugin-0.2.1.sigstore.jsonl             11414
+SHA256SUMS.txt
+astra-plugin-0.6.0-linux-x64-gnu.tar.gz
+astra-plugin-0.6.0-linux-x64-musl.tar.gz
+astra-plugin-0.6.0-macos-arm64.tar.gz
+astra-plugin-0.6.0-windows-x64.zip
+astra-plugin-0.6.0.sigstore.jsonl
 ```
 
 ### Завантажте і перевірте
@@ -66,44 +58,46 @@ Linux, через `curl` — тут не потрібен ні `gh`, ні ака
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
-./astra-plugin-0.2.1-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
+./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
 ```
 
 Ось реальний запис цих команд:
 
 <!-- doctest: output from="sha256sum -c --ignore-missing SHA256SUMS.txt" unrun="needs the release archive downloaded next to the checksum file; re-run the two curl lines above and then this one" -->
 ```
-astra-plugin-0.2.1-linux-x64-musl.tar.gz: OK
+astra-plugin-0.6.0-linux-x64-musl.tar.gz: OK
 ```
 
-**Використовуйте `--ignore-missing`.** `SHA256SUMS.txt` перелічує всі три
-архіви, тож звичайний `sha256sum -c SHA256SUMS.txt` повідомить про два, які
+**Використовуйте `--ignore-missing`.** `SHA256SUMS.txt` перелічує всі чотири
+архіви, тож звичайний `sha256sum -c SHA256SUMS.txt` повідомить про три, які
 ви не завантажили, як `FAILED open or read` і **вийде з 1** — що виглядає
 точнісінько як пошкоджене завантаження, а насправді ні:
 
-<!-- doctest: output from="sha256sum -c SHA256SUMS.txt" unrun="needs one of the three archives present and the other two absent; re-run the curl lines above and then this one to reproduce it" -->
+<!-- doctest: output from="sha256sum -c SHA256SUMS.txt" unrun="needs one of the four archives present and the other three absent; re-run the curl lines above and then this one to reproduce it" -->
 ```
-sha256sum: astra-plugin-0.2.1-linux-x64-gnu.tar.gz: No such file or directory
-astra-plugin-0.2.1-linux-x64-gnu.tar.gz: FAILED open or read
-astra-plugin-0.2.1-linux-x64-musl.tar.gz: OK
-sha256sum: astra-plugin-0.2.1-windows-x64.zip: No such file or directory
-astra-plugin-0.2.1-windows-x64.zip: FAILED open or read
-sha256sum: WARNING: 2 listed files could not be read
+sha256sum: astra-plugin-0.6.0-linux-x64-gnu.tar.gz: No such file or directory
+astra-plugin-0.6.0-linux-x64-gnu.tar.gz: FAILED open or read
+astra-plugin-0.6.0-linux-x64-musl.tar.gz: OK
+sha256sum: astra-plugin-0.6.0-macos-arm64.tar.gz: No such file or directory
+astra-plugin-0.6.0-macos-arm64.tar.gz: FAILED open or read
+sha256sum: astra-plugin-0.6.0-windows-x64.zip: No such file or directory
+astra-plugin-0.6.0-windows-x64.zip: FAILED open or read
+sha256sum: WARNING: 3 listed files could not be read
 ```
 
 Архів розпаковується в каталог, що містить бінарник і файли ліцензії:
 
-<!-- doctest: output from="tar tzf astra-plugin-0.2.1-linux-x64-musl.tar.gz" unrun="needs the downloaded archive; re-run the curl line above and then this one" -->
+<!-- doctest: output from="tar tzf astra-plugin-0.6.0-linux-x64-musl.tar.gz" unrun="needs the downloaded archive; re-run the curl line above and then this one" -->
 ```
-astra-plugin-0.2.1-linux-x64-musl/
-astra-plugin-0.2.1-linux-x64-musl/LICENSE
-astra-plugin-0.2.1-linux-x64-musl/NOTICE
-astra-plugin-0.2.1-linux-x64-musl/README.md
-astra-plugin-0.2.1-linux-x64-musl/astra-plugin
+astra-plugin-0.6.0-linux-x64-musl/
+astra-plugin-0.6.0-linux-x64-musl/LICENSE
+astra-plugin-0.6.0-linux-x64-musl/NOTICE
+astra-plugin-0.6.0-linux-x64-musl/README.md
+astra-plugin-0.6.0-linux-x64-musl/astra-plugin
 ```
 
 Перемістіть `astra-plugin` кудись у свій `PATH` — звична відповідь —
@@ -112,7 +106,7 @@ astra-plugin-0.2.1-linux-x64-musl/astra-plugin
 <!-- doctest: cli -->
 ```bash
 mkdir -p ~/.local/bin
-cp astra-plugin-0.2.1-linux-x64-musl/astra-plugin ~/.local/bin/
+cp astra-plugin-0.6.0-linux-x64-musl/astra-plugin ~/.local/bin/
 astra-plugin --version
 ```
 
@@ -129,8 +123,8 @@ SHA256` — вбудований інструмент контрольних с�
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1.sigstore.jsonl
-gh attestation verify astra-plugin-0.2.1-linux-x64-musl.tar.gz --bundle astra-plugin-0.2.1.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0.sigstore.jsonl
+gh attestation verify astra-plugin-0.6.0-linux-x64-musl.tar.gz --bundle astra-plugin-0.6.0.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml
 astra-plugin --version
 ```
 
@@ -138,7 +132,7 @@ astra-plugin --version
 Це збиває з пантелику вперше; перевіряйте `echo $?`, а не шукайте
 галочку. Провал — гучний і виходить з `1`:
 
-<!-- doctest: output from="gh attestation verify tampered.tar.gz --bundle astra-plugin-0.2.1.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml" unrun="needs the bundle and a deliberately corrupted copy of the archive; append a byte to the archive and re-run to reproduce it" -->
+<!-- doctest: output from="gh attestation verify tampered.tar.gz --bundle astra-plugin-0.6.0.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml" unrun="needs the bundle and a deliberately corrupted copy of the archive; append a byte to the archive and re-run to reproduce it" -->
 ```
 Error: verifying with issuer "sigstore.dev"
 ```
@@ -146,16 +140,16 @@ Error: verifying with issuer "sigstore.dev"
 Це було вироблено додаванням одного байта до архіву; вказання `--repo` на
 репозиторій, що його не збирав, або `--signer-workflow` на workflow, що його
 не підписував, падає точнісінько так само. Один пакет
-покриває всі три архіви, і що він засвідчує, можна прочитати через
+покриває всі чотири архіви, і що він засвідчує, можна прочитати через
 `--format json`: workflow підпису —
-`https://github.com/mihailinl/AstraPlugins/.github/workflows/release-cli.yml@refs/tags/cli-v0.2.1`,
-видавець — `https://token.actions.githubusercontent.com`, а три дайджести
-subject — це три рядки `SHA256SUMS.txt`. `gh attestation verify` потрібен
+`https://github.com/mihailinl/AstraPlugins/.github/workflows/release-cli.yml@refs/tags/cli-v0.6.0`,
+видавець — `https://token.actions.githubusercontent.com`, а чотири дайджести
+subject — це чотири рядки `SHA256SUMS.txt`. `gh attestation verify` потрібен
 мережевий доступ, щоб отримати корінь довіри, але не логін GitHub.
 
 ## Зберіть із вихідників
 
-Беріть цей шлях для macOS чи ARM Linux, де архіву поки немає, або щоб
+Беріть цей шлях для ARM Linux чи Mac на Intel, де архіву поки немає, або щоб
 працювати над самою CLI. Це не запасний варіант на випадок невдалого
 завантаження — бінарник вище — та сама програма.
 
@@ -244,7 +238,7 @@ astra-plugin --version
 
 <!-- doctest: cli -->
 ```bash
-git clone --branch cli-v0.2.1 https://github.com/mihailinl/AstraPlugins
+git clone --branch cli-v0.6.0 https://github.com/mihailinl/AstraPlugins
 cargo install --path AstraPlugins/astra-plugin-cli --locked
 astra-plugin --version
 ```
@@ -262,11 +256,11 @@ astra-plugin --help
 astra-plugin <version>
 ```
 
-Завантажений бінарник друкує `astra-plugin 0.2.1`, бо архів зібраний з тега
-`cli-v0.2.1` і нічого більше. `<version>` — заповнювач лише на шляху з
+Завантажений бінарник друкує `astra-plugin 0.6.0`, бо архів зібраний з тега
+`cli-v0.6.0` і нічого більше. `<version>` — заповнювач лише на шляху з
 вихідників: `cargo install --git` збирає те, що несе `master` у цей
 момент, тож ви отримуєте версію з `Cargo.toml` цього коміту, яка може
-випереджати найсвіжіший реліз. `0.2.1` — найсвіжіший запис у
+випереджати найсвіжіший реліз. `0.6.0` — найсвіжіший запис у
 [changelog CLI](../../astra-plugin-cli/CHANGELOG.md).
 
 Якщо оболонка її не знаходить: завантажений бінарник лежить там, куди ви
@@ -386,7 +380,7 @@ RUST_LOG controls trace output, e.g. RUST_LOG=astra_plugin=debug.
 
 | Симптом | Причина |
 |---|---|
-| `FAILED open or read` від `sha256sum -c` | Ви завантажили один архів, а файл перелічує три. Додайте `--ignore-missing` |
+| `FAILED open or read` від `sha256sum -c` | Ви завантажили один архів, а файл перелічує чотири. Додайте `--ignore-missing` |
 | `Error: verifying with issuer "sigstore.dev"` | Архів не збігається з пакетом, або `--repo` називає репозиторій, що його не збирав, або `--signer-workflow` — workflow, що його не підписував (регістр літер важливий). Завантажте заново, а не міркуйте про це |
 | `gh attestation verify` взагалі нічого не надрукував | Це успіх. Вона тиха, коли вивід не в термінал; `echo $?` покаже `0` |
 | Бінарник не запускається, і завантажувач скаржиться, що не знайдено версію `GLIBC_2.39` | Ви взяли архів gnu на системі зі старим glibc. Візьміть musl — йому не потрібен libc |

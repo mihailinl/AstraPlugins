@@ -27,7 +27,7 @@ irm https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.ps1 
 
 其他平台以及从源码构建：见[安装 CLI](install-cli.md)。
 
-本页描述的是会自己创建标签的 `publish`。如果 `astra-plugin publish --help` 里没有
+从 0.6.0 起，`publish` 会自己创建标签。如果 `astra-plugin publish --help` 里没有
 `--yes`，说明你的版本较旧：请自己推送标签
 （`git tag v0.1.0 && git push origin v0.1.0`），等 GitHub Release 生成后再运行
 `publish`。

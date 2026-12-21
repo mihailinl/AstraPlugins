@@ -13,28 +13,28 @@ the build is red before you read it.
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
-./astra-plugin-0.2.1-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
+./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
 ```
 
 Put the extracted `astra-plugin` somewhere on your `PATH`, such as
 `~/.local/bin`. Take the **musl** archive on any Linux — the gnu one needs glibc
 2.39 or newer, which Ubuntu 22.04, Debian 12 and RHEL 9 do not have. On Windows
-take `astra-plugin-0.2.1-windows-x64.zip`. `--ignore-missing` matters:
-`SHA256SUMS.txt` lists all three archives, and without it `sha256sum` exits 1
-over the two you did not download.
+take `astra-plugin-0.6.0-windows-x64.zip`. `--ignore-missing` matters:
+`SHA256SUMS.txt` lists all four archives, and without it `sha256sum` exits 1
+over the three you did not download.
 
 <!-- doctest: output from="astra-plugin --version" -->
 ```
 astra-plugin <version>
 ```
 
-A downloaded `0.2.1` binary prints `astra-plugin 0.2.1`.
+A downloaded `0.6.0` binary prints `astra-plugin 0.6.0`.
 
-**Or build from source** — the path on macOS and ARM Linux, where there is no
+**Or build from source** — the path on ARM Linux and Intel Macs, where there is no
 archive yet. It takes a few minutes:
 
 <!-- doctest: cli -->
@@ -72,11 +72,7 @@ printed its tag object `dc1a044876926e9cf1170f034e2eab533ec07641` instead, and
 the tag is lightweight now, so nothing prints that SHA any more. Long version:
 [Install the CLI](../install-cli.md#the-bug-that-breaks-a-first-release-and-how-to-tell-whether-your-build-has-the-fix).
 
-One aside, which does not block you: the CLI is not on crates.io, so
-`cargo install astra-plugin-cli` fails — it depends on a vendored crate by path,
-which cargo will not package. Download an archive or build from git. Full
-detail, including how to verify the download against its Sigstore bundle:
-[Install the CLI](../install-cli.md).
+To check a download against its Sigstore bundle, see [Install the CLI](../install-cli.md).
 
 Check the machine before you blame the code:
 

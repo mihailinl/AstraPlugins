@@ -30,7 +30,7 @@ irm https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.ps1 
 Andere Plattformen und Bauen aus dem Quellcode: [Die CLI
 installieren](install-cli.md).
 
-Diese Seite beschreibt ein `publish`, das den Tag selbst anlegt. Wenn
+Ab 0.6.0 legt `publish` den Tag selbst an. Wenn
 `astra-plugin publish --help` kein `--yes` auflistet, ist dein Release älter:
 Pushe den Tag selbst (`git tag v0.1.0 && git push origin v0.1.0`), warte auf das
 GitHub-Release und führe dann `publish` aus.

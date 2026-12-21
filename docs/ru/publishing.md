@@ -29,7 +29,7 @@ irm https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.ps1 
 
 Другие платформы и сборка из исходников: [Установка CLI](install-cli.md).
 
-Эта страница описывает `publish`, который сам создаёт тег. Если в
+С версии 0.6.0 `publish` сам создаёт тег. Если в
 `astra-plugin publish --help` нет `--yes`, ваша версия старее: отправьте тег сами
 (`git tag v0.1.0 && git push origin v0.1.0`), дождитесь GitHub Release и затем
 запустите `publish`.

@@ -16,19 +16,19 @@
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
-./astra-plugin-0.2.1-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
+./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
 ```
 
 展開した `astra-plugin` を、`~/.local/bin` など `PATH` 上のどこかに置いて
 ください。どの Linux でも **musl** アーカイブを使ってください — gnu の
 ほうは Ubuntu 22.04、Debian 12、RHEL 9 にはない glibc 2.39 以降を必要と
-します。Windows では `astra-plugin-0.2.1-windows-x64.zip` を使ってください。
-`--ignore-missing` は重要です: `SHA256SUMS.txt` は 3 つのアーカイブすべてを
-列挙しているため、これがないとダウンロードしなかった 2 つのせいで
+します。Windows では `astra-plugin-0.6.0-windows-x64.zip` を使ってください。
+`--ignore-missing` は重要です: `SHA256SUMS.txt` は 4 つのアーカイブすべてを
+列挙しているため、これがないとダウンロードしなかった 3 つのせいで
 `sha256sum` が終了コード 1 を返します。
 
 <!-- doctest: output from="astra-plugin --version" -->
@@ -36,10 +36,9 @@ tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
 astra-plugin <version>
 ```
 
-ダウンロードした `0.2.1` バイナリは `astra-plugin 0.2.1` と表示します。
+ダウンロードした `0.6.0` バイナリは `astra-plugin 0.6.0` と表示します。
 
-**あるいはソースからビルドします** — アーカイブがまだない macOS と
-ARM Linux での道です。数分かかります:
+**あるいはソースからビルドします** — アーカイブがまだない ARM Linux と Intel Mac での道です。数分かかります:
 
 <!-- doctest: cli -->
 ```bash
@@ -81,12 +80,7 @@ https://github.com/mihailinl/AstraPlugins.git refs/tags/plugin-release/v1
 詳しい説明:
 [CLI をインストールする](../install-cli.md#最初のリリースを壊すバグと自分のビルドに修正が入っているかの見分け方)。
 
-補足で、これ自体はあなたをブロックしません: CLI は crates.io にないため、
-`cargo install astra-plugin-cli` は失敗します — vendor されたクレートに
-パスで依存しており、cargo はそれをパッケージ化できません。アーカイブを
-ダウンロードするか、git からビルドしてください。ダウンロードしたものを
-Sigstore バンドルと照合する方法を含む詳細:
-[CLI をインストールする](../install-cli.md)。
+ダウンロードしたファイルを Sigstore バンドルと照合する方法は [CLI をインストールする](../install-cli.md) を参照してください。
 
 コードのせいにする前に、マシンを確認してください。
 

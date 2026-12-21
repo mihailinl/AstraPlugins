@@ -15,28 +15,28 @@
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
-./astra-plugin-0.2.1-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
+./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
 ```
 
 Покладіть видобутий `astra-plugin` кудись у свій `PATH`, наприклад
 `~/.local/bin`. Беріть архів **musl** на будь-якому Linux — архіву gnu
 потрібен glibc 2.39 або новіший, якого немає в Ubuntu 22.04, Debian 12 і
-RHEL 9. На Windows беріть `astra-plugin-0.2.1-windows-x64.zip`.
-`--ignore-missing` важливий: `SHA256SUMS.txt` перелічує всі три архіви, і
-без нього `sha256sum` виходить з 1 через два, які ви не завантажили.
+RHEL 9. На Windows беріть `astra-plugin-0.6.0-windows-x64.zip`.
+`--ignore-missing` важливий: `SHA256SUMS.txt` перелічує всі чотири архіви, і
+без нього `sha256sum` виходить з 1 через три, які ви не завантажили.
 
 <!-- doctest: output from="astra-plugin --version" -->
 ```
 astra-plugin <version>
 ```
 
-Завантажений бінарник `0.2.1` друкує `astra-plugin 0.2.1`.
+Завантажений бінарник `0.6.0` друкує `astra-plugin 0.6.0`.
 
-**Або зберіть із вихідників** — шлях для macOS і ARM Linux, де архіву поки
+**Або зберіть із вихідників** — шлях для ARM Linux і Mac на Intel, де архіву поки
 немає. Займає кілька хвилин:
 
 <!-- doctest: cli -->
@@ -76,11 +76,7 @@ SHA більше ніхто не друкує. Довга
 версія:
 [встановлення CLI](../install-cli.md#баг-який-ламає-перший-реліз-і-як-зрозуміти-чи-є-у-вашій-збірці-виправлення).
 
-Одне застереження, яке вас не заблокує: CLI не на crates.io, тож `cargo
-install astra-plugin-cli` падає — вона залежить від завендореного крейта за
-шляхом, який cargo не запакує. Завантажте архів або зберіть із git. Усі
-подробиці, включно з тим, як звірити завантажене з його пакетом Sigstore:
-[встановлення CLI](../install-cli.md).
+Як звірити завантажене з його пакетом Sigstore, описано в розділі [Встановлення CLI](../install-cli.md).
 
 Перевірте машину, перш ніж звинувачувати код:
 

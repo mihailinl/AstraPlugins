@@ -23,8 +23,7 @@ PATH — the crate depends on `astra-plugin-sdk`, whose `build.rs` compiles
 `proto/plugin.proto` with tonic-build and shells out to a real `protoc`.
 `--locked` builds with the `Cargo.lock` the release was tested with, rather than
 whatever newer dependencies resolve on the day. Unlike a `--git` build (below),
-the version it prints is a release's own number. On macOS and ARM Linux, which
-have no prebuilt archive, this is the shortest way in.
+the version it prints is a release's own number. On ARM Linux and Intel Macs, which have no prebuilt archive, this is the shortest way in.
 
 **This works from 0.5.0 on, and through 0.4.0 it never did.** `plugin.toml` is
 parsed by the daemon's own `astra-plugin-manifest`, vendored into
@@ -40,7 +39,7 @@ every pull request.
 ### A prebuilt binary
 
 Every `cli-v` release from `cli-v0.2.1` (2026-08-15) on carries linux-x64 (musl
-and gnu) and windows-x64 archives with a Sigstore attestation, and needs no Rust
+and gnu) and windows-x64 archives (macos-arm64 too from 0.6.0) with a Sigstore attestation, and needs no Rust
 toolchain — **[Prebuilt
 binaries](#prebuilt-binaries--from-the-first-cli-v-tag-onward)** below is how to
 take one.
@@ -102,7 +101,7 @@ internal fork cannot publish to the transparency log, so it has no bundle):
 | `astra-plugin-<version>-linux-x64-musl.tar.gz` | **Any x86-64 Linux.** Statically linked, no libc requirement. Take this one if unsure. |
 | `astra-plugin-<version>-linux-x64-gnu.tar.gz` | x86-64 Linux with glibc **2.39 or newer** (Ubuntu 24.04+), built against the same libc as the Astra daemon |
 | `astra-plugin-<version>-windows-x64.zip` | Windows x86-64 |
-| `astra-plugin-<version>-macos-arm64.tar.gz` | Apple Silicon (releases after 0.5.2) |
+| `astra-plugin-<version>-macos-arm64.tar.gz` | Apple Silicon (from 0.6.0) |
 | `SHA256SUMS.txt` | The digest of each archive |
 | `astra-plugin-<version>.sigstore.jsonl` | The build attestation, for verifying offline or from a mirror |
 
