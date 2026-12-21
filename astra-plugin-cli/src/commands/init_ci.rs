@@ -1,10 +1,24 @@
 //! `astra-plugin init-ci` — write the author's `.github/workflows/release.yml`.
 //!
-//! An Astra plugin author writes no YAML. They run this once, and from then on
-//! a tag is the entire release process. The nine lines this generates call the
-//! reusable workflow in [`WORKFLOW_REPO`], which owns every real decision —
-//! matrix, toolchain, gates, attestation, upload — so a fix to any of that
-//! reaches every plugin at its next pin bump instead of never.
+//! # Two shapes, and the default is the one the author owns
+//!
+//! By default this writes a SHORT workflow that belongs to the author
+//! (`resources/init-ci/author-owned.yml`): self-contained steps — check the tag,
+//! install a pinned, released `astra-plugin`, build per `[platform].os`, create
+//! the GitHub release, attest it — that the author can read and edit. Nothing
+//! else depends on it: the owner decided (contract 7.0.0, OD-36 (d)) that no
+//! build workflow is pinned and the registry stops checking which one built a
+//! release (registry #559), so any other CI, or a build by hand, releases just
+//! as well. Because the file is theirs, a second run never
+//! rewrites it ([`write_author_owned`]).
+//!
+//! `--reusable` writes the other shape, the one this command wrote before: nine
+//! lines that call the reusable workflow in [`WORKFLOW_REPO`], which owns every
+//! real decision — matrix, toolchain, gates, attestation, upload — so a fix to
+//! any of that reaches every plugin at its next pin bump instead of never. A
+//! repository that already has such a caller keeps it on a plain re-run.
+//!
+//! The rest of this comment is about that second shape.
 //!
 //! # Why the `uses:` line is pinned by commit SHA
 //!
@@ -70,6 +84,33 @@ pub const WORKFLOW_TAG: &str = "plugin-release/v1";
 
 /// Where the generated caller lives, relative to the repository root.
 pub const CALLER_FILE: &str = ".github/workflows/release.yml";
+
+/// The author-owned workflow, as a file of its own so that it is a real
+/// workflow GitHub's own linter reads (CI runs actionlint over it) and not a
+/// string inside Rust. Its five `@@NAME@@` placeholders sit in a comment or
+/// inside quoted YAML scalars, so the file is valid as it stands and
+/// [`render_author_owned`] only swaps in the values.
+const AUTHOR_OWNED_TEMPLATE: &str = include_str!("../../resources/init-ci/author-owned.yml");
+
+/// The first line of every author-owned workflow, up to the version after it.
+/// It is how `init-ci` and `check` know a file is one they wrote and the author
+/// now owns, and how a file found in the wild says which template it came from.
+/// Not [`CALLER_TEMPLATE_VERSION`]: that numbers the reusable caller's shapes
+/// for the contract's list (ID-73), and this file compiles no audience and
+/// calls no service, so it has no entry there.
+pub const AUTHOR_OWNED_MARKER: &str = "# astra-plugin init-ci author-owned workflow";
+
+/// Bump with the template when what it does changes, not for a comment.
+pub const AUTHOR_OWNED_VERSION: u32 = 1;
+
+/// The `astra-plugin` the author-owned workflow builds with: the version of the
+/// CLI that wrote it. A released version by construction (a CLI reports the
+/// version it was built from, and releases are cut from a tree whose version
+/// is already that number), exact (`=`), and installed `--locked` from
+/// crates.io — never a branch, a tag or a commit that someone could move. Re-run
+/// from a newer CLI on a fresh checkout, or edit `ASTRA_PLUGIN_VERSION` in the
+/// file, to move it.
+pub const TOOLING_CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Which version of the generated caller `render()` writes (registry plan
 /// AP-24; contract SCOPE-7, ID-73).
@@ -137,6 +178,9 @@ pub struct InitCiOptions<'a> {
     /// Mint the token with the agent key (ASTRA_AGENT_KEY, else stdin), then
     /// do what `binding` does with it.
     pub agent_key: bool,
+    /// Write the pinned caller of the reusable workflow, as before this
+    /// command's default became the author-owned workflow.
+    pub reusable: bool,
 }
 
 /// Where the author docs say what a binding token is and is not (contract
@@ -257,9 +301,27 @@ fn run_agent_binding(path: &str) -> Result<serde_json::Map<String, serde_json::V
     Ok(minted.rest)
 }
 
-/// Write or upgrade the release workflow: `init-ci` without `--binding` or
-/// `--agent-key`.
-fn write_workflow(opts: InitCiOptions<'_>) -> Result<()> {
+/// Where this run writes, and what is already there.
+struct Target {
+    plugin_dir: PathBuf,
+    root: PathBuf,
+    caller_path: PathBuf,
+    /// The file at `caller_path`, when there is one.
+    existing: Option<String>,
+    previous: Option<ReleaseWorkflow>,
+    plugin_dir_input: String,
+    tag_prefix: String,
+}
+
+impl Target {
+    fn shown(&self) -> &Path {
+        self.caller_path
+            .strip_prefix(&self.root)
+            .unwrap_or(&self.caller_path)
+    }
+}
+
+fn locate(opts: &InitCiOptions<'_>) -> Result<Target> {
     let plugin_dir = Path::new(opts.path)
         .canonicalize()
         .with_context(|| format!("Invalid path: {}", opts.path))?;
@@ -310,10 +372,150 @@ fn write_workflow(opts: InitCiOptions<'_>) -> Result<()> {
         _ => default_tag_prefix(&plugin_dir_input, &plugin_id(&plugin_dir)?),
     };
 
+    Ok(Target {
+        plugin_dir,
+        root,
+        caller_path,
+        existing,
+        previous,
+        plugin_dir_input,
+        tag_prefix,
+    })
+}
+
+/// Write the release workflow: `init-ci` without `--binding` or `--agent-key`.
+///
+/// Which shape is decided here and nowhere else:
+///
+/// * `--reusable` writes the pinned caller of the shared workflow, as this
+///   command always did. So do `--ref` and `--offline`, which only mean
+///   anything there: a script that already says `init-ci --ref <sha>` keeps
+///   getting the caller it asked for.
+/// * Without those, a file that already calls the shared workflow stays that way —
+///   a plain re-run is how an author moves the pin, and it must not turn their
+///   caller into a different file — and anything else gets the author-owned
+///   workflow.
+fn write_workflow(opts: InitCiOptions<'_>) -> Result<()> {
+    let t = locate(&opts)?;
+    let kind = t.previous.as_ref().map(ReleaseWorkflow::kind);
+
+    if opts.reusable || opts.workflow_ref.is_some() || opts.offline {
+        if kind == Some(WorkflowKind::AuthorOwned) {
+            anyhow::bail!(
+                "{} is an author-owned workflow, and --reusable (which --ref and --offline \
+                 imply) would replace it with the shared workflow's caller, discarding \
+                 whatever you changed in it. Delete it first if that is what you want.",
+                t.shown().display()
+            );
+        }
+        return write_reusable(&opts, &t);
+    }
+    if kind == Some(WorkflowKind::Reusable) {
+        write_reusable(&opts, &t)?;
+        hprintln!();
+        hprintln!("  This file still calls the shared workflow, so it was kept that way. A new");
+        hprintln!("  repository now gets an author-owned workflow instead: delete this file and");
+        hprintln!("  run `astra-plugin init-ci` again to switch.");
+        return Ok(());
+    }
+    write_author_owned(&opts, &t)
+}
+
+/// Characters that cannot go inside the generated file's double-quoted scalars
+/// without changing what the file means: the quote and the escape, a line
+/// break, and an expression opener, which Actions would evaluate.
+fn ensure_yaml_safe(what: &str, value: &str) -> Result<()> {
+    if value.chars().any(|c| matches!(c, '"' | '\\') || c.is_control()) || value.contains("${{") {
+        anyhow::bail!(
+            "{what} {value:?} has a quote, a backslash, a line break or `${{{{` in it, which \
+             cannot go into the generated workflow as it stands. Write the file and edit it by hand."
+        );
+    }
+    Ok(())
+}
+
+/// The default: a workflow the author owns.
+fn write_author_owned(opts: &InitCiOptions<'_>, t: &Target) -> Result<()> {
+    let linux_packages = opts.linux_packages.unwrap_or_default();
+    ensure_yaml_safe("the plugin directory", &t.plugin_dir_input)?;
+    ensure_yaml_safe("the tag prefix", &t.tag_prefix)?;
+    ensure_yaml_safe("--linux-packages", linux_packages)?;
+
+    let rendered = render_author_owned(
+        &t.plugin_dir_input,
+        linux_packages,
+        &t.tag_prefix,
+        TOOLING_CLI_VERSION,
+    );
+
+    let shown = t.shown().display();
+    let ours = t.previous.as_ref().filter(|p| {
+        p.kind() == WorkflowKind::AuthorOwned && targets(&t.root, p, &t.plugin_dir)
+    });
+    match (&t.existing, ours) {
+        // Ours already, and now the author's. Never rewritten, whatever the
+        // template has become since: their edits are what they run.
+        (Some(text), Some(_)) => {
+            if *text == rendered {
+                hprintln!("  Unchanged: {shown}");
+            } else {
+                hprintln!("  Kept:      {shown}");
+                hprintln!("    It is yours and differs from what this version would write, so it was");
+                hprintln!("    not touched. Delete it and run `astra-plugin init-ci` again to get the");
+                hprintln!("    current one.");
+                if opts.linux_packages.is_some() {
+                    hprintln!("    --linux-packages was not applied: edit LINUX_PACKAGES in the file.");
+                }
+            }
+            return Ok(());
+        }
+        // Somebody else's file at the path this plugin's workflow would take.
+        (Some(_), None) => anyhow::bail!(
+            "{shown} already exists and is not a workflow `init-ci` wrote for this plugin, so \
+             it was not overwritten. Move it aside and run this again, or add --reusable to \
+             replace it with the shared workflow's caller."
+        ),
+        (None, _) => {}
+    }
+
+    if let Some(parent) = t.caller_path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create {}", parent.display()))?;
+    }
+    std::fs::write(&t.caller_path, &rendered)
+        .with_context(|| format!("Failed to write {}", t.caller_path.display()))?;
+
+    hprintln!("  Created:   {shown}");
+    hprintln!("    yours: edit it freely; `init-ci` will not rewrite it");
+    hprintln!("    with   plugin-dir: {}", t.plugin_dir_input);
+    hprintln!("           tag-prefix: {}", t.tag_prefix);
+    if !linux_packages.is_empty() {
+        hprintln!("           linux-packages: {linux_packages}");
+    }
+    hprintln!("           astra-plugin: {TOOLING_CLI_VERSION}, from crates.io");
+    if t.tag_prefix != "v" {
+        hprintln!();
+        hprintln!(
+            "  This repository holds more than one plugin, so this one releases on\n  \
+             '{}<version>' — a bare 'v<version>' would start every plugin's workflow.",
+            t.tag_prefix
+        );
+    }
+    hprintln!();
+    hprintln!("  Next: commit this file, then release with");
+    hprintln!("    astra-plugin version <semver>");
+    hprintln!("  Any other CI, or a build by hand, releases just as well.");
+    Ok(())
+}
+
+/// `--reusable`, and a plain re-run over a caller that is already one: the
+/// pinned caller of the shared workflow, exactly as this command has always
+/// written it.
+fn write_reusable(opts: &InitCiOptions<'_>, t: &Target) -> Result<()> {
     let linux_packages = opts
         .linux_packages
         .map(str::to_string)
-        .or_else(|| previous.as_ref().and_then(|p| p.linux_packages.clone()))
+        .or_else(|| t.previous.as_ref().and_then(|p| p.linux_packages.clone()))
         .unwrap_or_default();
 
     // Kept, never invented: `init-ci` writes `wake-registry:` only when the
@@ -323,47 +525,47 @@ fn write_workflow(opts: InitCiOptions<'_>) -> Result<()> {
     // commit older than the `notify` job, whose workflow does not declare it
     // and refuses the run before it starts. `true` is the default and needs no
     // line.
-    let wake_registry = previous
+    let wake_registry = t
+        .previous
         .as_ref()
         .and_then(|p| p.wake_registry.clone())
         .filter(|v| !v.eq_ignore_ascii_case("true"));
-
     let pin = resolve_pin(
         opts.workflow_ref,
         opts.offline,
-        previous.as_ref().and_then(|p| p.uses_ref.clone()),
+        t.previous.as_ref().and_then(|p| p.uses_ref.clone()),
     )?;
 
     let rendered = render(
         &pin,
-        &plugin_dir_input,
+        &t.plugin_dir_input,
         &linux_packages,
-        &tag_prefix,
+        &t.tag_prefix,
         wake_registry.as_deref(),
     );
 
-    let before = previous.as_ref().and_then(|p| p.uses_ref.clone());
-    let unchanged = existing.as_deref() == Some(rendered.as_str());
+    let before = t.previous.as_ref().and_then(|p| p.uses_ref.clone());
+    let unchanged = t.existing.as_deref() == Some(rendered.as_str());
 
-    if let Some(parent) = caller_path.parent() {
+    if let Some(parent) = t.caller_path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("Failed to create {}", parent.display()))?;
     }
-    std::fs::write(&caller_path, &rendered)
-        .with_context(|| format!("Failed to write {}", caller_path.display()))?;
+    std::fs::write(&t.caller_path, &rendered)
+        .with_context(|| format!("Failed to write {}", t.caller_path.display()))?;
 
-    let shown = caller_path.strip_prefix(&root).unwrap_or(&caller_path);
+    let shown = t.shown().display();
+    let (plugin_dir_input, tag_prefix) = (&t.plugin_dir_input, &t.tag_prefix);
     if unchanged {
-        hprintln!("  Unchanged: {}", shown.display());
+        hprintln!("  Unchanged: {shown}");
     } else if let Some(before) = before.filter(|b| *b != pin.sha) {
-        hprintln!("  Upgraded:  {}", shown.display());
+        hprintln!("  Upgraded:  {shown}");
         hprintln!("    pin {} -> {}", short(&before), short(&pin.sha));
-    } else if existing.is_some() {
-        hprintln!("  Rewrote:   {}", shown.display());
+    } else if t.existing.is_some() {
+        hprintln!("  Rewrote:   {shown}");
     } else {
-        hprintln!("  Created:   {}", shown.display());
+        hprintln!("  Created:   {shown}");
     }
-
     hprintln!("    calls  {WORKFLOW_REPO}/{WORKFLOW_FILE}");
     hprintln!("    pinned {} ({})", pin.sha, pin.label);
     hprintln!("    with   plugin-dir: {plugin_dir_input}");
@@ -753,6 +955,26 @@ jobs:
     )
 }
 
+/// The author-owned workflow: the template file with its values swapped in. `cli_version` is a parameter so that a golden of the output does not
+/// move with every release of the CLI; the one caller passes
+/// [`TOOLING_CLI_VERSION`].
+///
+/// Callers have already refused the characters that would change what a quoted
+/// scalar means ([`ensure_yaml_safe`]).
+pub fn render_author_owned(
+    plugin_dir: &str,
+    linux_packages: &str,
+    tag_prefix: &str,
+    cli_version: &str,
+) -> String {
+    AUTHOR_OWNED_TEMPLATE
+        .replace("@@TEMPLATE_VERSION@@", &AUTHOR_OWNED_VERSION.to_string())
+        .replace("@@PLUGIN_DIR@@", plugin_dir)
+        .replace("@@TAG_PREFIX@@", tag_prefix)
+        .replace("@@CLI_VERSION@@", cli_version)
+        .replace("@@LINUX_PACKAGES@@", linux_packages)
+}
+
 // ── reading one back ────────────────────────────────────────────────────────
 //
 // This is a targeted scan, not a YAML parse, and the distinction is worth
@@ -780,6 +1002,11 @@ pub struct ReleaseWorkflow {
     /// Top-level `permissions:` mapping.
     pub permissions: BTreeMap<String, String>,
     pub secrets_inherit: bool,
+    /// The file is an author-owned workflow `init-ci` wrote: its first line is
+    /// [`AUTHOR_OWNED_MARKER`]. Its `plugin_dir`, `tag_prefix` and
+    /// `linux_packages` are then read from the top-level `env:` block
+    /// (`PLUGIN_DIR`, `TAG_PREFIX`, `LINUX_PACKAGES`), not from a `with:`.
+    pub author_owned: bool,
     /// A `tags:` key under `on: push:`.
     pub tag_trigger: bool,
     /// The raw `tags:` value, so `check` can tell whether the trigger can fire
@@ -788,14 +1015,41 @@ pub struct ReleaseWorkflow {
     pub tag_globs: Vec<String>,
 }
 
+/// Which of `init-ci`'s two shapes a workflow file is, if either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkflowKind {
+    /// Calls the reusable workflow.
+    Reusable,
+    /// The short workflow the author owns.
+    AuthorOwned,
+    /// Neither: some other workflow.
+    Foreign,
+}
+
 impl ReleaseWorkflow {
     /// True when this file calls the Astra reusable workflow at all.
     pub fn is_astra_release(&self) -> bool {
         self.uses_ref.is_some()
     }
+
+    pub fn kind(&self) -> WorkflowKind {
+        if self.author_owned {
+            WorkflowKind::AuthorOwned
+        } else if self.is_astra_release() {
+            WorkflowKind::Reusable
+        } else {
+            WorkflowKind::Foreign
+        }
+    }
+
+    /// One of the two shapes `init-ci` writes.
+    pub fn is_init_ci_file(&self) -> bool {
+        self.kind() != WorkflowKind::Foreign
+    }
 }
 
-/// The caller workflow that releases *this* plugin, if there is one.
+/// The workflow `init-ci` wrote that releases *this* plugin, if there is one —
+/// a caller of the reusable workflow or an author-owned one.
 ///
 /// Every `*.yml`/`*.yaml` under `.github/workflows/` is read, not just
 /// `release.yml`: an author is free to name it anything, and a check that only
@@ -845,7 +1099,7 @@ fn all_release_workflows(plugin_dir: &Path) -> Result<Vec<(PathBuf, ReleaseWorkf
             continue;
         };
         let wf = parse_release_workflow(&text);
-        if wf.is_astra_release() {
+        if wf.is_init_ci_file() {
             out.push((path, wf));
         }
     }
@@ -870,6 +1124,13 @@ pub fn parse_release_workflow(text: &str) -> ReleaseWorkflow {
     let mut on_indent: Option<usize> = None;
     let mut push_indent: Option<usize> = None;
     let mut with_indent: Option<usize> = None;
+    // The top-level `env:` block, read only for an author-owned file.
+    let mut env_indent: Option<usize> = None;
+
+    wf.author_owned = text
+        .lines()
+        .next()
+        .is_some_and(|l| l.starts_with(AUTHOR_OWNED_MARKER));
 
     for raw in text.lines() {
         let line = strip_comment(raw);
@@ -886,6 +1147,9 @@ pub fn parse_release_workflow(text: &str) -> ReleaseWorkflow {
         if with_indent.is_some_and(|i| indent <= i) {
             with_indent = None;
         }
+        if env_indent.is_some_and(|i| indent <= i) {
+            env_indent = None;
+        }
         if push_indent.is_some_and(|i| indent <= i) {
             push_indent = None;
         }
@@ -898,6 +1162,19 @@ pub fn parse_release_workflow(text: &str) -> ReleaseWorkflow {
             && let Some((k, v)) = split_kv(trimmed)
         {
             wf.permissions.insert(k.to_string(), v.to_string());
+            continue;
+        }
+
+        if let Some(ei) = env_indent
+            && indent > ei
+            && let Some((k, v)) = split_kv(trimmed)
+        {
+            match k {
+                "PLUGIN_DIR" => wf.plugin_dir = Some(unquote(v)),
+                "TAG_PREFIX" => wf.tag_prefix = Some(unquote(v)),
+                "LINUX_PACKAGES" => wf.linux_packages = Some(unquote(v)),
+                _ => {}
+            }
             continue;
         }
 
@@ -918,6 +1195,7 @@ pub fn parse_release_workflow(text: &str) -> ReleaseWorkflow {
         if let Some((k, v)) = split_kv(trimmed) {
             match k {
                 "permissions" if indent == 0 && v.is_empty() => permissions_indent = Some(indent),
+                "env" if indent == 0 && v.is_empty() && wf.author_owned => env_indent = Some(indent),
                 "on" if indent == 0 => on_indent = Some(indent),
                 "push" if on_indent.is_some_and(|i| indent > i) => push_indent = Some(indent),
                 "tags" if push_indent.is_some_and(|i| indent > i) => {
@@ -1226,6 +1504,7 @@ mod tests {
                 offline: true,
                 binding: None,
                 agent_key: false,
+                reusable: false,
             })
             .unwrap();
 
@@ -1428,5 +1707,422 @@ jobs:
         assert!(!is_commit_sha("v1"));
         assert!(!is_commit_sha("plugin-release/v1"));
         assert!(!is_commit_sha("4f1a9c2e"));
+    }
+
+    // ── the author-owned workflow (the default) ─────────────────────────────
+
+    use yaml_rust2::{Yaml, YamlLoader};
+
+    const SHA: &str = "4f1a9c2e6b8d3057af21e94c7b0d6a58e3c1f902";
+
+    fn golden_path(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(name)
+    }
+
+    /// Compare against a golden file; `UPDATE_GOLDEN=1` rewrites it, and the
+    /// diff is what a reviewer reads.
+    fn assert_golden(name: &str, got: &str) {
+        let path = golden_path(name);
+        if std::env::var_os("UPDATE_GOLDEN").is_some() {
+            std::fs::write(&path, got).unwrap();
+        }
+        assert_frozen(name, got);
+    }
+
+    /// Compare against a golden that is never rewritten from this code: what
+    /// the binary built from master wrote before the default changed.
+    fn assert_frozen(name: &str, got: &str) {
+        let path = golden_path(name);
+        let want = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(
+            got == want,
+            "{name} is not what init-ci writes any more. A golden that is meant to change is \
+             rerun with UPDATE_GOLDEN=1, and its diff read.\n--- got ---\n{got}"
+        );
+    }
+
+    /// A scratch repository with one plugin per `(directory, id)`.
+    fn scratch_repo(tag: &str, plugins: &[(&str, &str)]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("astra-init-ci-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        for (rel, id) in plugins {
+            let d = dir.join(rel);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(
+                d.join("plugin.toml"),
+                format!("[plugin]\nid = \"{id}\"\nversion = \"0.1.0\"\n"),
+            )
+            .unwrap();
+        }
+        dir
+    }
+
+    fn opts(path: &Path) -> InitCiOptions<'_> {
+        InitCiOptions {
+            path: path.to_str().unwrap(),
+            workflow_ref: None,
+            linux_packages: None,
+            offline: false,
+            binding: None,
+            agent_key: false,
+            reusable: false,
+        }
+    }
+
+    fn yaml(text: &str) -> Yaml {
+        let mut docs = YamlLoader::load_from_str(text).expect("the generated file is YAML");
+        assert_eq!(docs.len(), 1, "one document");
+        docs.remove(0)
+    }
+
+    fn default_render() -> String {
+        render_author_owned(".", "", "v", "0.5.2")
+    }
+
+    /// The default output, as a snapshot, and as something GitHub could read:
+    /// it parses, it calls no reusable workflow of ours, and every action it
+    /// does use is pinned to a commit.
+    #[test]
+    fn the_default_is_a_short_workflow_that_calls_no_reusable_workflow() {
+        let text = default_render();
+        assert_golden("init-ci-author-owned-single.yml", &text);
+        assert!(!text.contains("@@"), "a placeholder was left in:\n{text}");
+        assert_eq!(text.lines().next(), Some(format!("{AUTHOR_OWNED_MARKER} {AUTHOR_OWNED_VERSION}").as_str()));
+
+        let doc = yaml(&text);
+        let jobs = doc["jobs"].as_hash().expect("jobs");
+        let names: Vec<_> = jobs.keys().filter_map(Yaml::as_str).collect();
+        assert_eq!(names, ["plan", "build", "release"]);
+
+        // Nothing calls a workflow of ours, or any reusable workflow at all:
+        // a job-level `uses:` is the one shape that would.
+        for (name, job) in jobs {
+            assert!(job["uses"].is_badvalue(), "job {name:?} calls a reusable workflow");
+        }
+        assert!(!text.contains("plugin-release.yml"), "{text}");
+        assert!(!text.contains(WORKFLOW_REPO), "{text}");
+        assert!(!text.contains(WORKFLOW_FILE), "{text}");
+
+        // Every action is pinned to a 40-hex commit, like the reusable
+        // workflow's, so `astra-plugin doctor` has nothing to flag in it.
+        let mut uses = 0;
+        for line in text.lines().map(str::trim).filter(|l| l.contains("uses:")) {
+            let spec = line.split("uses:").nth(1).unwrap().trim().split_whitespace().next().unwrap();
+            let (_, sha) = spec.rsplit_once('@').unwrap_or_else(|| panic!("unpinned: {line}"));
+            assert!(is_commit_sha(sha), "not pinned to a commit: {line}");
+            uses += 1;
+        }
+        assert!(uses >= 8, "the actions were counted: {uses}");
+
+        // The one job that holds a write token runs no code of the author's,
+        // and the file asks for exactly the three grants it needs.
+        assert_eq!(doc["permissions"]["contents"].as_str(), Some("read"));
+        for job in ["plan", "build"] {
+            assert!(jobs[&Yaml::from_str(job)]["permissions"].is_badvalue(), "{job} asks for more than the top level");
+        }
+        let release = &doc["jobs"]["release"]["permissions"];
+        for p in REQUIRED_PERMISSIONS {
+            assert_eq!(release[*p].as_str(), Some("write"), "release lacks {p}: write");
+        }
+        assert_eq!(release.as_hash().unwrap().len(), REQUIRED_PERMISSIONS.len());
+        assert!(!text.contains("secrets: inherit"));
+    }
+
+    /// It builds with a released CLI, exactly pinned — and says which.
+    #[test]
+    fn it_installs_one_exact_released_cli_from_crates_io() {
+        let text = render_author_owned(".", "", "v", "0.5.2");
+        assert_eq!(yaml(&text)["env"]["ASTRA_PLUGIN_VERSION"].as_str(), Some("0.5.2"));
+        assert!(
+            text.contains(r#"cargo install astra-plugin-cli --version "=$ASTRA_PLUGIN_VERSION" --locked"#),
+            "the install must be exact (`=`) and locked: {text}"
+        );
+        // Never a moving ref: no git source, no branch, no `latest`.
+        for moving in ["--git", "--branch", "latest", "@master", "@main"] {
+            assert!(!text.contains(moving), "{moving:?} in the generated workflow");
+        }
+        // And the version the CLI writes is one that exists: its own.
+        let v = &TOOLING_CLI_VERSION;
+        assert!(v.split('.').count() == 3 && v.split('.').all(|p| p.chars().next().is_some_and(|c| c.is_ascii_digit())), "{v}");
+    }
+
+    /// Every promise in the brief about what the generated file does, found in
+    /// the file: the build command, the release assets and their names, and
+    /// attestation on by default but never a condition.
+    #[test]
+    fn it_builds_reproducibly_and_publishes_what_the_registry_reads() {
+        let text = default_render();
+        for needle in [
+            "astra-plugin build . --target \"${{ matrix.target }}\" --reproducible --no-sign",
+            // `<id>-<version>-<target>.astraplugin`: the name the registry's
+            // ingest parses the plugin id and platform key out of.
+            "f\"{pid}-{ver}-{t}.astraplugin\"",
+            "sha256sum *.astraplugin > SHA256SUMS.txt",
+            "$PLUGIN_ID-$VERSION.sigstore.jsonl",
+            "gh release upload \"$TAG\" dist/* --clobber",
+            "gh release edit \"$TAG\" --draft=false",
+            "actions/attest-build-provenance@",
+        ] {
+            assert!(text.contains(needle), "missing {needle:?}:\n{text}");
+        }
+        let doc = yaml(&text);
+        let attest = doc["jobs"]["release"]["steps"]
+            .as_vec()
+            .unwrap()
+            .iter()
+            .find(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/attest-build-provenance@")))
+            .expect("an attestation step");
+        assert_eq!(attest["continue-on-error"].as_bool(), Some(true), "attestation is a badge, not a condition");
+        // `check` is advice here: its failure is turned into a warning.
+        assert!(text.contains("astra-plugin check . || echo \"::warning::"), "{text}");
+        assert!(!text.contains("check --strict"), "{text}");
+    }
+
+    /// The generated file is no more able to reach a Minice service than the
+    /// reusable caller is (C25, FLOW-56): its one network use is GitHub's and
+    /// crates.io's, and the registry finds the tag on its own.
+    #[test]
+    fn the_default_calls_no_minice_service() {
+        let text = default_render();
+        for literal in ["api.minice.ai", "/plugins/v1", "author/wake", "astra.plugins.author-wake", "ACTIONS_ID_TOKEN_REQUEST_"] {
+            assert!(!text.contains(literal), "{literal:?} in the generated workflow");
+        }
+        for fetcher in ["curl", "wget", "Invoke-WebRequest"] {
+            assert!(!text.contains(fetcher), "{fetcher:?} in the generated workflow");
+        }
+    }
+
+    /// A monorepo plugin differs from a single one in exactly the values the
+    /// author is meant to see, and in nothing else.
+    #[test]
+    fn the_four_values_land_where_they_belong() {
+        let single = default_render();
+        let mono = render_author_owned("plugins/dice-roller", "libasound2-dev pkg-config", "dice-roller-v", "0.5.2");
+        let doc = yaml(&mono);
+        assert_eq!(doc["env"]["PLUGIN_DIR"].as_str(), Some("plugins/dice-roller"));
+        assert_eq!(doc["env"]["TAG_PREFIX"].as_str(), Some("dice-roller-v"));
+        assert_eq!(doc["env"]["LINUX_PACKAGES"].as_str(), Some("libasound2-dev pkg-config"));
+        assert_eq!(doc["on"]["push"]["tags"][0].as_str(), Some("dice-roller-v*"));
+        let changed: Vec<_> = single.lines().zip(mono.lines()).filter(|(a, b)| a != b).collect();
+        assert_eq!(single.lines().count(), mono.lines().count());
+        // the example tag in the header, the glob, and the three inputs
+        assert_eq!(changed.len(), 5, "{changed:#?}");
+    }
+
+    /// The tag glob and the prefix are one value written twice. Whatever the
+    /// prefix, what `init-ci` writes starts on exactly the tag the file then
+    /// accepts, and what `astra-plugin version` prints is that tag.
+    #[test]
+    fn the_tag_glob_and_the_prefix_stay_in_step() {
+        for prefix in ["v", "dice-roller-v", "a.b_c-v", "x/v"] {
+            let wf = parse_release_workflow(&render_author_owned(".", "", prefix, "0.5.2"));
+            assert!(wf.author_owned);
+            assert_eq!(wf.tag_prefix.as_deref(), Some(prefix));
+            assert_eq!(wf.tag_globs, vec![format!("{prefix}*")]);
+            assert!(wf.tag_trigger);
+            assert!(crate::commands::validate::glob_can_match(&wf.tag_globs[0], prefix));
+        }
+        // End to end, in a monorepo: the file for plugins/dice-roller releases
+        // on `dice-roller-v…`, and `version` agrees without being told.
+        let dir = scratch_repo("tagstep", &[("plugins/dice-roller", "dice-roller"), ("plugins/other", "other")]);
+        let plugin = dir.join("plugins/dice-roller");
+        run(opts(&plugin)).unwrap();
+        let file = dir.join(".github/workflows/release-dice-roller.yml");
+        let wf = parse_release_workflow(&std::fs::read_to_string(&file).unwrap());
+        assert_eq!(wf.tag_globs, vec!["dice-roller-v*".to_string()]);
+        assert_eq!(wf.plugin_dir.as_deref(), Some("plugins/dice-roller"));
+        assert_eq!(tag_prefix_for(&plugin), "dice-roller-v");
+        // …and the second plugin gets its own file and its own namespace.
+        run(opts(&dir.join("plugins/other"))).unwrap();
+        assert_eq!(tag_prefix_for(&dir.join("plugins/other")), "other-v");
+        assert_eq!(tag_prefix_for(&plugin), "dice-roller-v", "the first was not disturbed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A hand-edited prefix is read back from the file, not recomputed.
+    #[test]
+    fn a_hand_edited_prefix_is_what_version_prints() {
+        let dir = scratch_repo("handprefix", &[(".", "solo")]);
+        run(opts(&dir)).unwrap();
+        let file = dir.join(CALLER_FILE);
+        let edited = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("TAG_PREFIX: \"v\"", "TAG_PREFIX: \"rel-\"")
+            .replace("tags: [\"v*\"]", "tags: [\"rel-*\"]");
+        std::fs::write(&file, edited).unwrap();
+        assert_eq!(tag_prefix_for(&dir), "rel-");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fresh_run_writes_the_default_and_a_rerun_never_rewrites_it() {
+        let dir = scratch_repo("fresh", &[(".", "solo")]);
+        run(InitCiOptions { linux_packages: Some("libasound2-dev"), ..opts(&dir) }).unwrap();
+        let file = dir.join(CALLER_FILE);
+        let first = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(first, render_author_owned(".", "libasound2-dev", "v", TOOLING_CLI_VERSION));
+        assert!(!first.contains("plugin-release.yml"));
+
+        // Identical: nothing to do. Edited by the author: still theirs.
+        run(InitCiOptions { linux_packages: Some("libasound2-dev"), ..opts(&dir) }).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), first);
+        let mine = format!("{first}# my own note\n");
+        std::fs::write(&file, &mine).unwrap();
+        run(opts(&dir)).unwrap();
+        run(InitCiOptions { linux_packages: Some("libfoo-dev"), ..opts(&dir) }).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), mine, "an author's edit was overwritten");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `--reusable` is today's caller, byte for byte: these two goldens were
+    /// written by the binary built from master before the default changed, and
+    /// are never regenerated from this code.
+    #[test]
+    fn reusable_writes_todays_caller_exactly() {
+        let dir = scratch_repo("reusable", &[(".", "solo"), ("plugins/dice-roller", "dice-roller")]);
+        run(InitCiOptions {
+            workflow_ref: Some(SHA),
+            linux_packages: Some("libasound2-dev pkg-config"),
+            reusable: true,
+            ..opts(&dir.join("plugins/dice-roller"))
+        })
+        .unwrap();
+        run(InitCiOptions { workflow_ref: Some(SHA), reusable: true, ..opts(&dir) }).unwrap();
+        for (file, golden) in [
+            ("release-dice-roller.yml", "init-ci-reusable-monorepo.yml"),
+            ("release.yml", "init-ci-reusable-single.yml"),
+        ] {
+            let got = std::fs::read_to_string(dir.join(".github/workflows").join(file)).unwrap();
+            assert_frozen(golden, &got);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A caller that already calls the shared workflow is not turned into
+    /// another file by a plain re-run: that re-run is how its pin moves.
+    #[test]
+    fn a_plain_rerun_keeps_a_reusable_caller_reusable() {
+        let dir = scratch_repo("keep", &[(".", "solo")]);
+        run(InitCiOptions { workflow_ref: Some(SHA), reusable: true, ..opts(&dir) }).unwrap();
+        let file = dir.join(CALLER_FILE);
+        let before = std::fs::read_to_string(&file).unwrap();
+
+        // Offline keeps the pin; only the label after it says so (`kept, offline`).
+        run(InitCiOptions { offline: true, ..opts(&dir) }).unwrap();
+        let kept = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(kept, before.replace("# --ref", "# kept, offline"));
+        assert_eq!(parse_release_workflow(&kept).kind(), WorkflowKind::Reusable);
+
+        let newer = "0123456789abcdef0123456789abcdef01234567";
+        run(InitCiOptions { workflow_ref: Some(newer), ..opts(&dir) }).unwrap();
+        let after = std::fs::read_to_string(&file).unwrap();
+        assert!(after.contains(&format!("@{newer}")), "{after}");
+        assert_eq!(parse_release_workflow(&after).kind(), WorkflowKind::Reusable);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The default never replaces a file it did not write. `--reusable` is
+    /// today's behaviour, which did.
+    #[test]
+    fn a_file_init_ci_did_not_write_is_not_overwritten_by_the_default() {
+        let dir = scratch_repo("foreign", &[(".", "solo")]);
+        let file = dir.join(CALLER_FILE);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "name: mine\non: push\n").unwrap();
+        let err = run(opts(&dir)).unwrap_err().to_string();
+        assert!(err.contains("was not overwritten"), "{err}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "name: mine\non: push\n");
+
+        run(InitCiOptions { workflow_ref: Some(SHA), reusable: true, ..opts(&dir) }).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("plugin-release.yml"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Another plugin's author-owned file at the path this plugin's would take
+    /// is not this plugin's to keep, and not ours to clobber.
+    #[test]
+    fn another_plugins_author_owned_file_is_not_treated_as_this_ones() {
+        let dir = scratch_repo("other", &[(".", "solo"), ("plugins/dice-roller", "dice-roller")]);
+        run(opts(&dir.join("plugins/dice-roller"))).unwrap();
+        // The root plugin wants release.yml. Rename the first plugin's file onto it.
+        let wf = dir.join(".github/workflows");
+        std::fs::rename(wf.join("release-dice-roller.yml"), wf.join("release.yml")).unwrap();
+        let err = run(opts(&dir)).unwrap_err().to_string();
+        assert!(err.contains("not a workflow `init-ci` wrote for this plugin"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `--ref` and `--offline` only mean anything for the pinned caller, so they
+    /// ask for it: a script that says `init-ci --ref <sha>` is not broken by the
+    /// new default, and neither flag is ever silently ignored.
+    #[test]
+    fn ref_and_offline_mean_the_reusable_shape() {
+        let dir = scratch_repo("refoff", &[(".", "solo")]);
+        let err = run(InitCiOptions { offline: true, ..opts(&dir) }).unwrap_err().to_string();
+        assert!(err.contains("--offline needs a pin to keep"), "{err}");
+        assert!(!dir.join(CALLER_FILE).exists(), "a refused run left a file");
+
+        run(InitCiOptions { workflow_ref: Some(SHA), ..opts(&dir) }).unwrap();
+        let text = std::fs::read_to_string(dir.join(CALLER_FILE)).unwrap();
+        assert_eq!(parse_release_workflow(&text).kind(), WorkflowKind::Reusable);
+        assert!(text.contains(&format!("@{SHA}")));
+
+        // …and over an author-owned file they are refused, not obeyed.
+        let other = scratch_repo("refoff-ao", &[(".", "solo")]);
+        run(opts(&other)).unwrap();
+        for bad in [
+            InitCiOptions { workflow_ref: Some(SHA), ..opts(&other) },
+            InitCiOptions { offline: true, ..opts(&other) },
+        ] {
+            let err = run(bad).unwrap_err().to_string();
+            assert!(err.contains("author-owned"), "{err}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn reusable_will_not_replace_an_author_owned_file() {
+        let dir = scratch_repo("noswap", &[(".", "solo")]);
+        run(opts(&dir)).unwrap();
+        let file = dir.join(CALLER_FILE);
+        let before = std::fs::read_to_string(&file).unwrap();
+        let err = run(InitCiOptions { workflow_ref: Some(SHA), reusable: true, ..opts(&dir) })
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("author-owned"), "{err}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The four values go inside double-quoted scalars. One that would change
+    /// what the scalar means is refused before a byte is written.
+    #[test]
+    fn values_that_would_break_the_yaml_are_refused() {
+        let dir = scratch_repo("unsafe", &[(".", "solo")]);
+        for bad in ["a\"b", "a\\b", "a\nb", "${{ secrets.X }}"] {
+            let err = run(InitCiOptions { linux_packages: Some(bad), ..opts(&dir) })
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("cannot go into the generated workflow"), "{bad:?}: {err}");
+            assert!(!dir.join(CALLER_FILE).exists(), "{bad:?} left a file");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_two_shapes_and_other_files_are_told_apart() {
+        let sha = "0".repeat(40);
+        let reusable = render(&pin(&sha), ".", "", "v", None);
+        assert_eq!(parse_release_workflow(&reusable).kind(), WorkflowKind::Reusable);
+        assert_eq!(parse_release_workflow(&default_render()).kind(), WorkflowKind::AuthorOwned);
+        assert_eq!(parse_release_workflow("name: CI\non: push\n").kind(), WorkflowKind::Foreign);
+        // The marker is the FIRST line: one pasted lower down is a comment.
+        let moved = format!("name: x\n{}", default_render());
+        assert_eq!(parse_release_workflow(&moved).kind(), WorkflowKind::Foreign);
+        // An `env:` block in a file that is not ours is not read as ours.
+        let other = "name: x\nenv:\n  PLUGIN_DIR: nope\n";
+        assert_eq!(parse_release_workflow(other).plugin_dir, None);
     }
 }

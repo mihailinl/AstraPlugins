@@ -301,27 +301,37 @@ enum Commands {
         tag: Option<String>,
     },
 
-    /// Write .github/workflows/release.yml, pinned to a commit of the Astra
-    /// reusable workflow. Re-run it to upgrade the pin; it keeps your inputs.
+    /// Write .github/workflows/release.yml: a short workflow you own that builds
+    /// and releases on a tag. --reusable writes a pinned caller of the Astra
+    /// reusable workflow instead.
     InitCi {
         /// Path to plugin directory (default: current directory)
         #[arg(default_value = ".")]
         path: String,
 
-        /// A 40-hex commit to pin (used verbatim, no network), or a ref name
-        /// to resolve. Default: the released workflow tag, else the default
-        /// branch head.
+        /// Implies --reusable: a 40-hex commit to pin (used verbatim, no
+        /// network), or a ref name to resolve. Default: the released workflow
+        /// tag, else the default branch head.
         #[arg(long = "ref")]
         workflow_ref: Option<String>,
 
-        /// Set the linux-packages input, e.g. "libasound2-dev pkg-config".
-        /// Omitted, an existing file's value is kept.
+        /// Set the extra apt packages the Linux build needs, e.g.
+        /// "libasound2-dev pkg-config". With --reusable, omitted, an existing
+        /// file's value is kept.
         #[arg(long)]
         linux_packages: Option<String>,
 
-        /// Never touch the network: keep the pin already in the file.
+        /// Implies --reusable: never touch the network, keep the pin already
+        /// in the file.
         #[arg(long)]
         offline: bool,
+
+        /// Write the caller of the Astra reusable workflow, pinned to a commit
+        /// of it, instead of a workflow you own. Re-run it to upgrade the pin;
+        /// it keeps your inputs. A file that already calls the reusable
+        /// workflow stays that way on a re-run without this flag.
+        #[arg(long, conflicts_with_all = ["binding", "agent_key"])]
+        reusable: bool,
 
         /// Write `astra-binding: <TOKEN>` as the first line of the repository
         /// root's `.well-known/astra-plugin-owner`, removing every earlier
@@ -711,6 +721,7 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
             workflow_ref,
             linux_packages,
             offline,
+            reusable,
             binding,
             agent_key,
         } => {
@@ -721,6 +732,7 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
                 offline,
                 binding: binding.as_deref(),
                 agent_key,
+                reusable,
             })?;
             let mut doc = serde_json::json!({
                 "path": path,
