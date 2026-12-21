@@ -46,8 +46,8 @@ reads to find out how to get the tool.
 - **`--tag` must equal the version's own tag** whenever the tag is not on `origin` yet. `publish`
   makes no other tag.
 - **`publish --notify` is gone**, as 0.5.0 announced: the registry finds a new tag by itself. A
-  script that passes it now gets an unknown-argument error. `--print-url` still tags, pushes and
-  waits for nothing.
+  script that passes it now gets an unknown-argument error. `--print-url` still only prints
+  the submission URL: it makes no tag, pushes nothing and does not wait.
 
 ### Added
 
