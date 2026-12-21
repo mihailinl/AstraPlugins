@@ -95,22 +95,16 @@ fn a_dry_run_in_json_mode_prints_one_document() {
 }
 
 #[test]
-fn print_url_and_notify_tag_and_push_nothing() {
+fn print_url_tags_and_pushes_nothing() {
     let dir = plugin("page-only");
-    for flag in ["--print-url", "--notify"] {
-        // `--notify` opens a browser unless told only to print.
-        let mut args = vec!["publish", ".", "--repo", "you/chess", "--print-url"];
-        if flag != "--print-url" {
-            args.push(flag);
-        }
-        let out = astra_plugin(&dir, &args);
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert!(String::from_utf8_lossy(&out.stdout).contains("repo=you/chess&tag=v0.1.0"));
-    }
+    let args = ["publish", ".", "--repo", "you/chess", "--print-url"];
+    let out = astra_plugin(&dir, &args);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("repo=you/chess&tag=v0.1.0"));
     assert_nothing_tagged(&dir);
     remove(&dir);
 }

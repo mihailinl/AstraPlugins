@@ -257,7 +257,7 @@ it, and how to let an agent do it.
 | `astra-plugin-sdk` (PyPI) | 0.6.7 | 0.6.6 | `pip install "astra-plugin-sdk>=0.6,<0.7"` |
 | `astra-plugin-sdk` (npm) | 0.7.6 | 0.7.5 | `npm install astra-plugin-sdk` |
 | `astra-plugin-macros` (crates.io) | 0.7.8 | 0.7.7 | arrives with the SDK |
-| `astra-plugin-cli` (crates.io) | 0.5.2 | 0.5.2; binaries released as [`cli-v0.5.2`](https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.5.2) (linux-x64 musl + gnu, windows-x64) | `cargo install astra-plugin-cli --locked`, or download an archive |
+| `astra-plugin-cli` (crates.io) | 0.6.0 | 0.5.2; binaries released as [`cli-v0.5.2`](https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.5.2) (linux-x64 musl + gnu, windows-x64) | `cargo install astra-plugin-cli --locked`, or download an archive |
 
 **This column said npm was one publish behind for a month after it was not.**
 `sdk-v0.7.1` published `astra-plugin-macros` and `astra-plugin-sdk` to crates.io

@@ -326,7 +326,6 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | Опция | Описание |
 |---|---|
 | `--dry-run` | Run every check the registry runs that can be run locally, name the ones only the registry can run, and stop |
-| `--notify` | No longer needed, and removed in the next minor release: the registry detects a new tag by itself. Prints that, then opens the same submission page |
 | `--repo <REPO>` | Source repository as `owner/name`. Default: the `origin` remote |
 | `--tag <TAG>` | Release tag. Default: the plugin's tag prefix plus its version |
 | `--print-url` | Только напечатать URL страницы подачи: без проверок, тега, отправки, ожидания и браузера |
