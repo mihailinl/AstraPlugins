@@ -32,7 +32,7 @@ Astra Plugin Development CLI
 | [`check`](#astra-plugin-check) | `validate` | Prüft ein Plugin-Manifest, Config-Schema und Release-Workflow |
 | [`init-ci`](#astra-plugin-init-ci) | — | Schreibt .github/workflows/release.yml, gepinnt auf einen Commit des wiederverwendbaren Astra-Workflows. Erneut ausführen, um das Pinning zu aktualisieren; es behält deine Inputs |
 | [`version`](#astra-plugin-version) | — | Setzt die Version in plugin.toml und jedem anderen Manifest auf einmal |
-| [`publish`](#astra-plugin-publish) | — | Bringt ein Release ins Listing: Preflight es, oder öffnet die Einreichungsseite des Panels |
+| [`publish`](#astra-plugin-publish) | — | Dieses Release veröffentlichen und einreichen: prüfen, taggen, warten, einreichen |
 | [`keygen`](#astra-plugin-keygen) | — | Erzeugt das OPTIONALE Ed25519-Schlüsselpaar, das `astra-plugin sign` verwendet |
 
 ### Es gibt kein `astra-plugin login`
@@ -328,14 +328,9 @@ Usage: astra-plugin version [OPTIONS] <VERSION> [PATH]
 
 ## astra-plugin publish
 
-Bringt ein Release ins Listing: Preflight es, oder öffnet die
-Einreichungsseite des Panels.
+Dieses Release veröffentlichen und einreichen: prüfen, taggen, warten, einreichen.
 
-Lädt nichts hoch und hält keine Zugangsdaten — die Registry liest die
-bezeugten Bundles vom GitHub-Release und verifiziert jedes von Grund
-auf, eine Einreichung trägt also nur dein Repository und ein Tag. Du
-reichst sie im Panel ein, angemeldet bei dem Minice-Konto, an das das
-Repository gebunden ist.
+Führt die lokalen Prüfungen aus, taggt HEAD und pusht nur diesen einen Tag, falls origin ihn nicht hat (es fragt vorher), wartet auf das GitHub-Release deines Workflows und öffnet dann die Einreichungsseite des Panels. Es committet nichts, pusht keinen Branch und verschiebt nie einen Tag; führe es erneut aus, um fortzusetzen. Es lädt kein Bundle hoch: Die Registry liest die Bundles von deinem GitHub-Release und verifiziert jedes. Du reichst im Panel ein, angemeldet bei dem Minice-Konto, an das das Repository gebunden ist – oder, mit einem Agentenschlüssel, reicht die CLI für dich ein und hält den Schlüssel nur für diesen Lauf.
 
 ```
 Usage: astra-plugin publish [OPTIONS] [PATH]
@@ -355,7 +350,10 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | `--notify` | Nicht mehr nötig und in der nächsten Minor-Version entfernt: Die Registry bemerkt einen neuen Tag von selbst. Sagt das und öffnet dann dieselbe Einreichungsseite |
 | `--repo <REPO>` | Quell-Repository als `owner/name`. Default: das `origin`-Remote |
 | `--tag <TAG>` | Release-Tag. Default: das Tag-Prefix des Plugins plus seine Version |
-| `--print-url` | Gibt die URL aus und öffnet keinen Browser |
+| `--print-url` | Gibt nur die URL der Einreichungsseite aus: keine Prüfungen, kein Tag, kein Push, kein Warten, kein Browser |
+| `--yes` | Taggt und pusht ohne Rückfrage. Nötig, wo es kein Terminal gibt |
+| `--no-wait` | Nicht auf das GitHub-Release warten, sondern sofort zur Einreichung gehen |
+| `--timeout <MINUTES>` | Minuten, die auf das GitHub-Release gewartet wird (Default `30`) |
 | `--agent-key` | Reicht das Release mit einem Agentenschlüssel ein, statt das Panel zu öffnen. Nimmt keinen Wert: Der Schlüssel kommt aus ASTRA_AGENT_KEY, sonst aus einer Zeile der Standardeingabe; die Variable allein reicht nie etwas ein. Ruft minice-id und den Plugin-Dienst auf (ASTRA_ID_URL, ASTRA_PLUGINS_URL überschreiben sie). --dry-run gewinnt weiterhin: kein Netzwerk |
 
 ## astra-plugin keygen

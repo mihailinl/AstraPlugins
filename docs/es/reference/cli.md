@@ -31,7 +31,7 @@ Astra Plugin Development CLI
 | [`check`](#astra-plugin-check) | `validate` | Comprueba un manifiesto de plugin, el schema de config y el workflow de release |
 | [`init-ci`](#astra-plugin-init-ci) | — | Escribe .github/workflows/release.yml, fijado a un commit del workflow reutilizable de Astra. Vuelve a ejecutarlo para actualizar el fijado; conserva tus entradas |
 | [`version`](#astra-plugin-version) | — | Establece la versión en plugin.toml y en cualquier otro manifiesto a la vez |
-| [`publish`](#astra-plugin-publish) | — | Consigue que se liste un release: haz un preflight, o abre la página de envío del panel |
+| [`publish`](#astra-plugin-publish) | — | Publicar y enviar esta versión: comprobar, etiquetar, esperar, enviar |
 | [`keygen`](#astra-plugin-keygen) | — | Genera el par de claves Ed25519 OPCIONAL que usa `astra-plugin sign` |
 
 ### No existe `astra-plugin login`
@@ -327,14 +327,9 @@ Usage: astra-plugin version [OPTIONS] <VERSION> [PATH]
 
 ## astra-plugin publish
 
-Consigue que se liste un release: haz un preflight, o abre la página
-de envío del panel.
+Publicar y enviar esta versión: comprobar, etiquetar, esperar, enviar.
 
-No sube nada y no guarda ninguna credencial — el registro lee los
-paquetes certificados de tu Release de GitHub y verifica cada uno desde
-cero, así que un envío lleva solo tu repositorio y una etiqueta. Lo
-envías en el panel, con la sesión iniciada en la cuenta de Minice a la
-que está vinculado el repositorio.
+Ejecuta las comprobaciones locales, etiqueta HEAD y sube solo esa etiqueta si origin no la tiene (antes pregunta), espera la Release de GitHub de tu flujo de trabajo y entonces abre la página de envío del panel. No hace commits, no sube ninguna rama y nunca mueve una etiqueta; vuelve a ejecutarlo para continuar. No sube ningún paquete: el registro los lee de tu Release de GitHub y verifica cada uno. Envías en el panel, con la sesión iniciada en la cuenta de Minice a la que está vinculado el repositorio; o bien, con una clave de agente, la CLI envía por ti y conserva la clave solo durante esa ejecución.
 
 ```
 Usage: astra-plugin publish [OPTIONS] [PATH]
@@ -354,7 +349,10 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | `--notify` | Ya no hace falta, y se elimina en la próxima versión menor: el registro detecta una etiqueta nueva por sí mismo. Lo dice y luego abre la misma página de envío |
 | `--repo <REPO>` | Repositorio fuente como `owner/name`. Por defecto: el remoto `origin` |
 | `--tag <TAG>` | Etiqueta de release. Por defecto: el prefijo de etiqueta del plugin más su versión |
-| `--print-url` | Imprime la URL y no abre un navegador |
+| `--print-url` | Solo imprime la URL de la página de envío: sin comprobaciones, sin etiqueta, sin push, sin espera, sin navegador |
+| `--yes` | Etiqueta y sube sin preguntar. Necesario donde no hay terminal |
+| `--no-wait` | No esperar la Release de GitHub; ir directamente al envío |
+| `--timeout <MINUTES>` | Minutos que se espera la Release de GitHub (por defecto `30`) |
 | `--agent-key` | Envía el release con una clave de agente en vez de abrir el panel. No admite valor: la clave sale de ASTRA_AGENT_KEY o, si no, de una línea de la entrada estándar; la variable sola nunca envía nada. Llama a minice-id y al servicio de plugins (ASTRA_ID_URL y ASTRA_PLUGINS_URL los sustituyen). --dry-run sigue ganando: sin red |
 
 ## astra-plugin keygen

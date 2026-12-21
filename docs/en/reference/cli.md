@@ -39,7 +39,7 @@ Astra Plugin Development CLI
 | [`check`](#astra-plugin-check) | `validate` | Check a plugin manifest, config schema and release workflow |
 | [`init-ci`](#astra-plugin-init-ci) | — | Write .github/workflows/release.yml: a short workflow you own that builds and releases on a tag. --reusable writes a pinned caller of the Astra reusable workflow instead |
 | [`version`](#astra-plugin-version) | — | Set the version in plugin.toml and every other manifest at once |
-| [`publish`](#astra-plugin-publish) | — | Get a release listed: preflight it, or open the panel's submission page |
+| [`publish`](#astra-plugin-publish) | — | Release this version and submit it: check, tag, wait, submit |
 | [`keygen`](#astra-plugin-keygen) | — | Generate the OPTIONAL Ed25519 keypair `astra-plugin sign` uses |
 | [`locale`](#astra-plugin-locale) | — | Manage `locales/` — the plugin's translations, and its store card's text |
 
@@ -298,9 +298,9 @@ Usage: astra-plugin version [OPTIONS] <VERSION> [PATH]
 
 ## astra-plugin publish
 
-Get a release listed: preflight it, or open the panel's submission page.
+Release this version and submit it: check, tag, wait, submit.
 
-Uploads nothing and holds no credential — the registry reads the attested bundles off your GitHub Release and verifies every one of them from scratch, so a submission carries only your repository and a tag. You submit it in the panel, signed in to the Minice account the repository is bound to — or, with an agent key, the CLI submits it for you and holds the key only for the run.
+Runs the local checks, tags HEAD and pushes that one tag if origin does not have it (it asks first), waits for your workflow's GitHub Release, then opens the panel's submission page. It commits nothing, pushes no branch and never moves a tag; run it again to resume. It uploads no bundle: the registry reads them off your GitHub Release and verifies each one. You submit in the panel, signed in to the Minice account the repository is bound to — or, with an agent key, the CLI submits for you and holds the key only for the run.
 
 ```
 Usage: astra-plugin publish [OPTIONS] [PATH]
@@ -320,7 +320,10 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | `--notify` | No longer needed, and removed in the next minor release: the registry detects a new tag by itself. Prints that, then opens the same submission page |
 | `--repo <REPO>` | Source repository as `owner/name`. Default: the `origin` remote |
 | `--tag <TAG>` | Release tag. Default: the plugin's tag prefix plus its version |
-| `--print-url` | Print the URL and do not open a browser |
+| `--print-url` | Only print the submission page's URL: no checks, no tag, no push, no wait, no browser |
+| `--yes` | Tag and push without asking. Needed where there is no terminal |
+| `--no-wait` | Do not wait for the GitHub Release; go to the submission at once |
+| `--timeout <MINUTES>` | Minutes to wait for the GitHub Release (default `30`) |
 | `--agent-key` | Submit the release with an agent key instead of opening the panel. Takes no value: the key comes from ASTRA_AGENT_KEY, else one line of stdin; the variable alone never submits. Calls minice-id and the plugins service (ASTRA_ID_URL, ASTRA_PLUGINS_URL override them). --dry-run still wins: no network |
 
 ## astra-plugin keygen
