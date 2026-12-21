@@ -281,7 +281,10 @@ jobs:
           curl -sSL -o al.tar.gz \
             "https://github.com/rhysd/actionlint/releases/download/v${ver}/actionlint_${ver}_linux_amd64.tar.gz"
           tar xzf al.tar.gz actionlint
-          ./actionlint -color .github/workflows/*.yml
+          # The template `astra-plugin init-ci` writes into authors' repositories
+          # is a workflow like these, and its placeholders sit inside quoted
+          # scalars and comments, so it reads as one without being rendered.
+          ./actionlint -color .github/workflows/*.yml astra-plugin-cli/resources/init-ci/author-owned.yml
 
   # ══ PROTO ══════════════════════════════════════════════════════════════════
 
@@ -4207,6 +4210,16 @@ jobs:
       # same legs, so the two cannot disagree about how many there are.
       - name: the release plan builds the legs `[platform] os` names, and publish accepts exactly those
         run: python3 tools/test_plugin_release_plan.py
+
+      # The same decision, written a second time. `astra-plugin init-ci` writes
+      # a workflow the author owns by default (astra-plugin-cli/resources/
+      # init-ci/author-owned.yml), and its `plan` step picks the builds a tag
+      # starts exactly as the one above does. Two files that must agree: this
+      # runs the second's heredoc the way GitHub does, then gives both the same
+      # plugins and compares the legs and file names, and holds every action pin
+      # in the new file to the commit plugin-release.yml pins it at.
+      - name: the author-owned workflow plans the legs the reusable one does
+        run: python3 tools/test_init_ci_author_owned.py
 
       # C24 — every documented `plugin-release/v1` SHA is that tag's commit.
       #

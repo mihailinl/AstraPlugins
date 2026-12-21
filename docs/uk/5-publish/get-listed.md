@@ -363,7 +363,7 @@ https://astra.minice.ai/plugins/_/submit?repo=you/dice-roller&tag=v0.1.0
 | `E_ATTESTATION_MISSING` | У бандла немає засвідчення збирання | Ви завантажили бандл, зібраний самостійно. Нехай його збере CI: [реліз через CI](release-with-ci.md) |
 | `E_NO_BUNDLE_ASSETS` | У релізі немає артефакту `.astraplugin` | Workflow не запустився або запустився і впав. Перевірте вкладку Actions, додайте артефакти, потім Recheck |
 | `E_RELEASE_NOT_FOUND` | У цьому репозиторії немає релізу з таким тегом | Чернетку релізу не бачить ніхто, крім вас, а приватний репозиторій виглядає так само, як неіснуючий. Опублікуйте його, потім Recheck |
-| `E_WORKFLOW_NOT_ALLOWED` | Збирання йшло workflow, якого цей реєстр не дозволяє | Закріпіть перевикористовуваний workflow Astra за SHA коміту — це робить `astra-plugin init-ci` — і поставте тег наново |
+| `E_WORKFLOW_NOT_ALLOWED` | Збирання йшло workflow, якого цей реєстр не дозволяє | Закріпіть перевикористовуваний workflow Astra за SHA коміту — це робить `astra-plugin init-ci --reusable` — і поставте тег наново |
 | `E_ASSET_URL_FOREIGN` | URL артефакту не під релізами вашого власного репозиторію | Кожен URL завантаження має лежати під `https://github.com/<owner>/<repo>/releases/download/<tag>/` |
 | `E_INPUT_REPO` / `E_INPUT_TAG` | Репозиторій або тег не в очікуваній формі | `you/dice-roller`, а не URL; `v0.2.0`, а не SHA коміту і не гілка |
 

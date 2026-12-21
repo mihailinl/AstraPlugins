@@ -113,8 +113,9 @@ reads *attested* bundles — artifacts GitHub cryptographically ties to the
 workflow run that produced them — off your GitHub Release, and verifies each one.
 A hand-built bundle is refused however good it is.
 
-1. `astra-plugin init-ci` writes `.github/workflows/release.yml`, pinned to a commit
-   of Astra's reusable workflow. `astra-plugin init-ci --binding <token>` writes the
+1. `astra-plugin init-ci` writes `.github/workflows/release.yml`: a short workflow the
+   author owns (`--reusable` writes a caller pinned to a commit of Astra's reusable
+   workflow instead). `astra-plugin init-ci --binding <token>` writes the
    other file, the line in `.well-known/astra-plugin-owner` that binds the repository
    to your Minice account. It writes only that line. The token is the one the panel
    minted for your account.

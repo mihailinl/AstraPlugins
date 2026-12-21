@@ -166,14 +166,14 @@ Du schreibst kein YAML. Ein Befehl erledigt das:
 
 <!-- doctest: cli -->
 ```bash
-astra-plugin init-ci
+astra-plugin init-ci --reusable
 ```
 
-<!-- doctest: output from="astra-plugin init-ci" unrun="writes .github/workflows/release.yml into the working directory; re-run it in your own plugin" -->
+<!-- doctest: output from="astra-plugin init-ci --reusable" unrun="writes .github/workflows/release.yml into the working directory; re-run it in your own plugin" -->
 ```
   Created:   .github/workflows/release.yml
     calls  mihailinl/AstraPlugins/.github/workflows/plugin-release.yml
-    pinned 468a9731577f28055cec8009411dce75bf52908c (plugin-release/v1)
+    pinned b43526241b57e9ee0fda27933662f7cba2285209 (plugin-release/v1)
     with   plugin-dir: .
            tag-prefix: v
 

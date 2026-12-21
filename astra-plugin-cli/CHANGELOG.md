@@ -71,6 +71,35 @@ reads to find out how to get the tool.
   service addresses and the one credential variable are allowed in
   `src/agent_key.rs` and nowhere else.
 
+### Changed
+
+- **`init-ci` writes a workflow you own, by default** (owner decision of 2026-12-20, contract
+  7.0.0: no build workflow is pinned). `.github/workflows/release.yml` is now a short,
+  self-contained workflow, not nine lines that call
+  `mihailinl/AstraPlugins/.github/workflows/plugin-release.yml@<sha>`: on a version tag it checks
+  the tag against `plugin.toml`, installs **one exact, released `astra-plugin`** from crates.io
+  (`cargo install astra-plugin-cli --version =<the CLI that wrote it> --locked`, cached), builds
+  one `--reproducible` bundle per `[platform].os` for a Rust plugin (all three when it names none)
+  or one `noarch` bundle, and publishes a draft-then-public GitHub release holding the bundles,
+  `SHA256SUMS.txt` and the attestation bundle, under the names the registry reads
+  (`<id>-<version>-<target>.astraplugin`). `actions/attest-build-provenance` is on by default and
+  can never fail the release. `astra-plugin check` runs in it as advice: its warnings print, its
+  registry findings never stop the build, and a real manifest error still stops `build`.
+  The file is the author's: a re-run never rewrites it (`Kept:` says so), and `init-ci` never
+  overwrites a workflow it did not write. Any other CI, or a release by hand, works as well.
+- **`--reusable`** writes what `init-ci` wrote before, byte for byte. So do `--ref` and
+  `--offline`, which mean nothing else, and a plain re-run over a file that already calls the
+  shared workflow keeps it that way: that re-run is how its pin moves. Template 1 of the caller
+  (`CALLER_TEMPLATE_VERSION`) is unchanged. The new file carries its own first line,
+  `# astra-plugin init-ci author-owned workflow 1`, which `init-ci` and `check` read.
+- **`check` no longer fails a repository for lacking the shared workflow.** "No workflow in
+  `.github/workflows` calls `plugin-release.yml`" was a warning, so `check --strict` — and
+  `astra-plugin dev`, which runs it on every start — failed any plugin whose workflows were its
+  own. It is a note now. A caller of the shared workflow keeps every lint and stays strict-fatal;
+  an author-owned file's two findings (a `tags:` glob its `TAG_PREFIX` can never match, a
+  `PLUGIN_DIR` that is not this plugin) are notes. `check`'s exit codes are otherwise unchanged.
+- New dev-dependency, tests only: `yaml-rust2`, which parses the generated file.
+
 ### Fixed
 
 - **The scaffold's UI page label is a `$key` too** (`ui.main.label`, seeded in

@@ -296,6 +296,7 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 | `--ref <WORKFLOW_REF>` | ピン留めする 40 桁 16 進数のコミット(そのまま使われ、ネットワークは使いません)、または解決すべき ref 名。デフォルト: リリース済みワークフローのタグ、なければデフォルトブランチの先端 |
 | `--linux-packages <LINUX_PACKAGES>` | linux-packages 入力を設定します。例: "libasound2-dev pkg-config"。省略した場合、既存ファイルの値が保持されます |
 | `--offline` | ネットワークに一切触れません: ファイルにすでにあるピンを保持します |
+| `--reusable` | Write the caller of the Astra reusable workflow, pinned to a commit of it, instead of a workflow you own. Re-run it to upgrade the pin; it keeps your inputs. A file that already calls the reusable workflow stays that way on a re-run without this flag |
 | `--binding <TOKEN>` | リポジトリのルートの `.well-known/astra-plugin-owner` の 1 行目に `astra-binding: <TOKEN>` を書き込み、大文字小文字を問わず以前のバインディング行をすべて削除し、それ以外は何もしません。TOKEN はパネルが発行したものです。ネットワークは使いません |
 | `--agent-key` | エージェントキーで `origin` リポジトリのバインディングトークンを発行し、`--binding` と同じようにその行を書きます。値は取りません: キーは ASTRA_AGENT_KEY から、なければ標準入力の 1 行から読みます。minice-id とプラグインサービスを呼び出します(ASTRA_ID_URL、ASTRA_PLUGINS_URL で上書き) |
 

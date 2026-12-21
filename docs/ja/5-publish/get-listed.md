@@ -384,7 +384,7 @@ Astra の AI ツールが求めたインストールも同じです。また、�
 | `E_ATTESTATION_MISSING` | バンドルにビルド証明がない | 自分でビルドしたバンドルをアップロードした。CI にビルドさせる: [CI でリリースする](release-with-ci.md) |
 | `E_NO_BUNDLE_ASSETS` | リリースに `.astraplugin` アセットがない | ワークフローが実行されなかったか、実行されて失敗した。Actions タブを確認し、アセットを添付してから Recheck |
 | `E_RELEASE_NOT_FOUND` | そのリポジトリにそのタグのリリースがない | 下書きのリリースはあなた以外の誰にも見えず、非公開のリポジトリは存在しないものと同じに見える。公開してから Recheck |
-| `E_WORKFLOW_NOT_ALLOWED` | ビルドがこのレジストリの許可しないワークフローで実行された | Astra の再利用可能ワークフローをコミット SHA でピン留めし — `astra-plugin init-ci` がそうする — タグを打ち直す |
+| `E_WORKFLOW_NOT_ALLOWED` | ビルドがこのレジストリの許可しないワークフローで実行された | Astra の再利用可能ワークフローをコミット SHA でピン留めし — `astra-plugin init-ci --reusable` がそうする — タグを打ち直す |
 | `E_ASSET_URL_FOREIGN` | アセットの URL があなた自身のリポジトリのリリース配下にない | ダウンロード URL はすべて `https://github.com/<owner>/<repo>/releases/download/<tag>/` の下になければならない |
 | `E_INPUT_REPO` / `E_INPUT_TAG` | リポジトリかタグが想定された形ではない | `you/dice-roller` であって URL ではない。`v0.2.0` であってコミット SHA やブランチではない |
 

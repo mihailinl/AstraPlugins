@@ -326,7 +326,7 @@ Telegram 时才会发到 Telegram —— 没有任何东西要求 Telegram。下
 | `E_ATTESTATION_MISSING` | 包没有构建证明 | 你上传了一个自己构建的包。让 CI 来构建它：[用 CI 发布](release-with-ci.md) |
 | `E_NO_BUNDLE_ASSETS` | 发布里没有 `.astraplugin` 资产 | 工作流没有运行，或者运行了但失败了。查看 Actions 标签页，附上资产，然后重新检查 |
 | `E_RELEASE_NOT_FOUND` | 那个仓库没有带这个标签的发布 | 草稿发布除了你之外对所有人都不可见，而私有仓库看起来和不存在的仓库一模一样。发布它，然后重新检查 |
-| `E_WORKFLOW_NOT_ALLOWED` | 构建运行了一个本注册表不允许的工作流 | 按提交 SHA 固定 Astra 的可复用工作流 —— `astra-plugin init-ci` 会这样做 —— 然后重新打标签 |
+| `E_WORKFLOW_NOT_ALLOWED` | 构建运行了一个本注册表不允许的工作流 | 按提交 SHA 固定 Astra 的可复用工作流 —— `astra-plugin init-ci --reusable` 会这样做 —— 然后重新打标签 |
 | `E_ASSET_URL_FOREIGN` | 某个资产 URL 不在你自己仓库的发布之下 | 每个下载 URL 都必须位于 `https://github.com/<owner>/<repo>/releases/download/<tag>/` 之下 |
 | `E_INPUT_REPO` / `E_INPUT_TAG` | 仓库或标签的形式不符合预期 | 写 `you/dice-roller`，不是 URL；写 `v0.2.0`，不是提交 SHA，也不是分支 |
 

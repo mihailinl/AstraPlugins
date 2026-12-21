@@ -5,10 +5,12 @@ CI build and attest, and the registry picks it up.
 
 Prerequisite: [a release built by CI](release-with-ci.md), on a **public**
 repository, with the `.astraplugin` assets attached and attested. That
-prerequisite is met by tagging — the reusable workflow is on
-`mihailinl/AstraPlugins`'s default branch and released as `plugin-release/v1`,
-so a tag push builds and attests. Everything on this page assumes you have done
-that; if you have not, do [Release with CI](release-with-ci.md) first, or read
+prerequisite is met by tagging — the workflow `astra-plugin init-ci` writes (or,
+with `--reusable`, the reusable workflow on `mihailinl/AstraPlugins`'s default
+branch, released as `plugin-release/v1`) builds and attests on a tag push, and
+[Release with CI](release-with-ci.md) says why no particular CI is required.
+Everything on this page assumes you have done that; if you have not, do
+[Release with CI](release-with-ci.md) first, or read
 [Publishing a plugin](../publishing.md), which is the whole journey in one page.
 
 **What does not substitute for it**, because each of these has been tried: a
@@ -356,7 +358,7 @@ And the release codes authors hit most:
 | `E_ATTESTATION_MISSING` | The bundle has no build attestation | You uploaded a bundle you built yourself. Let CI build it: [release with CI](release-with-ci.md) |
 | `E_NO_BUNDLE_ASSETS` | The release carries no `.astraplugin` asset | The workflow did not run, or ran and failed. Check the Actions tab, attach the assets, then Recheck |
 | `E_RELEASE_NOT_FOUND` | That repository has no release with that tag | A draft release is invisible to everyone but you, and a private repository looks identical to a missing one. Publish it, then Recheck |
-| `E_WORKFLOW_NOT_ALLOWED` | The build ran a workflow this registry does not allow | Pin the Astra reusable workflow by commit SHA — `astra-plugin init-ci` does it — and tag again |
+| `E_WORKFLOW_NOT_ALLOWED` | The build ran a workflow this registry does not allow | Pin the Astra reusable workflow by commit SHA — `astra-plugin init-ci --reusable` does it — and tag again |
 | `E_ASSET_URL_FOREIGN` | An asset URL is not under your repository's own releases | Every download URL must sit under `https://github.com/<owner>/<repo>/releases/download/<tag>/` |
 | `E_INPUT_REPO` / `E_INPUT_TAG` | The repository or tag is not in the form expected | `you/dice-roller`, not a URL; `v0.2.0`, not a commit SHA or a branch |
 

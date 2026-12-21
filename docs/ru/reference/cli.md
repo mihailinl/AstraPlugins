@@ -29,7 +29,7 @@ Astra Plugin Development CLI
 | [`doctor`](#astra-plugin-doctor) | — | Answer, in one command, every question asked when a plugin will not start: toolchains, the daemon, the manifest, the entry point, permissions, the platform block, the release workflow |
 | [`logs`](#astra-plugin-logs) | — | Read a plugin's output from the daemon that spawned it |
 | [`check`](#astra-plugin-check) | `validate` | Check a plugin manifest, config schema and release workflow |
-| [`init-ci`](#astra-plugin-init-ci) | — | Write .github/workflows/release.yml, pinned to a commit of the Astra reusable workflow. Re-run it to upgrade the pin; it keeps your inputs |
+| [`init-ci`](#astra-plugin-init-ci) | — | Write .github/workflows/release.yml: a short workflow you own that builds and releases on a tag. --reusable writes a pinned caller of the Astra reusable workflow instead |
 | [`version`](#astra-plugin-version) | — | Set the version in plugin.toml and every other manifest at once |
 | [`publish`](#astra-plugin-publish) | — | Get a release listed: preflight it, or open the panel's submission page |
 | [`keygen`](#astra-plugin-keygen) | — | Generate the OPTIONAL Ed25519 keypair `astra-plugin sign` uses |
@@ -261,7 +261,7 @@ Usage: astra-plugin check [OPTIONS] [PATH]
 
 ## astra-plugin init-ci
 
-Write .github/workflows/release.yml, pinned to a commit of the Astra reusable workflow. Re-run it to upgrade the pin; it keeps your inputs
+Write .github/workflows/release.yml: a short workflow you own that builds and releases on a tag. --reusable writes a pinned caller of the Astra reusable workflow instead
 
 ```
 Usage: astra-plugin init-ci [OPTIONS] [PATH]
@@ -277,9 +277,10 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 
 | Опция | Описание |
 |---|---|
-| `--ref <WORKFLOW_REF>` | A 40-hex commit to pin (used verbatim, no network), or a ref name to resolve. Default: the released workflow tag, else the default branch head |
-| `--linux-packages <LINUX_PACKAGES>` | Set the linux-packages input, e.g. "libasound2-dev pkg-config". Omitted, an existing file's value is kept |
-| `--offline` | Never touch the network: keep the pin already in the file |
+| `--ref <WORKFLOW_REF>` | Implies --reusable: a 40-hex commit to pin (used verbatim, no network), or a ref name to resolve. Default: the released workflow tag, else the default branch head |
+| `--linux-packages <LINUX_PACKAGES>` | Set the extra apt packages the Linux build needs, e.g. "libasound2-dev pkg-config". With --reusable, omitted, an existing file's value is kept |
+| `--offline` | Implies --reusable: never touch the network, keep the pin already in the file |
+| `--reusable` | Write the caller of the Astra reusable workflow, pinned to a commit of it, instead of a workflow you own. Re-run it to upgrade the pin; it keeps your inputs. A file that already calls the reusable workflow stays that way on a re-run without this flag |
 | `--binding <TOKEN>` | Write `astra-binding: <TOKEN>` as the first line of the repository root's `.well-known/astra-plugin-owner`, removing every earlier binding line in any case, and do nothing else. TOKEN is the one the panel minted. No network |
 | `--agent-key` | Mint the binding token with an agent key, for the `origin` repository, and write its line as `--binding` would. Takes no value: the key comes from ASTRA_AGENT_KEY, else one line of stdin. Calls minice-id and the plugins service (ASTRA_ID_URL, ASTRA_PLUGINS_URL override them) |
 

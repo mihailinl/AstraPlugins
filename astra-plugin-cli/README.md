@@ -165,7 +165,7 @@ than a missing feature.
 | `build [PATH]` | Pack a `.astraplugin`. `--target linux-x64\|windows-x64\|macos-arm64\|noarch`, `--all-targets`, `--reproducible`, `-o` |
 | `verify <FILE>` | Verify a built bundle and print its digests |
 | `version <VERSION> [PATH]` | Set the version in `plugin.toml` and every other manifest at once. `--allow-downgrade` |
-| `init-ci` | Write `.github/workflows/release.yml`, pinned to a commit of the reusable workflow. Idempotent — re-run it to upgrade the pin, it keeps your inputs |
+| `init-ci` | Write `.github/workflows/release.yml`: a short workflow you own. It never rewrites a file it wrote. `--reusable` writes the caller of the reusable workflow instead, pinned to a commit, and re-running that upgrades the pin and keeps your inputs |
 | `publish [PATH]` | Preflight a release, or open the panel's submission page, prefilled. `--dry-run`, `--repo`, `--tag`, `--print-url` |
 | `sign <FILE>` | Append the **retiring** in-ZIP `SIGNATURE`/`PUBKEY` pair. `--key` |
 | `keygen` | Generate the **optional** Ed25519 keypair `sign` uses |
