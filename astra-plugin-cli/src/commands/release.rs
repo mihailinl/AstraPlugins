@@ -10,7 +10,9 @@
 //! again after a timeout, a red workflow or a closed laptop resumes.
 
 use std::io::{IsTerminal, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -312,30 +314,7 @@ fn valid_tag(root: &Path, tag: &str) -> Result<()> {
 /// Some workflow has to start on this tag, or pushing it releases nothing and
 /// spends the version. Any workflow counts, not only `init-ci`'s.
 fn require_workflow(plugin_dir: &Path, tag: &str) -> Result<()> {
-    let mut files: Vec<PathBuf> = crate::commands::init_ci::workflows_dir(plugin_dir)
-        .and_then(|d| std::fs::read_dir(d).ok())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "yml" || e == "yaml"))
-        .collect();
-    files.sort();
-    let starts = files.iter().any(|path| {
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return false;
-        };
-        let wf = crate::commands::init_ci::parse_release_workflow(&text);
-        // An empty list is a `tags:` written as a block, which this reader does
-        // not take apart: give it the benefit of the doubt.
-        wf.tag_trigger
-            && (wf.tag_globs.is_empty()
-                || wf
-                    .tag_globs
-                    .iter()
-                    .any(|g| crate::commands::validate::glob_can_match(g, tag)))
-    });
-    if !starts {
+    if !crate::commands::init_ci::some_workflow_starts_on(plugin_dir, tag) {
         anyhow::bail!(
             "no workflow in .github/workflows starts on the tag `{tag}` (`on: push: tags:`), so \
              pushing it would release nothing — run `astra-plugin init-ci`, commit and push."
