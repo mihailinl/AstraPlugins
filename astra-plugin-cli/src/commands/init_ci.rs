@@ -1858,7 +1858,7 @@ jobs:
             // `<id>-<version>-<target>.astraplugin`: the name the registry's
             // ingest parses the plugin id and platform key out of.
             "f\"{pid}-{ver}-{t}.astraplugin\"",
-            "sha256sum *.astraplugin > SHA256SUMS.txt",
+            "sha256sum -- *.astraplugin > SHA256SUMS.txt",
             "$PLUGIN_ID-$VERSION.sigstore.jsonl",
             "gh release upload \"$TAG\" dist/* --clobber",
             "gh release edit \"$TAG\" --draft=false",
