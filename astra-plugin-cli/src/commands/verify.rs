@@ -69,7 +69,8 @@ pub fn run(path: &str, json: bool) -> Result<()> {
     hprintln!("  schema:          {}", bundle.manifest.schema);
     hprintln!(
         "  plugin:          {} v{}",
-        bundle.manifest.plugin_id, bundle.manifest.version
+        bundle.manifest.plugin_id,
+        bundle.manifest.version
     );
     hprintln!(
         "  target:          {} (os={}, arch={})",
@@ -119,7 +120,10 @@ pub fn run(path: &str, json: bool) -> Result<()> {
         let short: String = entry.sha256.chars().take(16).collect();
         hprintln!(
             "    {} {:>10}  {}  {}",
-            entry.mode, entry.size, short, entry.path
+            entry.mode,
+            entry.size,
+            short,
+            entry.path
         );
     }
 
@@ -210,7 +214,7 @@ mod roundtrip {
             capabilities: Some("tools"),
             out_dir: &project.to_string_lossy(),
         })
-            .expect("`astra-plugin new` must produce a buildable scaffold");
+        .expect("`astra-plugin new` must produce a buildable scaffold");
 
         let out = dir.join(format!("{name}.astraplugin"));
         build::run(build::BuildOptions {
@@ -333,7 +337,12 @@ mod roundtrip {
                 "{want} is not in the bundle. Root files are packed by an explicit allowlist in \
                  commands::build; a scaffolded plugin reaches it by name or not at all. \
                  Bundle carries: {:?}",
-                bundle.manifest.files.iter().map(|f| &f.path).collect::<Vec<_>>()
+                bundle
+                    .manifest
+                    .files
+                    .iter()
+                    .map(|f| &f.path)
+                    .collect::<Vec<_>>()
             );
         }
 
@@ -849,7 +858,9 @@ mod cloaking {
 
     use sha2::{Digest, Sha256};
 
-    use crate::bundle::{Bundle, BundleManifest, FileEntry, ManifestEntry, Platform, SCHEMA, hex, permissions_hash};
+    use crate::bundle::{
+        Bundle, BundleManifest, FileEntry, ManifestEntry, Platform, SCHEMA, hex, permissions_hash,
+    };
 
     fn le16(n: u16) -> [u8; 2] {
         n.to_le_bytes()
@@ -881,7 +892,8 @@ mod cloaking {
     /// decoder: this is what a legitimate packer writes, and what the real
     /// compressed region of a slack attack's bytes actually decode to.
     fn raw_deflate(data: &[u8]) -> Vec<u8> {
-        let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+        let mut encoder =
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
         encoder.write_all(data).unwrap();
         encoder.finish().unwrap()
     }
@@ -1500,7 +1512,9 @@ mod cloaking {
              {err}"
         );
         assert!(
-            err.contains("filename mismatch") || err.contains("evil.txt") || err.contains("note.txt"),
+            err.contains("filename mismatch")
+                || err.contains("evil.txt")
+                || err.contains("note.txt"),
             "the refusal should be traceable to the name disagreement, not a coincidence: {err}"
         );
     }
@@ -1655,7 +1669,8 @@ mod cloaking {
             .unwrap_or_else(|| panic!("SHA256SUMS has no entry for {name}"));
         let got = hex(&Sha256::digest(&bytes));
         assert_eq!(
-            got, want,
+            got,
+            want,
             "{} does not match the sha256 recorded in SHA256SUMS — either the vector was edited \
              in place, or SHA256SUMS is stale. Regenerate with gen.py/gen_stored_dd.py; do not \
              patch either file by hand.",

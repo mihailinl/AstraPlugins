@@ -1,22 +1,22 @@
 //! `astra-plugin publish` — get a release into the Astra registry.
 //!
-//! Two things, and it is worth being precise about which is which, because the
-//! word "publish" does more work in most tools than it does here:
-//!
 //! * `--dry-run` runs **locally** every check the registry runs that can be run
 //!   locally, and then names the ones only the registry can run. It uploads
 //!   nothing and needs no network.
-//! * with no flags it prints, and offers to open, the panel's **submission
-//!   page** (contract FLOW-77) with the repository and the tag filled in. The
-//!   page fills in its form from the link and submits nothing: the author
-//!   submits it, signed in to the Minice account their repository is bound to.
+//! * with no flags it runs those checks, tags `HEAD` and pushes the tag if
+//!   `origin` does not have it (after asking), waits for the GitHub Release the
+//!   author's workflow makes of it ([`crate::commands::release`]), and then
+//!   prints, and offers to open, the panel's **submission page** (contract
+//!   FLOW-77) with the repository and the tag filled in. The page fills in its
+//!   form from the link and submits nothing: the author submits it, signed in
+//!   to the Minice account their repository is bound to.
 //!
-//! **This command never uploads a bundle and never holds a credential.** The
-//! artifacts are GitHub Release assets your CI attached and attested; the
-//! registry reads them from your repository and verifies every one from
-//! scratch. So all a submission carries is `owner/repo` and a tag, which is
-//! exactly why it can be a link you open in a browser you are already signed in
-//! to, rather than a token this program would have to be trusted with.
+//! **This command never uploads a bundle.** The artifacts are GitHub Release
+//! assets the author's CI attached; the registry reads them from the repository
+//! and verifies every one from scratch. So all a submission carries is
+//! `owner/repo` and a tag, which is exactly why it can be a link you open in a
+//! browser you are already signed in to. The tag is pushed with the author's
+//! own `git`; reading GitHub needs no credential ([`crate::github`]).
 //!
 //! # CLI 0.5.0: the panel for everybody (FLOW-45)
 //!
@@ -49,11 +49,13 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use astra_plugin_manifest::PluginManifest;
 
 use crate::commands::init_ci::{repo_root, tag_prefix_for};
+use crate::commands::release::{self, Released};
 use crate::hprintln;
 
 pub struct PublishOptions<'a> {
@@ -71,6 +73,12 @@ pub struct PublishOptions<'a> {
     pub print_url: bool,
     /// `--agent-key`: submit with the agent key rather than open the page.
     pub agent_key: bool,
+    /// `--yes`: tag and push without asking.
+    pub yes: bool,
+    /// `--no-wait`: do not wait for the GitHub Release.
+    pub no_wait: bool,
+    /// `--timeout`, for that wait.
+    pub timeout: Duration,
 }
 
 /// What `publish` did, for `--json`.
@@ -80,6 +88,8 @@ pub struct Published {
     pub url: Option<String>,
     /// The plugins service's answer, when an agent key submitted.
     pub submission: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The tag, commit and release, when this run saw to them.
+    pub release: Option<(String, Released)>,
 }
 
 /// Returns the submission URL when there is one, so `--json` can carry it,
@@ -139,9 +149,21 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Published> {
     let url = crate::panel::submission_url(&repo, &tag).map_err(|e| anyhow::anyhow!("{e}"))?;
     let bound = bound_at_head(&dir);
 
+    // `--print-url` and `--notify` are for a release that already exists: they
+    // tag, push and wait for nothing.
+    let page_only = opts.print_url || opts.notify;
+    let release = if page_only {
+        None
+    } else {
+        hprintln!("{id} {version} — release {tag} of {repo}\n");
+        local_checks(&dir, &manifest)?;
+        let released = release_tag(&dir, &repo, &tag, &opts, bound.is_some())?;
+        hprintln!();
+        Some((tag.clone(), released))
+    };
+
     if let Some(key) = key {
         hprintln!("{id} {version} — submission for {repo}@{tag}, with an agent key\n");
-        warn_if_tag_is_missing(&dir, &tag);
         if bound.is_none() {
             hprintln!(
                 "  Not bound: the owner file at HEAD carries no binding line, and the registry refuses\n\
@@ -169,14 +191,20 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Published> {
             field("state")
         );
         hprintln!(
-            "  The registry now reads the release your CI attested; its state and every reason\n\
+            "  The registry now reads that GitHub release; its state and every reason\n\
              \x20 attached to it are in the panel, and the account's notices say when it moves."
         );
-        return Ok(Published { url: None, submission: Some(answer) });
+        return Ok(Published {
+            url: None,
+            submission: Some(answer),
+            release,
+        });
     }
 
     hprintln!("{id} {version} — submission for {repo}@{tag}, in the panel\n");
-    warn_if_tag_is_missing(&dir, &tag);
+    if page_only {
+        warn_if_tag_is_missing(&dir, &tag);
+    }
     if opts.notify {
         // FLOW-47: kept one minor so a script that runs it does not break, and
         // told the truth rather than silently doing something else.
@@ -206,11 +234,70 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Published> {
 
     if !opts.print_url {
         match open_in_browser(&url) {
-            Ok(()) => hprintln!("Opened in your browser. Check the prefilled fields before you submit."),
+            Ok(()) => {
+                hprintln!("Opened in your browser. Check the prefilled fields before you submit.")
+            }
             Err(e) => hprintln!("Could not open a browser ({e}). Copy the URL above."),
         }
     }
-    Ok(Published { url: Some(url), submission: None })
+    Ok(Published {
+        url: Some(url),
+        submission: None,
+        release,
+    })
+}
+
+/// Hand `HEAD` to [`crate::commands::release`].
+fn release_tag(
+    dir: &Path,
+    repo: &str,
+    tag: &str,
+    opts: &PublishOptions<'_>,
+    bound: bool,
+) -> Result<Released> {
+    let Some(root) = repo_root(dir) else {
+        anyhow::bail!(
+            "{} is not in a git repository. The registry lists a GitHub release: put the plugin \
+             in a public GitHub repository first (`--print-url` prints the page without one).",
+            dir.display()
+        );
+    };
+    // The tag goes to `origin`, so that is the repository to wait on.
+    if let Ok(origin) = detect_repo(dir, "")
+        && !origin.eq_ignore_ascii_case(repo)
+    {
+        anyhow::bail!(
+            "--repo names {repo}, but `origin` is {origin}, and the tag is pushed to `origin`. \
+             Drop --repo, or point `origin` at {repo}."
+        );
+    }
+    release::run(
+        &release::Target {
+            root: &root,
+            plugin_dir: dir,
+            repo,
+            tag,
+        },
+        release::Options {
+            yes: opts.yes,
+            no_wait: opts.no_wait,
+            timeout: opts.timeout,
+        },
+        &mut release::ask_on_terminal,
+        &mut || {
+            if !bound {
+                hprintln!(
+                    "\n  Not bound: the owner file at HEAD carries no binding line, and the registry\n\
+                     \x20 refuses a first listing without one (B_UNBOUND). The line has to be in the\n\
+                     \x20 tagged commit:\n\
+                     \x20   {docs}",
+                    docs = crate::commands::init_ci::BINDING_DOCS_URL
+                );
+            }
+        },
+        &mut crate::github::Api::new(repo),
+        &mut release::SystemClock::new(),
+    )
 }
 
 /// Everything the registry checks that can be checked here, and a plain list of
@@ -227,6 +314,17 @@ fn dry_run(dir: &Path, manifest: &PluginManifest, tag: &str) -> Result<()> {
     let version = &manifest.plugin.version;
     hprintln!("Dry run: {id} {version}, expected release tag {tag}\n");
 
+    local_checks(dir, manifest)?;
+
+    hprintln!("\n{}", registry_only_section());
+    Ok(())
+}
+
+/// The registry's checks that can run here: what `--dry-run` shows, and what a
+/// plain `publish` passes before it tags anything.
+fn local_checks(dir: &Path, manifest: &PluginManifest) -> Result<()> {
+    let id = &manifest.plugin.id;
+    let version = &manifest.plugin.version;
     hprintln!("── checked here ─────────────────────────────────────────────");
     // `Gate::Check`: this IS the preflight for a listing request, so a reserved
     // or unlistable id stops it here rather than at ingest.
@@ -250,8 +348,6 @@ fn dry_run(dir: &Path, manifest: &PluginManifest, tag: &str) -> Result<()> {
             crate::commands::verify::run(&bundle.to_string_lossy(), false)?;
         }
     }
-
-    hprintln!("\n{}", registry_only_section());
     Ok(())
 }
 
@@ -276,8 +372,7 @@ fn registry_only_section() -> String {
 
 /// The dry run's last paragraph: where the checks are described, and what the
 /// registry does with a release that passes them.
-const DRY_RUN_WHAT_NEXT: &str =
-    "  All of them are described in the registry's docs/BOT-CHECKS.md, with the exact code\n\
+const DRY_RUN_WHAT_NEXT: &str = "  All of them are described in the registry's docs/BOT-CHECKS.md, with the exact code\n\
      \x20 each failure produces. Through the panel, a release that passes them publishes at\n\
      \x20 once, marked as not reviewed by Astra moderators; only a change of hands on a listing\n\
      \x20 that already exists waits for a moderator. The rules are docs/POLICY.md.";
@@ -318,7 +413,11 @@ pub fn bound_at_head(dir: &Path) -> Option<String> {
     let out = Command::new("git")
         .arg("-C")
         .arg(&root)
-        .args(["cat-file", "blob", &format!("HEAD:{}", crate::binding::OWNER_FILE)])
+        .args([
+            "cat-file",
+            "blob",
+            &format!("HEAD:{}", crate::binding::OWNER_FILE),
+        ])
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
@@ -487,7 +586,8 @@ mod tests {
     /// English is the one copy this has to read.
     #[test]
     fn the_documented_dry_run_is_what_this_prints() {
-        let page = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/en/publishing.md");
+        let page =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/en/publishing.md");
         let text = std::fs::read_to_string(&page)
             .unwrap_or_else(|e| panic!("cannot read {}: {e}", page.display()));
         let section = registry_only_section();
@@ -621,11 +721,18 @@ mod tests {
             notify: false,
             print_url: true,
             agent_key: false,
+            yes: false,
+            no_wait: false,
+            timeout: Duration::ZERO,
         });
         let _ = std::fs::remove_dir_all(&dir);
         let err = got.expect_err("the reserved keys refuse this manifest; publish must stop");
         let msg = format!("{err:#}");
-        assert_eq!(crate::output::code_for(&err), 1, "a refusal is exit 1, not 2: {msg}");
+        assert_eq!(
+            crate::output::code_for(&err),
+            1,
+            "a refusal is exit 1, not 2: {msg}"
+        );
         msg
     }
 

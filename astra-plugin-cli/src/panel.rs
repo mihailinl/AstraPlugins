@@ -68,7 +68,7 @@ fn parse(text: &str) -> Page {
 /// query component (RFC 3986 §3.4), so it is left as the contract spells it.
 /// Everything outside the unreserved set is encoded — `+` in a semver build
 /// suffix above all, which a form decoder would otherwise read as a space.
-fn encode_value(s: &str) -> String {
+pub(crate) fn encode_value(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     for b in s.bytes() {
         match b {

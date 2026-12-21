@@ -1351,6 +1351,24 @@ AGENT_KEY_RS = "src/agent_key.rs"
 AGENT_KEY_CLIENT = "ureq"
 AGENT_KEY_ENV = "ASTRA_AGENT_KEY"
 
+#: `publish`'s reads of GitHub (the release of a tag, its workflow runs): the
+#: second file that may speak HTTP. GET only, one host, and the only other
+#: credential variables in the CLI, which raise the rate limit and nothing else.
+GITHUB_RS = "src/github.rs"
+GITHUB_HOST = "api.github.com"
+GITHUB_ENVS = {"GITHUB_TOKEN", "GH_TOKEN"}
+#: A request that changes something, or a body being sent with one.
+GITHUB_WRITES = re.compile(r"\.(?:post|put|patch|delete|send|send_json|send_form)\s*\(|Request::builder")
+
+#: The one file that pushes, and what it may never push with.
+RELEASE_RS = "src/commands/release.rs"
+GIT_PUSH = re.compile(r'&\[\s*"push"')
+FORCE_PUSH = re.compile(r'"(?:-f|-d|--force[a-z-]*|--delete|--mirror|--all|--tags|\+[^"]*)"')
+
+#: Who asks a remote which refs it has: init-ci asks AstraPlugins for the
+#: workflow's tag, publish asks the author's `origin` for the release tag.
+LS_REMOTE_FILES = ["src/commands/init_ci.rs", RELEASE_RS]
+
 #: A TLS stack that links the system's OpenSSL. The release builds a static
 #: musl binary and a Windows one, and neither has one to link.
 SYSTEM_TLS = {"native-tls", "openssl", "openssl-sys", "schannel", "security-framework"}
@@ -1505,6 +1523,12 @@ def rule_C26(fails: Fails) -> None:
     HTTP client, a `ureq::` anywhere else, a second credential variable or an
     address of the service in any other file is red exactly as before.
 
+    AMENDED again for the one-command `publish`: it pushes the release tag
+    with the author's own git (`commands/release.rs`, never by force, never a
+    delete) and reads that tag's release and workflow runs from GitHub
+    (`github.rs`, GET only, sending GITHUB_TOKEN/GH_TOKEN when set). It still
+    creates nothing through an API and stores no credential.
+
     ROLL-34's Check, and the reason it is a Check rather than a sentence: the
     CLI is the one piece of this system that runs on the author's own machine,
     where the GitHub token, the npm token and the login keychain all are. It
@@ -1554,15 +1578,29 @@ def rule_C26(fails: Fails) -> None:
     sources = cli_sources()
     named = sorted(
         f"{rel}:{n}"
-        for rel, text in sources if rel != AGENT_KEY_RS
+        for rel, text in sources if rel not in (AGENT_KEY_RS, GITHUB_RS)
         for n, line in enumerate(text.splitlines(), 1) if UREQ_USE.search(line)
     )
     fails.check(
         not named,
-        f"C26 `{AGENT_KEY_CLIENT}::` is named in {AGENT_KEY_RS} and nowhere else",
+        f"C26 `{AGENT_KEY_CLIENT}::` is named in {AGENT_KEY_RS} and {GITHUB_RS} and nowhere else",
         "\n".join(named)
-        + f"\nThe agent key's two calls are the CLI's only HTTP. A second caller of the"
-        + "\nclient is a second service the CLI talks to, which is this rule's whole question.",
+        + f"\nThe agent key's two calls and publish's two reads of GitHub are the CLI's only"
+        + "\nHTTP. A third caller of the client is another service the CLI talks to, which is"
+        + "\nthis rule's whole question.",
+    )
+    github = dict(sources).get(GITHUB_RS, "")
+    hosts_named = sorted(set(URL_LITERAL.findall(github)))
+    writes = [
+        f"{GITHUB_RS}:{n}: {line.strip()}"
+        for n, line in enumerate(github.splitlines(), 1) if GITHUB_WRITES.search(line)
+    ]
+    fails.check(
+        hosts_named == [GITHUB_HOST] and not writes,
+        f"C26 {GITHUB_RS} only reads, and only {GITHUB_HOST}",
+        f"hosts named: {hosts_named}\n" + "\n".join(writes)
+        + "\nIt is sent the author's GitHub token when one is set. Anything but a GET to"
+        + "\nthat host is the CLI acting as the author.",
     )
     consts = {}
     for _, text in sources:
@@ -1583,14 +1621,15 @@ def rule_C26(fails: Fails) -> None:
         f"{rel}:{n}: {name}" for rel, n, name in read_names
         if CREDENTIAL_ENV.search(name)
         and not (rel == AGENT_KEY_RS and name == AGENT_KEY_ENV)
+        and not (rel == GITHUB_RS and name in GITHUB_ENVS)
     ]
     fails.check(
         not credentials,
         f"C26 the CLI reads no credential-shaped environment variable but "
-        f"{AGENT_KEY_ENV}, in {AGENT_KEY_RS}",
+        f"{AGENT_KEY_ENV}, in {AGENT_KEY_RS}, and {sorted(GITHUB_ENVS)}, in {GITHUB_RS}",
         "\n".join(credentials)
-        + "\nA CLI that reads GITHUB_TOKEN is a CLI that can act as the author,"
-        + "\nand `publish` deliberately cannot: it opens a form in a browser.",
+        + f"\nA token is read only where it cannot be used to change anything: {GITHUB_RS},"
+        + "\nwhich the leg above holds to GET. `publish` pushes its tag with the author's git.",
     )
     fails.check(
         len(read_names) >= FLOOR_ENV_READS,
@@ -1653,11 +1692,23 @@ def rule_C26(fails: Fails) -> None:
         rel for rel, text in sources if '"ls-remote"' in text
     )
     fails.check(
-        ls_remote == ["src/commands/init_ci.rs"],
-        "C26 `git ls-remote` is spawned from init_ci.rs and nowhere else",
-        f"found in {ls_remote}\nResolving the workflow tag is the ONE thing the "
-        f"CLI does that leaves the\nmachine. A second caller is a second network "
-        f"path, and the next one after\nthat is the one that carries a token.",
+        ls_remote == sorted(LS_REMOTE_FILES),
+        f"C26 `git ls-remote` is spawned from {sorted(LS_REMOTE_FILES)} and nowhere else",
+        f"found in {ls_remote}\nResolving the workflow tag and looking for the release tag on"
+        f"\n`origin` are the reasons the CLI asks a remote anything. Another caller is"
+        f"\nanother network path, and the next one after that carries a token.",
+    )
+    # Tests push to a bare repository of their own, from a file of their own.
+    pushers = sorted(
+        rel for rel, text in sources if GIT_PUSH.search(text) and not rel.endswith("_tests.rs")
+    )
+    forced = sorted(set(FORCE_PUSH.findall(dict(sources).get(RELEASE_RS, ""))))
+    fails.check(
+        pushers == [RELEASE_RS] and not forced,
+        f"C26 only {RELEASE_RS} pushes, and never by force, delete or wholesale",
+        f"pushes in {pushers}; forbidden arguments there: {forced}\n"
+        "`publish` pushes one new tag. A moved or deleted tag is a release somebody\n"
+        "already built from, changed under them.",
     )
 
     # ── leg 5: every other URL literal is text the CLI prints ───────────────
@@ -1670,8 +1721,8 @@ def rule_C26(fails: Fails) -> None:
     hosts: dict[str, list[str]] = {}
     reachable: list[str] = []
     for rel, text in sources:
-        if rel == AGENT_KEY_RS:
-            continue  # fetched, on purpose: legs 1 to 3 are what bound it
+        if rel in (AGENT_KEY_RS, GITHUB_RS):
+            continue  # fetched, on purpose: legs 1 to 3 are what bound them
         for n, line in enumerate(text.splitlines(), 1):
             for host in URL_LITERAL.findall(line):
                 host = host.rstrip(".")  # a URL at the end of an English sentence

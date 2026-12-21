@@ -859,7 +859,7 @@ fn ls_remote_any(references: &[String]) -> Result<Option<String>> {
 /// it is the one a workflow reference must use, so it wins whenever the remote
 /// sent both — regardless of the order they arrive in. A lightweight tag sends
 /// only the plain line, and that one already is the commit.
-fn pick_sha(text: &str) -> Option<String> {
+pub(crate) fn pick_sha(text: &str) -> Option<String> {
     let mut plain = None;
     for line in text.lines() {
         let mut parts = line.split('\t');

@@ -65,5 +65,24 @@ class UreqNamed(unittest.TestCase):
             self.assertFalse(crm.UREQ_USE.search(line), line)
 
 
+class TagPushAndGithubReads(unittest.TestCase):
+    def test_a_write_request_is_seen(self):
+        for line in ("self.agent.post(&url)", "req.send_json(body)", ".delete (&u)"):
+            self.assertTrue(crm.GITHUB_WRITES.search(line), line)
+        for line in ("self.agent.get(&url)", ".header(\"Accept\", x)", "self.get(&path)?"):
+            self.assertFalse(crm.GITHUB_WRITES.search(line), line)
+
+    def test_a_forced_or_wholesale_push_is_seen(self):
+        for arg in ('"-f"', '"--force"', '"--force-with-lease"', '"--delete"', '"--tags"',
+                    '"+refs/tags/v1:refs/tags/v1"'):
+            self.assertTrue(crm.FORCE_PUSH.search(arg), arg)
+        for arg in ('"--no-follow-tags"', '"--recurse-submodules=no"', '"-C"', '"refs/tags/{t}"'):
+            self.assertFalse(crm.FORCE_PUSH.search(arg), arg)
+
+    def test_a_push_across_lines_is_seen(self):
+        self.assertTrue(crm.GIT_PUSH.search('git(root, &[\n    "push", "origin"])'))
+        self.assertFalse(crm.GIT_PUSH.search('"push" if on_indent => {}'))
+
+
 if __name__ == "__main__":
     unittest.main()
