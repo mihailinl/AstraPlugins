@@ -65,7 +65,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{Context, Result};
 use crate::hprintln;
@@ -503,6 +502,7 @@ fn write_author_owned(opts: &InitCiOptions<'_>, t: &Target) -> Result<()> {
     hprintln!();
     hprintln!("  Next: commit this file, then release with");
     hprintln!("    astra-plugin version <semver>");
+    hprintln!("  then commit, push and `astra-plugin publish`.");
     hprintln!("  Any other CI, or a build by hand, releases just as well.");
     Ok(())
 }
@@ -620,6 +620,7 @@ fn write_reusable(opts: &InitCiOptions<'_>, t: &Target) -> Result<()> {
     hprintln!();
     hprintln!("  Next: commit this file, then release with");
     hprintln!("    astra-plugin version <semver>");
+    hprintln!("  then commit, push and `astra-plugin publish`.");
 
     Ok(())
 }
@@ -649,11 +650,15 @@ fn relative_input_path(root: &Path, plugin_dir: &Path) -> String {
 
 /// Does this workflow's `plugin-dir` resolve to this plugin?
 fn targets(root: &Path, wf: &ReleaseWorkflow, plugin_dir: &Path) -> bool {
-    let Some(input) = wf.plugin_dir.as_deref() else {
-        // No input at all means the default, `.` — the repository root.
-        return root == plugin_dir;
-    };
-    match (root.join(input).canonicalize(), plugin_dir.canonicalize()) {
+    // No input at all means the default, `.` — the repository root.
+    let input = wf.plugin_dir.as_deref().unwrap_or(".");
+    // One component at a time: a canonical Windows path (`\\?\C:\…`) does not
+    // read `/` as a separator, so `join("plugins/dice")` names nothing there.
+    let named = input
+        .split('/')
+        .filter(|c| !c.is_empty() && *c != ".")
+        .fold(root.to_path_buf(), |path, c| path.join(c));
+    match (named.canonicalize(), plugin_dir.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     }
@@ -684,6 +689,10 @@ pub fn default_tag_prefix(plugin_dir_input: &str, id: &str) -> String {
 /// hand-edit `tag-prefix:` and `astra-plugin version` must print the tag that
 /// works, not the tag we would have chosen.
 pub fn tag_prefix_for(plugin_dir: &Path) -> String {
+    // The root below is canonical, and `.` or a symlinked path is not under it
+    // by name: a monorepo plugin would be given the root's `v`.
+    let canonical = plugin_dir.canonicalize();
+    let plugin_dir = canonical.as_deref().unwrap_or(plugin_dir);
     let root = repo_root(plugin_dir).unwrap_or_else(|| plugin_dir.to_path_buf());
     if let Ok(Some((_, wf))) = find_release_workflow(plugin_dir)
         && targets(&root, &wf, plugin_dir)
@@ -831,12 +840,10 @@ fn ls_remote(reference: &str) -> Result<Option<String>> {
 /// [`ls_remote`] over several patterns in one round trip.
 fn ls_remote_any(references: &[String]) -> Result<Option<String>> {
     let url = format!("https://github.com/{WORKFLOW_REPO}.git");
-    let mut cmd = Command::new("git");
-    cmd
-        // Without this, a private or renamed repo turns into a credential
-        // prompt on a terminal that may not be attached to anything.
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args(["ls-remote", &url]);
+    let mut cmd = crate::git::command(Path::new("."), &["ls-remote", &url]);
+    // Without this, a private or renamed repo turns into a credential prompt on
+    // a terminal that may not be attached to anything.
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
     cmd.args(references);
     let out = cmd
         .output()
@@ -859,7 +866,7 @@ fn ls_remote_any(references: &[String]) -> Result<Option<String>> {
 /// it is the one a workflow reference must use, so it wins whenever the remote
 /// sent both — regardless of the order they arrive in. A lightweight tag sends
 /// only the plain line, and that one already is the commit.
-fn pick_sha(text: &str) -> Option<String> {
+pub(crate) fn pick_sha(text: &str) -> Option<String> {
     let mut plain = None;
     for line in text.lines() {
         let mut parts = line.split('\t');
@@ -1076,24 +1083,8 @@ pub fn find_release_workflow(plugin_dir: &Path) -> Result<Option<(PathBuf, Relea
 }
 
 fn all_release_workflows(plugin_dir: &Path) -> Result<Vec<(PathBuf, ReleaseWorkflow)>> {
-    let Some(dir) = workflows_dir(plugin_dir) else {
-        return Ok(Vec::new());
-    };
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .with_context(|| format!("Failed to read {}", dir.display()))?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e == "yml" || e == "yaml")
-        })
-        .collect();
-    // Deterministic: two workflows both calling it would otherwise be reported
-    // differently depending on readdir order.
-    entries.sort();
-
     let mut out = Vec::new();
-    for path in entries {
+    for path in workflow_files(plugin_dir)? {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
@@ -1110,6 +1101,55 @@ pub fn workflows_dir(plugin_dir: &Path) -> Option<PathBuf> {
     let root = repo_root(plugin_dir).unwrap_or_else(|| plugin_dir.to_path_buf());
     let dir = root.join(".github").join("workflows");
     dir.is_dir().then_some(dir)
+}
+
+/// Every `*.yml`/`*.yaml` under the repository's `.github/workflows`.
+pub fn workflow_files(plugin_dir: &Path) -> Result<Vec<PathBuf>> {
+    let Some(dir) = workflows_dir(plugin_dir) else {
+        return Ok(Vec::new());
+    };
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .with_context(|| format!("Failed to read {}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e == "yml" || e == "yaml")
+        })
+        .collect();
+    // Deterministic: two workflows both calling it would otherwise be reported
+    // differently depending on readdir order.
+    entries.sort();
+    Ok(entries)
+}
+
+/// Whether pushing a tag beginning with `tag` can start a workflow of this
+/// repository (`on: push: tags:`) — any workflow, not only `init-ci`'s. An
+/// empty list is a `tags:` written as a block, which the reader here does not
+/// take apart: it gets the benefit of the doubt.
+pub fn some_workflow_starts_on(plugin_dir: &Path, tag: &str) -> bool {
+    workflow_files(plugin_dir)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .map(|text| parse_release_workflow(&text))
+        .any(|wf| {
+            wf.tag_trigger
+                && (wf.tag_globs.is_empty()
+                    || wf
+                        .tag_globs
+                        .iter()
+                        .any(|g| crate::commands::validate::glob_can_match(g, tag)))
+        })
+}
+
+/// Whether `wf`, found by [`find_release_workflow`], builds this directory.
+pub fn builds(plugin_dir: &Path, wf: &ReleaseWorkflow) -> bool {
+    let Ok(dir) = plugin_dir.canonicalize() else {
+        return false;
+    };
+    let root = repo_root(&dir).unwrap_or_else(|| dir.clone());
+    targets(&root, wf, &dir)
 }
 
 pub fn parse_release_workflow(text: &str) -> ReleaseWorkflow {
@@ -2124,4 +2164,20 @@ jobs:
         let other = "name: x\nenv:\n  PLUGIN_DIR: nope\n";
         assert_eq!(parse_release_workflow(other).plugin_dir, None);
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_monorepo_prefix_does_not_depend_on_how_the_path_was_spelled() {
+        let root = std::env::temp_dir().join(format!("astra-prefix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let plugin = root.join("repo/plugins/dice");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::create_dir_all(root.join("repo/.git")).unwrap();
+        std::fs::write(plugin.join("plugin.toml"), "[plugin]\nid = \"dice\"\n").unwrap();
+        std::os::unix::fs::symlink(&plugin, root.join("link")).unwrap();
+        assert_eq!(tag_prefix_for(&plugin), "dice-v");
+        assert_eq!(tag_prefix_for(&root.join("link")), "dice-v");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
+

@@ -313,8 +313,8 @@ pub fn run(opts: VersionOptions<'_>) -> Result<()> {
     hprintln!();
     hprintln!("Release it:");
     hprintln!("  git commit -am \"release {new_s}\"");
-    hprintln!("  git tag {prefix}{new_s}");
-    hprintln!("  git push && git push --tags");
+    hprintln!("  git push");
+    hprintln!("  astra-plugin publish          # tags {prefix}{new_s}, pushes it and submits");
     hprintln!();
     hprintln!(
         "  The tag must be exactly '{prefix}{new_s}': the release workflow asserts it\n  \

@@ -199,6 +199,36 @@ fn plugin_repo(name: &str) -> PathBuf {
     dir
 }
 
+/// Make `dir` a plugin whose `v0.1.0` is already released: committed, tagged,
+/// and on an `origin` this test can reach. `publish` then has nothing to tag
+/// (`commands/release_tests.rs` covers that half) and, with `--no-wait`,
+/// nothing to ask GitHub, so what is left is the submission.
+fn released(dir: &Path) {
+    let origin = dir.with_extension("origin");
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(ok.success(), "git {args:?}");
+    };
+    let _ = std::fs::remove_dir_all(&origin);
+    git(&["init", "-q", "--bare", origin.to_str().unwrap()]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "plugin"]);
+    git(&["remote", "set-url", "origin", origin.to_str().unwrap()]);
+    git(&["tag", "v0.1.0"]);
+    git(&["push", "-q", "origin", "v0.1.0"]);
+}
+
+/// `publish` of a [`released`] plugin. `origin` is now a local path, so the
+/// repository is named.
+const PUBLISH_RELEASED: [&str; 5] = ["--no-wait", "--repo", "you/chess", "--tag", "v0.1.0"];
+
 /// The CLI with only this test's environment for the parts that matter.
 fn cli(fake: &Fake, dir: &Path, key_in_env: bool) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_astra-plugin"));
@@ -235,8 +265,10 @@ fn run(mut c: Command) -> (i32, String, String) {
 }
 
 fn publish(fake: &Fake, dir: &Path, extra: &[&str]) -> (i32, String, String) {
+    released(dir);
     let mut c = cli(fake, dir, true);
-    c.args(["publish", ".", "--tag", "v0.1.0", "--agent-key"])
+    c.args(["publish", ".", "--agent-key"])
+        .args(PUBLISH_RELEASED)
         .args(extra);
     run(c)
 }
@@ -428,9 +460,11 @@ fn rust_log_trace_shows_neither_the_key_nor_the_access_token() {
         ("/panel/submissions", vec![submitted_ok()]),
     ]);
     let dir = plugin_repo("trace");
+    released(&dir);
     let mut c = cli(&fake, &dir, true);
     c.env("RUST_LOG", "trace")
-        .args(["publish", ".", "--tag", "v0.1.0", "--agent-key"]);
+        .args(["publish", ".", "--agent-key"])
+        .args(PUBLISH_RELEASED);
     let (code, out, err) = run(c);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(
@@ -567,8 +601,10 @@ fn the_variable_alone_does_not_submit() {
         std::env::var("PATH").unwrap_or_default()
     );
     let mut c = cli(&fake, &dir, true);
+    released(&dir);
     c.env("PATH", path)
-        .args(["publish", ".", "--tag", "v0.1.0", "--repo", "you/chess"]);
+        .args(["publish", "."])
+        .args(PUBLISH_RELEASED);
     let (code, out, err) = run(c);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(out.contains("/_/submit?repo=you/chess&tag=v0.1.0"), "{out}");
@@ -667,10 +703,87 @@ fn loopback_http_ignores_the_proxy() {
     ] {
         c.env(var, &proxy.base);
     }
-    c.args(["publish", ".", "--tag", "v0.1.0", "--agent-key"]);
+    released(&dir);
+    c.args(["publish", ".", "--agent-key"])
+        .args(PUBLISH_RELEASED);
     let (code, out, err) = run(c);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(proxy.seen().is_empty(), "the proxy saw {:?}", proxy.seen());
     assert_eq!(fake.calls_to("/agent/v1/token").len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A plain `publish` with `--json` and nobody to ask: one document or none,
+/// nothing tagged, and a non-zero exit that carries the commands.
+#[test]
+fn publish_without_a_terminal_or_yes_tags_nothing() {
+    let fake = Fake::start(vec![]);
+    let dir = plugin_repo("unattended");
+    released(&dir);
+    std::fs::create_dir_all(dir.join(".github/workflows")).unwrap();
+    std::fs::write(
+        dir.join(".github/workflows/release.yml"),
+        "on:\n  push:\n    tags: [\"v*\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("plugin.toml"),
+        std::fs::read_to_string(dir.join("plugin.toml"))
+            .unwrap()
+            .replace("0.1.0", "0.2.0"),
+    )
+    .unwrap();
+    for args in [
+        &["add", "-A"][..],
+        &["commit", "-q", "-m", "0.2.0"][..],
+        &["push", "-q", "-u", "origin", "HEAD"][..],
+    ] {
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(ok.success(), "git {args:?}");
+    }
+    let mut c = cli(&fake, &dir, false);
+    c.args(["publish", ".", "--repo", "you/chess", "--json"]);
+    let (code, out, err) = run(c);
+    assert_eq!(code, 2, "{out}\n{err}");
+    assert!(out.is_empty(), "no half document: {out}");
+    assert!(err.contains("git push origin refs/tags/v0.2.0"), "{err}");
+    let tags = Command::new("git")
+        .arg("-C")
+        .arg(&dir)
+        .args(["tag", "--list", "v0.2.0"])
+        .output()
+        .unwrap();
+    assert!(tags.stdout.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(dir.with_extension("origin"));
+}
+
+/// A release that is out cannot be changed by fixing a warning, so a warning
+/// does not stop its submission.
+#[test]
+fn a_released_tag_is_submitted_despite_a_warning() {
+    let fake = Fake::start(vec![
+        ("/agent/v1/token", vec![token_ok()]),
+        ("/panel/submissions", vec![submitted_ok()]),
+    ]);
+    let dir = plugin_repo("warned");
+    // A second version of the plugin's own that disagrees: a warning.
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"chess\"\nversion = \"9.9.9\"\n",
+    )
+    .unwrap();
+    let (code, out, err) = publish(&fake, &dir, &[]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("WARN:"), "the fixture warns: {out}");
+    assert_eq!(fake.calls_to("/panel/submissions").len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(dir.with_extension("origin"));
 }

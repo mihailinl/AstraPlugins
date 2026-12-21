@@ -333,7 +333,7 @@ Commands:
   check    Check a plugin manifest, config schema and release workflow
   init-ci  Write .github/workflows/release.yml: a short workflow you own that builds and releases on a tag. --reusable writes a pinned caller of the Astra reusable workflow instead
   version  Set the version in plugin.toml and every other manifest at once
-  publish  Get a release listed: preflight it, or open the panel's submission page
+  publish  Release this version and submit it: check, tag, wait, submit
   keygen   Generate the OPTIONAL Ed25519 keypair `astra-plugin sign` uses
   locale   Manage `locales/` — the plugin's translations, and its store card's text
   help     Print this message or the help of the given subcommand(s)

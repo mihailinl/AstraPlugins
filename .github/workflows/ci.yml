@@ -2001,6 +2001,36 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/pinned" "$ref"
           cargo install --path "$RUNNER_TEMP/pinned/astra-plugin-cli" --locked --force
 
+      # release-cli.yml runs only on a `cli-v*` tag, so its macOS leg is run
+      # here, from its own steps: stage, strip and re-sign, run, archive, check.
+      - name: release-cli.yml's macOS archive steps, on this tree
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target aarch64-apple-darwin \
+            --manifest-path astra-plugin-cli/Cargo.toml
+          python3 - <<'PY'
+          import os, re, subprocess, sys, tomllib
+          ver = tomllib.load(open("astra-plugin-cli/Cargo.toml", "rb"))["package"]["version"]
+          wf = open(".github/workflows/release-cli.yml").read()
+          stem = f"astra-plugin-{ver}-macos-arm64"
+          env = dict(os.environ, VERSION=ver, RUST_TARGET="aarch64-apple-darwin",
+                     EXE="astra-plugin", STEM=stem, ASSET=f"{stem}.tar.gz")
+          for name, cwd in [
+              ("Stage the archive contents", "astra-plugin-cli"),
+              ("Strip and re-sign (macOS)", "."),
+              ("Assert the staged binary reports the version on the tag", "."),
+              ("Archive (tar.gz)", "."),
+              ("Assert the tarball contains what it promises", "."),
+              ("Digest", "."),
+          ]:
+              m = re.search(r"- name: " + re.escape(name) + r"\n(?:        .*\n)*?        run: \|\n((?:          .*\n|\n)+)", wf)
+              if not m:
+                  sys.exit(f"could not lift the step '{name}' out of release-cli.yml")
+              script = "\n".join(line[10:] for line in m.group(1).split("\n"))
+              print(f"── {name}", flush=True)
+              subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=cwd, env=env, check=True)
+          PY
+
       - name: pack examples/dice-roller for macos-arm64
         working-directory: examples/dice-roller
         run: |
@@ -4200,6 +4230,12 @@ jobs:
       # `use ureq as h;` each got past the first version of the rule.
       - name: C26 sees the variable behind `pick(name)` and the client behind an alias
         run: python3 tools/test_c26_agent_key.py
+
+      # install.sh and install.ps1 against a fixture release on localhost
+      # (tools/test_install.py): the version they pick, and that a checksum
+      # mismatch or a truncated download installs nothing.
+      - name: the one-line installers
+        run: python3 tools/test_install.py
 
       # The release workflow's `plan` step, run as GitHub runs it
       # (tools/test_plugin_release_plan.py). Its Python lives in a heredoc in

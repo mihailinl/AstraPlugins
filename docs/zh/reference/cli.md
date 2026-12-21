@@ -31,7 +31,7 @@ Astra Plugin Development CLI
 | [`check`](#astra-plugin-check) | `validate` | 检查插件清单文件、配置 schema 和发布工作流 |
 | [`init-ci`](#astra-plugin-init-ci) | — | 写出一个固定到 Astra 可复用工作流某个 commit 的 .github/workflows/release.yml。重新运行以升级固定值；它会保留你的输入 |
 | [`version`](#astra-plugin-version) | — | 一次性设置 plugin.toml 和其他所有清单文件中的版本号 |
-| [`publish`](#astra-plugin-publish) | — | 申请让一次发布上架：进行预检，或者打开面板的提交页面 |
+| [`publish`](#astra-plugin-publish) | — | 发布此版本并提交：检查、打标签、等待、提交 |
 | [`keygen`](#astra-plugin-keygen) | — | 生成 `astra-plugin sign` 所使用的、可选的 Ed25519 密钥对 |
 
 ### 没有 `astra-plugin login` 这个命令
@@ -312,11 +312,9 @@ Usage: astra-plugin version [OPTIONS] <VERSION> [PATH]
 
 ## astra-plugin publish
 
-申请让一次发布上架：进行预检，或者打开面板的提交页面。
+发布此版本并提交：检查、打标签、等待、提交。
 
-不上传任何东西，也不持有任何凭证 —— 注册表从你的 GitHub Release 上
-读取已获证明的包，并对每一个都从头进行验证，所以一次提交只携带你的
-仓库和一个标签。你要在面板里、以该仓库绑定的 Minice 账户登录后提交。
+运行本地检查；如果 origin 上还没有该标签，就在 HEAD 上打标签并只推送这一个标签（会先询问），等待你的工作流生成 GitHub Release，然后打开面板的提交页面。它不提交代码、不推送任何分支、从不移动标签；再次运行即可从中断处继续。它不上传任何包：注册表从你的 GitHub Release 读取并逐个验证。你在面板中提交，并使用仓库所绑定的 Minice 账户登录；或者使用代理密钥，由 CLI 代你提交，密钥只在本次运行期间保留。
 
 ```
 Usage: astra-plugin publish [OPTIONS] [PATH]
@@ -336,7 +334,10 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | `--notify` | 不再需要，并将在下一个 minor 版本中移除：注册表会自行发现新的标签。它会说明这一点，然后打开同一个提交页面 |
 | `--repo <REPO>` | 以 `owner/name` 形式给出的源码仓库。默认：`origin` 远程仓库 |
 | `--tag <TAG>` | 发布标签。默认：插件的标签前缀加上它的版本号 |
-| `--print-url` | 打印出 URL，不打开浏览器 |
+| `--print-url` | 只打印提交页面的 URL：不检查、不打标签、不推送、不等待、不打开浏览器 |
+| `--yes` | 不询问直接打标签并推送。没有终端时必须使用 |
+| `--no-wait` | 不等待 GitHub Release，直接进入提交 |
+| `--timeout <MINUTES>` | 等待 GitHub Release 的分钟数（默认 `30`） |
 | `--agent-key` | 用代理密钥提交发布，而不是打开面板。不接受值：密钥来自 ASTRA_AGENT_KEY，否则来自标准输入的一行；只设置这个变量永远不会提交。会调用 minice-id 和插件服务(ASTRA_ID_URL、ASTRA_PLUGINS_URL 可覆盖)。--dry-run 仍然优先：不联网 |
 
 ## astra-plugin keygen

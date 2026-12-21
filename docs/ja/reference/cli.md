@@ -33,7 +33,7 @@ Astra Plugin Development CLI
 | [`check`](#astra-plugin-check) | `validate` | プラグインのマニフェスト、設定スキーマ、リリースワークフローをチェックします |
 | [`init-ci`](#astra-plugin-init-ci) | — | Astra の再利用可能ワークフローのコミットにピン留めされた .github/workflows/release.yml を書き出します。ピンを更新するには再実行してください; 入力値は保持されます |
 | [`version`](#astra-plugin-version) | — | plugin.toml と他のすべてのマニフェストのバージョンを一度に設定します |
-| [`publish`](#astra-plugin-publish) | — | リリースを掲載してもらいます: 事前確認するか、パネルの提出ページを開きます |
+| [`publish`](#astra-plugin-publish) | — | このバージョンをリリースして提出する: 確認、タグ付け、待機、提出 |
 | [`keygen`](#astra-plugin-keygen) | — | `astra-plugin sign` が使う任意の Ed25519 鍵ペアを生成します |
 
 ### `astra-plugin login` は存在しません
@@ -323,13 +323,9 @@ Usage: astra-plugin version [OPTIONS] <VERSION> [PATH]
 
 ## astra-plugin publish
 
-リリースを掲載してもらいます: 事前確認するか、パネルの提出ページを開きます。
+このバージョンをリリースして提出する: 確認、タグ付け、待機、提出。
 
-何もアップロードせず、資格情報も一切保持しません — レジストリはあなたの
-GitHub Release から証明済みのバンドルを読み取り、それぞれをゼロから
-検証するため、提出はあなたのリポジトリとタグだけを運びます。提出は、
-リポジトリがバインドされている Minice アカウントでサインインして、
-パネルで行います。
+ローカルの確認を実行し、origin にタグがなければ HEAD にタグを付けてそのタグだけをプッシュし（先に確認を求めます）、あなたのワークフローが作る GitHub Release を待ってから、パネルの提出ページを開きます。コミットもブランチのプッシュもせず、タグを移動することもありません。再実行すれば続きから進みます。バンドルはアップロードしません。レジストリが GitHub Release から読み取り、それぞれを検証します。提出は、リポジトリがバインドされている Minice アカウントでサインインしてパネルで行います。エージェントキーを使う場合は CLI が代わりに提出し、キーはその実行の間だけ保持します。
 
 ```
 Usage: astra-plugin publish [OPTIONS] [PATH]
@@ -349,7 +345,10 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | `--notify` | もう必要なく、次のマイナーリリースで削除されます: レジストリは新しいタグを自分で検出します。そう表示してから、同じ提出ページを開きます |
 | `--repo <REPO>` | `owner/name` としてのソースリポジトリ。デフォルト: `origin` リモート |
 | `--tag <TAG>` | リリースタグ。デフォルト: プラグインのタグプレフィックスにそのバージョンを加えたもの |
-| `--print-url` | URL を出力し、ブラウザを開きません |
+| `--print-url` | 提出ページの URL を表示するだけです。確認、タグ、プッシュ、待機、ブラウザーはありません |
+| `--yes` | 確認せずにタグ付けとプッシュを行います。端末がない環境では必須です |
+| `--no-wait` | GitHub Release を待たず、すぐに提出へ進みます |
+| `--timeout <MINUTES>` | GitHub Release を待つ時間（分、デフォルト `30`） |
 | `--agent-key` | パネルを開く代わりに、エージェントキーでリリースを提出します。値は取りません: キーは ASTRA_AGENT_KEY から、なければ標準入力の 1 行から読みます。変数だけでは提出しません。minice-id とプラグインサービスを呼び出します(ASTRA_ID_URL、ASTRA_PLUGINS_URL で上書き)。--dry-run が優先され、ネットワークは使いません |
 
 ## astra-plugin keygen

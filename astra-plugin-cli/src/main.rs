@@ -48,6 +48,8 @@ mod binding;
 mod bundle;
 mod commands;
 mod daemon;
+mod git;
+mod github;
 mod locales;
 mod output;
 mod panel;
@@ -364,14 +366,16 @@ enum Commands {
         allow_downgrade: bool,
     },
 
-    /// Get a release listed: preflight it, or open the panel's submission page.
+    /// Release this version and submit it: check, tag, wait, submit.
     ///
-    /// Uploads nothing and holds no credential — the registry reads the
-    /// attested bundles off your GitHub Release and verifies every one of them
-    /// from scratch, so a submission carries only your repository and a tag.
-    /// You submit it in the panel, signed in to the Minice account the
-    /// repository is bound to — or, with an agent key, the CLI submits it for
-    /// you and holds the key only for the run.
+    /// Runs the local checks, tags HEAD and pushes that one tag if origin does
+    /// not have it (it asks first), waits for your workflow's GitHub Release,
+    /// then opens the panel's submission page. It commits nothing, pushes no
+    /// branch and never moves a tag; run it again to resume. It uploads no
+    /// bundle: the registry reads them off your GitHub Release and verifies
+    /// each one. You submit in the panel, signed in to the Minice account the
+    /// repository is bound to — or, with an agent key, the CLI submits for you
+    /// and holds the key only for the run.
     Publish {
         /// Path to plugin directory (default: current directory)
         #[arg(default_value = ".")]
@@ -396,9 +400,22 @@ enum Commands {
         #[arg(long)]
         tag: Option<String>,
 
-        /// Print the URL and do not open a browser.
+        /// Only print the submission page's URL: no checks, no tag, no push,
+        /// no wait, no browser.
         #[arg(long)]
         print_url: bool,
+
+        /// Tag and push without asking. Needed where there is no terminal.
+        #[arg(long)]
+        yes: bool,
+
+        /// Do not wait for the GitHub Release; go to the submission at once.
+        #[arg(long)]
+        no_wait: bool,
+
+        /// Minutes to wait for the GitHub Release.
+        #[arg(long, default_value_t = 30, value_name = "MINUTES")]
+        timeout: u64,
 
         /// Submit the release with an agent key instead of opening the panel.
         /// Takes no value: the key comes from ASTRA_AGENT_KEY, else one line of
@@ -715,6 +732,7 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
             // The command an author runs before they publish, so it is the one
             // that answers for the registry's rules while a rename is free.
             gate: commands::validate::Gate::Check,
+            emit: true,
         }),
         Commands::InitCi {
             path,
@@ -768,6 +786,9 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
             repo,
             tag,
             print_url,
+            yes,
+            no_wait,
+            timeout,
             agent_key,
         } => {
             let done = commands::publish::run(commands::publish::PublishOptions {
@@ -778,14 +799,35 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
                 notify,
                 print_url,
                 agent_key,
+                yes,
+                no_wait,
+                timeout: std::time::Duration::from_secs(timeout.saturating_mul(60)),
             })?;
             let mut doc = serde_json::json!({ "path": path, "dry_run": dry_run, "url": done.url });
+            if let Some((tag, released)) = done.release {
+                doc["tag"] = tag.into();
+                doc["commit"] = released.commit.into();
+                doc["pushed_tag"] = released.pushed.into();
+                doc["release_url"] = released.release_url.into();
+            }
             if let Some(answer) = done.submission {
                 // The service's answer, member for member, beside the three
                 // keys every document carries and the ones above — which win.
                 let obj = doc.as_object_mut().expect("a json! object");
                 for (k, v) in answer {
-                    if !matches!(k.as_str(), "command" | "ok" | "exit_code" | "path" | "dry_run" | "url") {
+                    if !matches!(
+                        k.as_str(),
+                        "command"
+                            | "ok"
+                            | "exit_code"
+                            | "path"
+                            | "dry_run"
+                            | "url"
+                            | "tag"
+                            | "commit"
+                            | "pushed_tag"
+                            | "release_url"
+                    ) {
                         obj.entry(k).or_insert(v);
                     }
                 }

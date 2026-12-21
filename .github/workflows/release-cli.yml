@@ -254,7 +254,7 @@ jobs:
           # target       the string in the asset name, and how a human picks
           # runner       must stay in step with Astra's own release matrix
           # rust-target  the actual rustc triple
-          # archive      tar.gz on Linux, zip on Windows: what each platform's
+          # archive      tar.gz on Linux and macOS, zip on Windows: what each platform's
           #              default double-click and default one-liner understand
           legs = [
               {
@@ -274,6 +274,13 @@ jobs:
                   "runner": "windows-2022",
                   "rust-target": "x86_64-pc-windows-msvc",
                   "archive": "zip",
+              },
+              {
+                  # install.sh downloads this name on Apple Silicon.
+                  "target": "macos-arm64",
+                  "runner": "macos-15",
+                  "rust-target": "aarch64-apple-darwin",
+                  "archive": "tar.gz",
               },
           ]
 
@@ -334,7 +341,19 @@ jobs:
 
           ### Install
 
-          No Rust toolchain required.
+          No Rust toolchain required. Linux x64 or macOS arm64:
+
+          \`\`\`bash
+          curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/master/install.sh | sh
+          \`\`\`
+
+          Windows x64 (PowerShell):
+
+          \`\`\`powershell
+          irm https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/master/install.ps1 | iex
+          \`\`\`
+
+          By hand:
 
           **Linux** — take the \`musl\` archive if you are unsure; it is statically
           linked and runs on any x86-64 Linux. The \`gnu\` archive is built on
@@ -498,6 +517,18 @@ jobs:
           after=$(stat -c%s "$bin")
           echo "  stripped $before → $after bytes"
 
+      # An arm64 Mac runs no unsigned code, and `strip` rewrites what the
+      # linker's ad-hoc signature covers, so sign again after it. The version
+      # assertion below then runs the signed file.
+      - name: Strip and re-sign (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          bin="stage/$STEM/$EXE"
+          strip "$bin"
+          codesign -s - --force "$bin"
+          codesign --verify --strict "$bin"
+
       - name: Assert the musl build is actually static
         if: matrix.target == 'linux-x64-musl'
         run: |
@@ -559,7 +590,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          tar --sort=name \
+          # macOS ships bsdtar, which has no --sort; the runner has GNU tar as gtar.
+          tar=tar
+          if [ "$RUNNER_OS" = "macOS" ]; then tar=gtar; fi
+          "$tar" --sort=name \
               --owner=0 --group=0 --numeric-owner \
               --mtime='UTC 1980-01-01' \
               -C stage -czf "dist/$ASSET" "$STEM"
@@ -624,7 +658,7 @@ jobs:
         run: |
           set -euo pipefail
           test -f "dist/$ASSET" || { echo "::error::no archive at dist/$ASSET"; ls -la dist; exit 1; }
-          sum=$(sha256sum "dist/$ASSET" | cut -d' ' -f1)
+          sum=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "dist/$ASSET")
           size=$(stat -c%s "dist/$ASSET" 2>/dev/null || stat -f%z "dist/$ASSET")
           echo "  $sum  $size  $ASSET"
           echo "\`$ASSET\` — sha256 \`$sum\` ($size bytes)" >> "$GITHUB_STEP_SUMMARY"
