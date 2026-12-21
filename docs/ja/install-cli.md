@@ -357,7 +357,7 @@ Commands:
   doctor   Answer, in one command, every question asked when a plugin will not start: toolchains, the daemon, the manifest, the entry point, permissions, the platform block, the release workflow
   logs     Read a plugin's output from the daemon that spawned it
   check    Check a plugin manifest, config schema and release workflow
-  init-ci  Write .github/workflows/release.yml, pinned to a commit of the Astra reusable workflow. Re-run it to upgrade the pin; it keeps your inputs
+  init-ci  Write .github/workflows/release.yml: a short workflow you own that builds and releases on a tag. --reusable writes a pinned caller of the Astra reusable workflow instead
   version  Set the version in plugin.toml and every other manifest at once
   publish  Get a release listed: preflight it, or open the panel's submission page
   keygen   Generate the OPTIONAL Ed25519 keypair `astra-plugin sign` uses

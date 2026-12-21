@@ -72,7 +72,7 @@ use astra_plugin_manifest::{
     explain_unknown_capability, is_known_capability, platform_key_for,
 };
 
-use crate::commands::init_ci::{self, REQUIRED_PERMISSIONS, WORKFLOW_FILE, WORKFLOW_REPO};
+use crate::commands::init_ci::{self, REQUIRED_PERMISSIONS, WORKFLOW_REPO};
 use crate::hprintln;
 use crate::output::{Rejected, Verdict};
 
@@ -1230,8 +1230,14 @@ fn check_versions_agree(dir: &Path, declared: &str, warnings: &mut Vec<String>) 
 /// directory exists. A plugin that has never run `init-ci` gets a note, not a
 /// failure — `--strict` is what `astra-plugin dev` runs on every start, and a
 /// freshly scaffolded plugin must be able to run before it can be released.
-/// Once there *is* a workflows directory, the author has declared an intent to
-/// publish from GitHub, and every finding below is strict-fatal.
+///
+/// What it says once there is a workflows directory depends on whose workflow
+/// it finds. A caller of the reusable workflow is lint-checked hard — every
+/// finding is strict-fatal, because the file is a pin we wrote and a wrong one
+/// builds nothing. A workflow of the author's own (the one `init-ci` writes by
+/// default, or any other CI, or none at all) is advice only: nobody is required
+/// to release through a workflow of ours (contract 7.0.0, OD-36 (d)), so
+/// `--strict` must not fail a plugin for how its author chose to build.
 fn check_release_workflow(
     dir: &Path,
     resolve_pin: bool,
@@ -1254,10 +1260,12 @@ fn check_release_workflow(
     };
 
     let Some((path, wf)) = found else {
-        warnings.push(format!(
-            "no workflow in .github/workflows calls {WORKFLOW_REPO}/{WORKFLOW_FILE} — \
-             tagging this repository would build nothing. Run: astra-plugin init-ci"
-        ));
+        notes.push(
+            "no workflow in .github/workflows is one `astra-plugin init-ci` wrote. That is fine \
+             if you release with your own CI or by hand; `astra-plugin init-ci` writes a ready \
+             one."
+                .into(),
+        );
         return;
     };
 
@@ -1265,6 +1273,11 @@ fn check_release_workflow(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string());
+
+    if wf.author_owned {
+        check_author_owned_workflow(dir, &name, &wf, notes);
+        return;
+    }
 
     // ── the pin ─────────────────────────────────────────────────────────────
     match wf.uses_ref.as_deref() {
@@ -1398,6 +1411,41 @@ fn check_release_workflow(
         notes.push(format!(
             "{name}: calls a fork of the release workflow ({repo}, not {WORKFLOW_REPO})"
         ));
+    }
+}
+
+/// An author-owned workflow `init-ci` wrote: the two edits that would make a tag
+/// release nothing, as NOTES. The file is the author's, and `--strict` is what
+/// `astra-plugin dev` runs on every start.
+fn check_author_owned_workflow(
+    dir: &Path,
+    name: &str,
+    wf: &init_ci::ReleaseWorkflow,
+    notes: &mut Vec<String>,
+) {
+    if !wf.tag_trigger {
+        notes.push(format!(
+            "{name}: no `on: push: tags:` trigger, so a `git push --tags` releases nothing"
+        ));
+    }
+    let prefix = wf.tag_prefix.as_deref().unwrap_or("v");
+    if !wf.tag_globs.is_empty() && !wf.tag_globs.iter().any(|g| glob_can_match(g, prefix)) {
+        notes.push(format!(
+            "{name}: `TAG_PREFIX: {prefix}` releases on '{prefix}<version>', but no `tags:` \
+             pattern ({}) can match that tag — pushing it would start nothing",
+            wf.tag_globs.join(", ")
+        ));
+    }
+    if let Some(input) = wf.plugin_dir.as_deref() {
+        let root = init_ci::repo_root(dir).unwrap_or_else(|| dir.to_path_buf());
+        if let (Ok(a), Ok(b)) = (root.join(input).canonicalize(), dir.canonicalize())
+            && a != b
+        {
+            notes.push(format!(
+                "{name}: `PLUGIN_DIR: {input}` does not point at this plugin. The release would \
+                 build whatever is at that path instead"
+            ));
+        }
     }
 }
 
@@ -2270,6 +2318,112 @@ label = "Sink"
             assert_eq!(check_verdict(&dir, false, Gate::Check), Verdict::Pass, "{top:?}");
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    // ── the CI half of `check`: whose workflow it is decides what it costs ──
+
+    /// `check --strict` as `dev` runs it, over a plugin whose workflows
+    /// directory holds exactly `files`.
+    fn ci_check(tag: &str, files: &[(&str, String)]) -> (std::path::PathBuf, Vec<String>, Vec<String>) {
+        let dir = plugin_dir(tag, "dice-roller");
+        let wf = dir.join(".github/workflows");
+        std::fs::create_dir_all(&wf).unwrap();
+        for (name, text) in files {
+            std::fs::write(wf.join(name), text).unwrap();
+        }
+        let (mut warnings, mut notes) = (Vec::new(), Vec::new());
+        check_release_workflow(&dir, false, &mut warnings, &mut notes);
+        (dir, warnings, notes)
+    }
+
+    fn init_ci_default(dir: &Path) {
+        init_ci::run(init_ci::InitCiOptions {
+            path: &dir.to_string_lossy(),
+            workflow_ref: None,
+            linux_packages: None,
+            offline: false,
+            binding: None,
+            agent_key: false,
+            reusable: false,
+        })
+        .unwrap();
+    }
+
+    /// What `init-ci` now writes must not make the author's own `check
+    /// --strict` — and so `astra-plugin dev`, which runs it on every start —
+    /// fail: it calls no reusable workflow, and that used to be a warning.
+    #[test]
+    fn the_workflow_init_ci_writes_passes_check_strict() {
+        let dir = plugin_dir("ci-default", "dice-roller");
+        init_ci_default(&dir);
+        assert!(dir.join(".github/workflows/release.yml").exists());
+        let (mut warnings, mut notes) = (Vec::new(), Vec::new());
+        check_release_workflow(&dir, false, &mut warnings, &mut notes);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(notes.is_empty(), "an author-owned file as written is clean: {notes:?}");
+        assert_eq!(check_verdict(&dir, true, Gate::Check), Verdict::Pass);
+        assert_eq!(check_verdict(&dir, true, Gate::Dev), Verdict::Pass);
+    }
+
+    #[test]
+    fn someone_elses_workflow_is_a_note_not_a_failure() {
+        let (dir, warnings, notes) =
+            ci_check("ci-foreign", &[("ci.yml", "name: CI\non: push\njobs: {}\n".into())]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("release with your own CI or by hand"), "{notes:?}");
+        assert_eq!(check_verdict(&dir, true, Gate::Check), Verdict::Pass);
+    }
+
+    /// The two edits that would make a tag release nothing are still said, as
+    /// notes: the file is the author's, and `--strict` is not theirs to fail.
+    #[test]
+    fn an_edit_that_starts_nothing_is_a_note_and_is_not_strict_fatal() {
+        let dir = plugin_dir("ci-edit", "dice-roller");
+        init_ci_default(&dir);
+        let file = dir.join(".github/workflows/release.yml");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace("tags: [\"v*\"]", "tags: [\"zzz*\"]")).unwrap();
+        let (mut warnings, mut notes) = (Vec::new(), Vec::new());
+        check_release_workflow(&dir, false, &mut warnings, &mut notes);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(notes.iter().any(|n| n.contains("no `tags:` pattern (zzz*) can match")), "{notes:?}");
+        assert_eq!(check_verdict(&dir, true, Gate::Check), Verdict::Pass);
+
+        let wrong_dir = text.replace("PLUGIN_DIR: \".\"", "PLUGIN_DIR: \"elsewhere\"");
+        std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
+        std::fs::write(&file, wrong_dir).unwrap();
+        let (mut warnings, mut notes) = (Vec::new(), Vec::new());
+        check_release_workflow(&dir, false, &mut warnings, &mut notes);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(notes.iter().any(|n| n.contains("does not point at this plugin")), "{notes:?}");
+    }
+
+    /// The reusable caller keeps every one of its lints and stays strict-fatal:
+    /// the change above is about files of the author's own, not about weakening
+    /// what protects a pin.
+    #[test]
+    fn a_reusable_caller_is_still_linted_hard() {
+        let sha = "4f1a9c2e6b8d3057af21e94c7b0d6a58e3c1f902";
+        let pin = |sha: &str| init_ci::Pin {
+            sha: sha.to_string(),
+            source: init_ci::PinSource::Explicit,
+            label: "--ref".to_string(),
+        };
+        let good = init_ci::render(&pin(sha), ".", "", "v", None);
+        let (dir, warnings, _) = ci_check("ci-reusable-good", &[("release.yml", good.clone())]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(check_verdict(&dir, true, Gate::Check), Verdict::Pass);
+
+        let movable = good.replace(&format!("@{sha}"), "@v1");
+        let (dir, warnings, _) = ci_check("ci-reusable-movable", &[("release.yml", movable)]);
+        assert!(warnings.iter().any(|w| w.contains("movable ref")), "{warnings:?}");
+        assert_eq!(check_verdict(&dir, true, Gate::Check), Verdict::Fail);
+
+        let no_perm = good.replace("  attestations: write   # store the build attestation on GitHub\n", "");
+        assert_ne!(no_perm, good, "the fixture line moved");
+        let (_, warnings, _) = ci_check("ci-reusable-perm", &[("release.yml", no_perm)]);
+        assert!(warnings.iter().any(|w| w.contains("missing `attestations: write`")), "{warnings:?}");
     }
 }
 

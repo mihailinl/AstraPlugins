@@ -393,7 +393,7 @@ Und die Release-Codes, auf die Autoren am häufigsten treffen:
 | `E_ATTESTATION_MISSING` | Das Bundle hat keine Build-Bezeugung | Du hast ein selbst gebautes Bundle hochgeladen. Lass es CI bauen: [Release mit CI](release-with-ci.md) |
 | `E_NO_BUNDLE_ASSETS` | Das Release trägt kein `.astraplugin`-Asset | Der Workflow lief nicht, oder lief und scheiterte. Prüfe den Actions-Tab, hänge die Assets an, dann Recheck |
 | `E_RELEASE_NOT_FOUND` | Dieses Repository hat kein Release mit diesem Tag | Ein Release-Entwurf ist für alle außer dir unsichtbar, und ein privates Repository sieht genauso aus wie ein fehlendes. Veröffentliche es, dann Recheck |
-| `E_WORKFLOW_NOT_ALLOWED` | Der Build lief mit einem Workflow, den diese Registry nicht erlaubt | Pinne den wiederverwendbaren Astra-Workflow per Commit-SHA — `astra-plugin init-ci` tut das — und tagge erneut |
+| `E_WORKFLOW_NOT_ALLOWED` | Der Build lief mit einem Workflow, den diese Registry nicht erlaubt | Pinne den wiederverwendbaren Astra-Workflow per Commit-SHA — `astra-plugin init-ci --reusable` tut das — und tagge erneut |
 | `E_ASSET_URL_FOREIGN` | Eine Asset-URL liegt nicht unter den Releases deines eigenen Repositorys | Jede Download-URL muss unter `https://github.com/<owner>/<repo>/releases/download/<tag>/` liegen |
 | `E_INPUT_REPO` / `E_INPUT_TAG` | Das Repository oder der Tag hat nicht die erwartete Form | `you/dice-roller`, keine URL; `v0.2.0`, kein Commit-SHA und kein Branch |
 

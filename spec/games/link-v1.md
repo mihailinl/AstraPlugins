@@ -110,13 +110,30 @@ never a Link event (§5 "Events are edges").
   the game"). Game exit kills both tokens. (This is what
   covers a Unity load stall longer than 30 s: the session ends and resumes
   rather than failing outright.)
-- **A daemon restart loses `resume`**, which lived only in its memory: Link is
-  then off for that game until the next Play writes a new link file.
+- **A daemon restart loses `resume`**, which lived only in its memory. The
+  daemon that starts while a game it had linked still runs mints that game's
+  Link again, through the same gate as a Play, and rewrites its link file at
+  the same path (launcher `relink`, by `launch_with_link`'s rules): a new
+  token, maybe a new port. Only a game whose link file is still there is
+  linked again. A Link that ended (`end`, below) deletes its file, and Astra
+  quitting deletes none.
 - **A hello the daemon will not take** — a spent or unknown token, a resume it
   does not know, a GI with no Link now — is answered `error{not_granted}`, and
   the socket closed. The game does not send that token or resume again: it
-  reads the link file once more for a new Play's token, and without one stays
-  off until the next Play. A hello with no answer at all may be repeated.
+  reads the link file once more for a new token. A hello with no answer at
+  all may be repeated.
+- **Off until a new link file.** When no session can be had (`end`, for any
+  reason but `replaced`; Astra quitting says `end{stopped}`; a resume and the
+  file's token both refused; the file expired unanswered), Link is off for that game until
+  Astra writes a new link file for it: a new Play, or a daemon started again
+  while the game runs. Meanwhile the game watches the file: it looks at the
+  file's write time and size every few seconds and opens it only when they
+  change. A file without POSIX renames (FAT32, exFAT) cannot be replaced while
+  it is open. The game then says `hello` with the first token it has not
+  spent, and that session is a new one: its `welcome` grants anew.
+  `end{replaced}` is different: another connection holds the session (a
+  second copy of the game), and the replaced one stays off for good, so it
+  never races that copy for the next token.
 - **Peer process.** The daemon records the connecting socket's peer pid and
   exe; the chat chip shows them. The peer is expected to be the process of
   the game the daemon's watcher of running games recognised, or that game's
@@ -164,7 +181,7 @@ never a Link event (§5 "Events are edges").
 | game→A | `quiet` | `on` | `true` while the game is in a menu, a cutscene or paused, `false` again when play resumes; ≤2/s (§5 "Speaking on her own") |
 | game→A | `world` | `alone` | `true` while the player is alone in the world (the game is its host and no other player is in it), `false` otherwise; sent when it changes; ≤1/s; until the first one the player counts as not alone (§5 "Actions in the game") |
 | A→game | `grants` | the new granted set | sent on any switch change |
-| A→game | `end` | `reason` | one of `withdrawn`, `stopped`, `replaced`, `game_exited`, `catalogue_stale` |
+| A→game | `end` | `reason` | one of `withdrawn`, `stopped`, `replaced`, `game_exited`, `catalogue_stale`; Link is then off until a new link file, after `replaced` for good (§3) |
 | A→game | `error` | `code` | one of `not_granted`, `rate_limited`, `too_large`, `bad_schema`, `unknown_event`, `withdrawn` |
 
 See [`schemas/link-v1-message.schema.json`](schemas/link-v1-message.schema.json).
