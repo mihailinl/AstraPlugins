@@ -1360,12 +1360,34 @@ GITHUB_ENVS = {"GITHUB_TOKEN", "GH_TOKEN"}
 #: A request that changes something, or a body being sent with one.
 GITHUB_WRITES = re.compile(r"\.(?:post|put|patch|delete|send|send_json|send_form)\s*\(|Request::builder")
 
-#: The one file that pushes, and what it may never push with.
+#: The one file that pushes, and the only push it may make. An allowlist: a
+#: list of bad flags does not see a flag that arrives in a variable.
 RELEASE_RS = "src/commands/release.rs"
-GIT_PUSH = re.compile(r'&\[\s*"push"[^\]]*\]')
-FORCE_PUSH = re.compile(r'"(?:-f|-d|--force[a-z-]*|--delete|--mirror|--all|--tags|\+[^"]*)"')
-#: A refspec that forces, wherever in the file it is built.
-FORCE_REFSPEC = re.compile(r'"\+(?:refs/|\{)')
+GIT_PUSH = re.compile(r'\[\s*"push"[^\]]*\]')
+PUSH_ARGS = ['"push"', '"--no-follow-tags"', '"--recurse-submodules=no"', '"origin"', "&refspec"]
+PUSH_BINDINGS = {
+    "name": 'format!("refs/tags/{tag}")',
+    "refspec": 'format!("{name}:{name}")',
+}
+
+
+def push_faults(release: str) -> list[str]:
+    """Why `release.rs` does not make exactly the one expected push."""
+    faults = []
+    if (n := release.count('"push"')) != 1:
+        faults.append(f'{n} "push" literals, expected 1')
+    for found in GIT_PUSH.findall(release):
+        args = [a.strip() for a in found[1:-1].split(",") if a.strip()]
+        if args != PUSH_ARGS:
+            faults.append(f"the push's arguments are {args}")
+    if not GIT_PUSH.search(release):
+        faults.append("no push argument list")
+    for var, expected in PUSH_BINDINGS.items():
+        found = re.findall(rf"\blet (?:mut )?{var}\b[^=\n]*= ([^\n]*);", release)
+        if found != [expected]:
+            faults.append(f"`{var}` is bound to {found}, expected {expected}")
+    return faults
+
 
 #: Who asks a remote which refs it has: init-ci asks AstraPlugins for the
 #: workflow's tag, publish asks the author's `origin` for the release tag.
@@ -1704,15 +1726,11 @@ def rule_C26(fails: Fails) -> None:
     pushers = sorted(
         rel for rel, text in sources if GIT_PUSH.search(text) and not rel.endswith("_tests.rs")
     )
-    release = dict(sources).get(RELEASE_RS, "")
-    forced = sorted(
-        {arg for push in GIT_PUSH.findall(release) for arg in FORCE_PUSH.findall(push)}
-        | set(FORCE_REFSPEC.findall(release))
-    )
+    faults = push_faults(dict(sources).get(RELEASE_RS, ""))
     fails.check(
-        pushers == [RELEASE_RS] and not forced,
-        f"C26 only {RELEASE_RS} pushes, and never by force, delete or wholesale",
-        f"pushes in {pushers}; forbidden arguments there: {forced}\n"
+        pushers == [RELEASE_RS] and not faults,
+        f"C26 only {RELEASE_RS} pushes, and only the one new tag",
+        f"pushes in {pushers}; {faults}\n"
         "`publish` pushes one new tag. A moved or deleted tag is a release somebody\n"
         "already built from, changed under them.",
     )

@@ -11,6 +11,7 @@ the HTTP client without `ureq::`. Each case below is the line that used to pass.
 import importlib.util
 import pathlib
 import unittest
+from pathlib import Path
 
 HERE = pathlib.Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("crm", HERE / "check-registry-mirrors.py")
@@ -72,22 +73,37 @@ class TagPushAndGithubReads(unittest.TestCase):
         for line in ("self.agent.get(&url)", ".header(\"Accept\", x)", "self.get(&path)?"):
             self.assertFalse(crm.GITHUB_WRITES.search(line), line)
 
-    def test_a_forced_or_wholesale_push_is_seen(self):
-        for arg in ('"-f"', '"--force"', '"--force-with-lease"', '"--delete"', '"--tags"',
-                    '"+refs/tags/v1:refs/tags/v1"'):
-            self.assertTrue(crm.FORCE_PUSH.search(arg), arg)
-        for arg in ('"--no-follow-tags"', '"--recurse-submodules=no"', '"-C"', '"refs/tags/{t}"'):
-            self.assertFalse(crm.FORCE_PUSH.search(arg), arg)
+    PUSH = """
+        let name = format!("refs/tags/{tag}");
+        let refspec = format!("{name}:{name}");
+        git(root, &[
+            "push",
+            "--no-follow-tags",
+            "--recurse-submodules=no",
+            "origin",
+            &refspec,
+        ]);
+    """
 
-    def test_a_forced_refspec_is_seen_outside_the_argument_list(self):
-        for line in ('format!("+refs/tags/{t}")', 'format!("+{name}:{name}")'):
-            self.assertTrue(crm.FORCE_REFSPEC.search(line), line)
-        self.assertFalse(crm.FORCE_REFSPEC.search('git(root, &["update-ref", "-d", &name])'))
+    def test_the_expected_push_passes_and_the_real_file_holds_it(self):
+        self.assertEqual(crm.push_faults(self.PUSH), [])
+        real = Path(__file__).resolve().parent.parent / "astra-plugin-cli" / crm.RELEASE_RS
+        self.assertEqual(crm.push_faults(real.read_text(encoding="utf-8")), [])
 
-    def test_a_push_across_lines_is_seen(self):
-        found = crm.GIT_PUSH.search('git(root, &[\n    "push",\n    "--force", "origin"])')
-        self.assertTrue(found and crm.FORCE_PUSH.search(found[0]))
-        self.assertFalse(crm.GIT_PUSH.search('"push" if on_indent => {}'))
+    def test_any_other_push_is_seen(self):
+        for old, new in (
+            ('"origin",', 'flag, "origin",'),
+            ('"origin",', '"--force-with-lease=x", "origin",'),
+            ('"origin",', '"--force", "origin",'),
+            ('"{name}:{name}"', '":{name}"'),
+            ('"{name}:{name}"', '"+{name}:{name}"'),
+            ('"refs/tags/{tag}"', '"+refs/tags/{tag}"'),
+            ("]);", ']);\n        git(root, &["push", "origin", other]);'),
+            ("]);", ']);\n        let verb = "push";'),
+            ("]);", "]);\n        let refspec = other;"),
+        ):
+            self.assertIn(old, self.PUSH)
+            self.assertTrue(crm.push_faults(self.PUSH.replace(old, new)), new)
 
 
 if __name__ == "__main__":
