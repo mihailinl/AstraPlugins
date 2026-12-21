@@ -277,14 +277,16 @@ class C23b(unittest.TestCase):
         self.assertIn("note C23b read 3 published-version claim(s)", out)
 
     def test_agents_md_with_the_old_sentence_is_red_naming_all_three(self):
-        """What AGENTS.md said under "Never invent a version" until 2026-10-04."""
+        """What AGENTS.md said under "Never invent a version" until 2026-10-04,
+        with versions no registry will ever hold: the real ones became true
+        again as later releases reached them."""
         with Tree() as t:
-            t.edit("AGENTS.md", AGENTS_ANCHOR, AGENTS_ANCHOR + "\n" + agents_sentence("0.6.0", "0.5.0", "0.5.0"))
+            t.edit("AGENTS.md", AGENTS_ANCHOR, AGENTS_ANCHOR + "\n" + agents_sentence("0.0.6", "0.0.5", "0.0.5"))
             code, out = t.run(None, tree_only=True)
         self.assertEqual(code, 1, out)
-        self.assertIn("FAIL C23b AGENTS.md says 0.6.0 is on crates.io, as README's Published column does", out)
-        self.assertIn("FAIL C23b AGENTS.md says 0.5.0 is on PyPI, as README's Published column does", out)
-        self.assertIn("FAIL C23b AGENTS.md says 0.5.0 is on npm, as README's Published column does", out)
+        self.assertIn("FAIL C23b AGENTS.md says 0.0.6 is on crates.io, as README's Published column does", out)
+        self.assertIn("FAIL C23b AGENTS.md says 0.0.5 is on PyPI, as README's Published column does", out)
+        self.assertIn("FAIL C23b AGENTS.md says 0.0.5 is on npm, as README's Published column does", out)
         self.assertIn("point at that table rather than repeat it", out)
         self.assertEqual(out.count("\nFAIL "), 3, out)
 
