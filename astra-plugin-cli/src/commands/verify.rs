@@ -10,6 +10,7 @@
 //! attestation subject and the registry's `sha256` field, over the whole file)
 //! and the domain-separated `manifest digest`.
 
+use crate::hprintln;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -64,23 +65,23 @@ pub fn run(path: &str, json: bool) -> Result<()> {
         return Ok(());
     }
 
-    println!("{}", file.display());
-    println!("  schema:          {}", bundle.manifest.schema);
-    println!(
+    hprintln!("{}", file.display());
+    hprintln!("  schema:          {}", bundle.manifest.schema);
+    hprintln!(
         "  plugin:          {} v{}",
         bundle.manifest.plugin_id, bundle.manifest.version
     );
-    println!(
+    hprintln!(
         "  target:          {} (os={}, arch={})",
         bundle.manifest.target()?.key(),
         bundle.manifest.platform.os,
         bundle.manifest.platform.arch
     );
-    println!("  protocol:        {}", bundle.manifest.protocol);
+    hprintln!("  protocol:        {}", bundle.manifest.protocol);
     if !bundle.manifest.min_astra_version.is_empty() {
-        println!("  min astra:       {}", bundle.manifest.min_astra_version);
+        hprintln!("  min astra:       {}", bundle.manifest.min_astra_version);
     }
-    println!(
+    hprintln!(
         "  capabilities:    {}",
         if bundle.manifest.capabilities.is_empty() {
             "(none)".to_string()
@@ -88,20 +89,20 @@ pub fn run(path: &str, json: bool) -> Result<()> {
             bundle.manifest.capabilities.join(", ")
         }
     );
-    println!(
+    hprintln!(
         "  entry:           {} {}",
         bundle.manifest.entry.command,
         bundle.manifest.entry.args.join(" ")
     );
-    println!("  permissions:     {}", bundle.manifest.permissions_hash);
-    println!("  artifact sha256: {}", bundle.artifact_sha256);
-    println!("  manifest digest: {}", bundle.manifest_digest);
-    println!(
+    hprintln!("  permissions:     {}", bundle.manifest.permissions_hash);
+    hprintln!("  artifact sha256: {}", bundle.artifact_sha256);
+    hprintln!("  manifest digest: {}", bundle.manifest_digest);
+    hprintln!(
         "  size:            {} bytes ({:.1} KB)",
         bundle.artifact_size,
         bundle.artifact_size as f64 / 1024.0
     );
-    println!(
+    hprintln!(
         "  legacy in-ZIP signature: {}",
         if bundle.signed {
             "present (retiring)"
@@ -110,13 +111,13 @@ pub fn run(path: &str, json: bool) -> Result<()> {
         }
     );
 
-    println!("\n  {} listed files:", bundle.manifest.files.len());
+    hprintln!("\n  {} listed files:", bundle.manifest.files.len());
     for entry in &bundle.manifest.files {
         // `chars().take`, not a byte slice: this prints a value that came out
         // of a file, and a hostile manifest is not obliged to make it 64 hex
         // characters. A verifier must not panic on the input it is verifying.
         let short: String = entry.sha256.chars().take(16).collect();
-        println!(
+        hprintln!(
             "    {} {:>10}  {}  {}",
             entry.mode, entry.size, short, entry.path
         );
@@ -128,20 +129,20 @@ pub fn run(path: &str, json: bool) -> Result<()> {
         .map(|e| e.path.as_str())
         .filter(|p| UNLISTED_ENTRIES.contains(p))
         .collect();
-    println!(
+    hprintln!(
         "  {} unlisted entries: {}",
         unlisted.len(),
         unlisted.join(", ")
     );
 
-    println!("\n  OK — MANIFEST.json is entry 0 and stored, the file list is exhaustive in both");
-    println!("       directions, and every listed digest, size and mode matches the archive.");
+    hprintln!("\n  OK — MANIFEST.json is entry 0 and stored, the file list is exhaustive in both");
+    hprintln!("       directions, and every listed digest, size and mode matches the archive.");
 
     if actual_name != expected_name {
         // A warning, not a failure: `-o` exists and a local build may name the
         // file anything. What is published must match, and the release workflow
         // is where that becomes fatal.
-        println!(
+        hprintln!(
             "\n  Warning: this file is named '{actual_name}', but a published bundle for this \
              manifest must be named '{expected_name}' — that is the name the registry's platform \
              key is derived from."

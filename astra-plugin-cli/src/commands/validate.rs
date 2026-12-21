@@ -126,7 +126,10 @@ pub fn run(path: &str, strict: bool, gate: Gate) -> Result<()> {
 /// bought with nothing. In CI the release workflow exports
 /// [`WORKFLOW_SHA_ENV`] instead, which is both authoritative and free.
 pub fn run_with(path: &str, strict: bool, resolve_pin: bool, gate: Gate) -> Result<()> {
-    match run_full(CheckOptions { path, strict, fix: false, resolve_pin, gate, tag: None })? {
+    // No document of its own: the command that called this one prints its own,
+    // and `--json` is exactly one.
+    let opts = CheckOptions { path, strict, fix: false, resolve_pin, gate, tag: None, emit: false };
+    match run_full(opts)? {
         Verdict::Pass => Ok(()),
         // `dev` and the other internal callers use `?` and want the sentence,
         // not an exit code. `main` gets the code from `run_full` directly.
@@ -146,6 +149,8 @@ pub struct CheckOptions<'a> {
     pub gate: Gate,
     /// Read the binding line at this tag's commit instead of the working tree.
     pub tag: Option<&'a str>,
+    /// Print the `--json` document. Only `astra-plugin check` itself does.
+    pub emit: bool,
 }
 
 /// `check`, with `--fix` and `--json`.
@@ -282,42 +287,44 @@ pub fn run_full(opts: CheckOptions<'_>) -> Result<Verdict> {
         );
     }
 
-    crate::output::emit(
-        "check",
-        &verdict,
-        serde_json::json!({
-            "path": dir.display().to_string(),
-            "plugin_id": manifest.plugin.id,
-            "version": manifest.plugin.version,
-            "capabilities": manifest.capabilities.as_list(),
-            "strict": opts.strict,
-            "errors": report.errors,
-            "warnings": report.warnings,
-            "notes": report.notes,
-            // Its own key, with the code on each finding. A script that
-            // branches on `errors` must not start failing releases because a
-            // name was reserved upstream, and a script that wants to know
-            // "would the registry take this id" must not have to grep prose.
-            "registry": report.registry.iter().map(|f| serde_json::json!({
-                "code": f.code,
-                "refusal": f.refusal,
-                "message": f.message,
-            })).collect::<Vec<_>>(),
-            // What was read, from where. `commit` is the PEELED commit for a
-            // tag, never the tag object — the registry reads the commit.
-            "binding": {
-                "source": binding.source,
-                "commit": binding.commit,
-                "outcome": binding.outcome.word(),
-                "token": match &binding.outcome {
-                    crate::binding::Outcome::One { token, .. } => Some(token.as_str()),
-                    _ => None,
+    if opts.emit {
+        crate::output::emit(
+            "check",
+            &verdict,
+            serde_json::json!({
+                "path": dir.display().to_string(),
+                "plugin_id": manifest.plugin.id,
+                "version": manifest.plugin.version,
+                "capabilities": manifest.capabilities.as_list(),
+                "strict": opts.strict,
+                "errors": report.errors,
+                "warnings": report.warnings,
+                "notes": report.notes,
+                // Its own key, with the code on each finding. A script that
+                // branches on `errors` must not start failing releases because a
+                // name was reserved upstream, and a script that wants to know
+                // "would the registry take this id" must not have to grep prose.
+                "registry": report.registry.iter().map(|f| serde_json::json!({
+                    "code": f.code,
+                    "refusal": f.refusal,
+                    "message": f.message,
+                })).collect::<Vec<_>>(),
+                // What was read, from where. `commit` is the PEELED commit for a
+                // tag, never the tag object — the registry reads the commit.
+                "binding": {
+                    "source": binding.source,
+                    "commit": binding.commit,
+                    "outcome": binding.outcome.word(),
+                    "token": match &binding.outcome {
+                        crate::binding::Outcome::One { token, .. } => Some(token.as_str()),
+                        _ => None,
+                    },
                 },
-            },
-            "not_checked": NOT_CHECKED_HERE,
-            "fixed": applied,
-        }),
-    );
+                "not_checked": NOT_CHECKED_HERE,
+                "fixed": applied,
+            }),
+        );
+    }
 
     Ok(verdict)
 }
@@ -1921,6 +1928,7 @@ label = "Sink"
             resolve_pin: false,
             gate,
             tag: None,
+            emit: true,
         })
         .expect("the check ran")
     }
@@ -2004,6 +2012,7 @@ label = "Sink"
                 resolve_pin: false,
                 gate: Gate::Check,
                 tag: Some("v0.1.0"),
+                emit: true,
             })
             .unwrap(),
             Verdict::Pass,
@@ -2161,6 +2170,7 @@ label = "Sink"
             resolve_pin: false,
             gate: Gate::Check,
             tag: None,
+            emit: true,
         });
         let _ = std::fs::remove_dir_all(&dir);
         match got {
