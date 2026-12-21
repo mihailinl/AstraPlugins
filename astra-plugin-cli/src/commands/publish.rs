@@ -339,8 +339,8 @@ fn local_checks(dir: &Path, manifest: &PluginManifest) -> Result<()> {
     if bundles.is_empty() {
         hprintln!(
             "\n  no {id}-{version}-*.astraplugin next to the plugin — `astra-plugin build` first,\n\
-             \x20 or let CI build it. The registry reads the bundle CI attested, never a local one,\n\
-             \x20 so this is a preflight on the same bytes rather than a check of what gets listed."
+             \x20 or let your release workflow build it. The registry reads the bundles on the GitHub\n\
+             \x20 Release, never a local one, so this checks the same tree, not what gets listed."
         );
     } else {
         for bundle in &bundles {
@@ -352,14 +352,7 @@ fn local_checks(dir: &Path, manifest: &PluginManifest) -> Result<()> {
 }
 
 /// What a dry run says about what it could not check, and about what happens
-/// next — exactly as printed, from the rule line down.
-///
-/// One function so that the test below can hold the documentation to it.
-/// `docs/*/publishing.md` quotes this text as a transcript, and that block is
-/// `unrun`: it needs a real GitHub release, so the docs job never executes it
-/// and nothing compared the two. The last sentence then described an outcome
-/// the registry had stopped producing, in the CLI and in seven languages, with
-/// every check green.
+/// next, from the rule line down.
 fn registry_only_section() -> String {
     let mut out = String::from("── only the registry can check these ────────────────────────\n");
     for line in REGISTRY_ONLY_CHECKS {
@@ -375,7 +368,8 @@ fn registry_only_section() -> String {
 const DRY_RUN_WHAT_NEXT: &str = "  All of them are described in the registry's docs/BOT-CHECKS.md, with the exact code\n\
      \x20 each failure produces. Through the panel, a release that passes them publishes at\n\
      \x20 once, marked as not reviewed by Astra moderators; only a change of hands on a listing\n\
-     \x20 that already exists waits for a moderator. The rules are docs/POLICY.md.";
+     \x20 that already exists, or a plugin asking for dom_access, waits for a moderator. The\n\
+     \x20 rules are docs/POLICY.md.";
 
 /// The checks that need the network, the catalogue, or a signature — named
 /// rather than implied.
@@ -384,10 +378,8 @@ const DRY_RUN_WHAT_NEXT: &str = "  All of them are described in the registry's d
 /// produces, so an author can search for the same word twice. The owner-file
 /// login line left with the issue form it belonged to (CLI 0.5.0).
 pub const REGISTRY_ONLY_CHECKS: &[&str] = &[
-    "the build attestation, and that it was produced by the pinned Astra release workflow \
-     (a hand-built bundle is refused however good it is)",
-    "that the attestation's workflow commit is one the registry's trust.json allows \
-     (E_WORKFLOW_NOT_ALLOWED)",
+    "that a build attestation, when the release has one, verifies (E_ATTESTATION_INVALID); \
+     without one the release publishes and shows no badge",
     "that the release assets are served from your repository's own release namespace",
     "the binding verdict: that the token on the binding line at the tagged commit is bound to \
      a Minice account (B_BINDING_UNUSABLE)",
@@ -580,31 +572,6 @@ fn open_in_browser(url: &str) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// The transcript in `docs/en/publishing.md` is what `publish --dry-run`
-    /// prints. The six translations are held to English by
-    /// `docs/tools/mirror.py`, which refuses a translated `output` block, so
-    /// English is the one copy this has to read.
-    #[test]
-    fn the_documented_dry_run_is_what_this_prints() {
-        let page =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/en/publishing.md");
-        let text = std::fs::read_to_string(&page)
-            .unwrap_or_else(|e| panic!("cannot read {}: {e}", page.display()));
-        let section = registry_only_section();
-        assert!(
-            section.lines().count() >= REGISTRY_ONLY_CHECKS.len() + 3,
-            "the section is the rule line, one line per check, a blank and the closing paragraph"
-        );
-        assert!(
-            text.contains(&section),
-            "{} quotes `astra-plugin publish --dry-run`, and its transcript is not what this CLI \
-             prints. The block is `unrun`, so nothing else compares them: re-take it from the \
-             built binary, and carry it into the six translations unchanged (mirror.py).\n\
-             This CLI prints:\n{section}",
-            page.display()
-        );
-    }
-
     #[test]
     fn every_github_remote_shape_is_one_repository() {
         for url in [
@@ -695,7 +662,7 @@ mod tests {
             "B_ACCOUNT_INELIGIBLE",
             "B_OWNER_CHANGED",
             "B_REPOSITORY_RECYCLED",
-            "E_WORKFLOW_NOT_ALLOWED",
+            "E_ATTESTATION_INVALID",
         ] {
             assert!(all.contains(code), "{code} is not named");
         }

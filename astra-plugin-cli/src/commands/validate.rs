@@ -880,7 +880,6 @@ pub const NOT_CHECKED_HERE: &[&str] = &[
     "B_BINDING_UNUSABLE",
     "B_OWNER_CHANGED",
     "B_REPOSITORY_RECYCLED",
-    "E_WORKFLOW_NOT_ALLOWED",
 ];
 
 /// What `check` read, for the report and for `--json`.
@@ -984,10 +983,9 @@ fn check_binding(dir: &Path, tag: Option<&str>, report: &mut Report) -> Result<B
             code: "B_UNBOUND",
             refusal: false,
             message: format!(
-                "B_UNBOUND predicted once this listing needs a binding: {} ({at}). From the \
-                 registry's cutover every first listing needs one, and every listing after the \
-                 binding deadline; a release without it is refused B_UNBOUND. Mint a token in the \
-                 panel and run `astra-plugin init-ci --binding <token>` — {}",
+                "B_UNBOUND predicted once this listing needs a binding: {} ({at}). Every first \
+                 listing needs one, and a release without it is refused B_UNBOUND. Mint a token \
+                 in the panel and run `astra-plugin init-ci --binding <token>` — {}",
                 if bytes.is_some() {
                     format!("no `astra-binding:` line in the first {} bytes of {OWNER_FILE}", crate::binding::WINDOW_BYTES)
                 } else {
@@ -2063,7 +2061,7 @@ label = "Sink"
     fn check_reports_the_four_it_cannot_check() {
         assert_eq!(
             NOT_CHECKED_HERE,
-            ["B_BINDING_UNUSABLE", "B_OWNER_CHANGED", "B_REPOSITORY_RECYCLED", "E_WORKFLOW_NOT_ALLOWED"]
+            ["B_BINDING_UNUSABLE", "B_OWNER_CHANGED", "B_REPOSITORY_RECYCLED"]
         );
     }
 
