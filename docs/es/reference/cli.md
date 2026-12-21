@@ -299,6 +299,7 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 | `--ref <WORKFLOW_REF>` | Un commit de 40 caracteres hex a fijar (usado tal cual, sin red), o un nombre de ref a resolver. Por defecto: la etiqueta de workflow publicada, si no la cabeza de la rama por defecto |
 | `--linux-packages <LINUX_PACKAGES>` | Establece la entrada linux-packages, p. ej. "libasound2-dev pkg-config". Si se omite, se conserva el valor de un archivo existente |
 | `--offline` | Nunca toca la red: conserva el fijado ya presente en el archivo |
+| `--reusable` | Write the caller of the Astra reusable workflow, pinned to a commit of it, instead of a workflow you own. Re-run it to upgrade the pin; it keeps your inputs. A file that already calls the reusable workflow stays that way on a re-run without this flag |
 | `--binding <TOKEN>` | Escribe `astra-binding: <TOKEN>` como primera línea del `.well-known/astra-plugin-owner` de la raíz del repositorio, elimina toda línea de vinculación anterior en cualquier combinación de mayúsculas y no hace nada más. TOKEN es el que generó el panel. Sin red |
 | `--agent-key` | Emite el token de vinculación con una clave de agente, para el repositorio `origin`, y escribe su línea como lo haría `--binding`. No admite valor: la clave sale de ASTRA_AGENT_KEY o, si no, de una línea de la entrada estándar. Llama a minice-id y al servicio de plugins (ASTRA_ID_URL y ASTRA_PLUGINS_URL los sustituyen) |
 

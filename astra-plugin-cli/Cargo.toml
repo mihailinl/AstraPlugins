@@ -178,3 +178,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # release builds a musl binary and a Windows one, and neither may depend on a
 # system OpenSSL. `json` for the two request bodies and their answers.
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+
+[dev-dependencies]
+yaml-rust2 = "0.13.2"

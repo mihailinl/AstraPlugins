@@ -11,6 +11,23 @@
 一页讲完，而不是这一个分层，请参见
 [发布插件](../publishing.md)。
 
+`astra-plugin init-ci` writes **a short workflow that is yours**, in
+`.github/workflows/release.yml`. On a version tag it checks the tag against
+`plugin.toml`, installs one exact, released `astra-plugin` from crates.io,
+builds with `--reproducible` (one build per `[platform].os` for a Rust plugin),
+and publishes a GitHub release holding the bundles, `SHA256SUMS.txt` and a build
+attestation. The attestation step is on by default and is a badge, never a
+condition. Edit the file freely: `init-ci` never rewrites it, and it never
+overwrites a workflow it did not write. **Nothing requires it, either. Any other
+CI, or a release by hand, works just as well**, because what the registry reads
+is the assets of a tagged GitHub release, not the workflow that made them
+(contract 7.0.0. The registry's half is a separate change: until it lands, the
+registry still refuses a release whose attestation does not come from a
+workflow it allows, with `E_ATTESTATION_MISSING` or `E_WORKFLOW_NOT_ALLOWED`.)
+The rest of this page is about the other shape,
+`astra-plugin init-ci --reusable`: nine lines that call Astra's reusable
+workflow, pinned to a commit.
+
 ## 为什么不能就 `astra-plugin build` 然后自己上传呢？
 
 因为没有任何东西能为你在自己笔记本上构建出的文件背书。注册表读取的是
@@ -30,10 +47,10 @@ Sigstore 无密钥(keyless)签名 —— 它声明*正是这些字节，来自�
 
 <!-- doctest: cli -->
 ```bash
-astra-plugin init-ci
+astra-plugin init-ci --reusable
 ```
 
-<!-- doctest: output from="astra-plugin init-ci" unrun="writes .github/workflows/release.yml into the working directory; re-run it in your own plugin" -->
+<!-- doctest: output from="astra-plugin init-ci --reusable" unrun="writes .github/workflows/release.yml into the working directory; re-run it in your own plugin" -->
 ```
   Created:   .github/workflows/release.yml
     calls  mihailinl/AstraPlugins/.github/workflows/plugin-release.yml

@@ -10,6 +10,23 @@
 або зберіть із вихідників, якщо хочете. Весь шлях на
 одній сторінці, а не лише цей щабель: [Публікація плагіна](../publishing.md).
 
+`astra-plugin init-ci` writes **a short workflow that is yours**, in
+`.github/workflows/release.yml`. On a version tag it checks the tag against
+`plugin.toml`, installs one exact, released `astra-plugin` from crates.io,
+builds with `--reproducible` (one build per `[platform].os` for a Rust plugin),
+and publishes a GitHub release holding the bundles, `SHA256SUMS.txt` and a build
+attestation. The attestation step is on by default and is a badge, never a
+condition. Edit the file freely: `init-ci` never rewrites it, and it never
+overwrites a workflow it did not write. **Nothing requires it, either. Any other
+CI, or a release by hand, works just as well**, because what the registry reads
+is the assets of a tagged GitHub release, not the workflow that made them
+(contract 7.0.0. The registry's half is a separate change: until it lands, the
+registry still refuses a release whose attestation does not come from a
+workflow it allows, with `E_ATTESTATION_MISSING` or `E_WORKFLOW_NOT_ALLOWED`.)
+The rest of this page is about the other shape,
+`astra-plugin init-ci --reusable`: nine lines that call Astra's reusable
+workflow, pinned to a commit.
+
 ## Чому не просто `astra-plugin build` і завантажити це?
 
 Тому що ніщо не поручиться за файл, який ви зібрали на своєму ноутбуці.
@@ -31,10 +48,10 @@
 
 <!-- doctest: cli -->
 ```bash
-astra-plugin init-ci
+astra-plugin init-ci --reusable
 ```
 
-<!-- doctest: output from="astra-plugin init-ci" unrun="writes .github/workflows/release.yml into the working directory; re-run it in your own plugin" -->
+<!-- doctest: output from="astra-plugin init-ci --reusable" unrun="writes .github/workflows/release.yml into the working directory; re-run it in your own plugin" -->
 ```
   Created:   .github/workflows/release.yml
     calls  mihailinl/AstraPlugins/.github/workflows/plugin-release.yml

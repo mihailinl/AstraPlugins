@@ -301,6 +301,7 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 | `--ref <WORKFLOW_REF>` | Ein 40-Hex-Commit zum Pinnen (wörtlich verwendet, kein Netzwerk), oder ein Ref-Name zum Auflösen. Default: das veröffentlichte Workflow-Tag, sonst der Kopf des Default-Branch |
 | `--linux-packages <LINUX_PACKAGES>` | Setzt den linux-packages-Input, z. B. "libasound2-dev pkg-config". Weggelassen, wird der Wert einer bestehenden Datei behalten |
 | `--offline` | Rührt nie das Netzwerk an: behält das bereits in der Datei vorhandene Pinning |
+| `--reusable` | Write the caller of the Astra reusable workflow, pinned to a commit of it, instead of a workflow you own. Re-run it to upgrade the pin; it keeps your inputs. A file that already calls the reusable workflow stays that way on a re-run without this flag |
 | `--binding <TOKEN>` | Schreibt `astra-binding: <TOKEN>` als erste Zeile der `.well-known/astra-plugin-owner` in der Repository-Wurzel, entfernt jede frühere Binding-Zeile in jeder Schreibweise und tut sonst nichts. TOKEN ist das vom Panel erzeugte. Kein Netzwerk |
 | `--agent-key` | Erzeugt das Bindungs-Token mit einem Agentenschlüssel für das `origin`-Repository und schreibt seine Zeile wie `--binding`. Nimmt keinen Wert: Der Schlüssel kommt aus ASTRA_AGENT_KEY, sonst aus einer Zeile der Standardeingabe. Ruft minice-id und den Plugin-Dienst auf (ASTRA_ID_URL, ASTRA_PLUGINS_URL überschreiben sie) |
 
