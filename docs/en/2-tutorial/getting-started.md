@@ -48,7 +48,7 @@ There the number is a placeholder on purpose: `--git` builds whatever commit
 than one you chose. From a clone, `cargo install --path astra-plugin-cli
 --locked` does the same.
 
-**A source build needs Rust 1.85 or newer and `protoc` on your PATH.** Without
+**A source build needs Rust 1.88 or newer and `protoc` on your PATH.** Without
 `protoc` the build stops at ``Could not find `protoc` ``. Install it with `apt
 install protobuf-compiler`, `pacman -S protobuf`, `brew install protobuf`, or
 `winget install Google.Protobuf`, then run the line again. A downloaded binary

@@ -14,7 +14,7 @@
 проверить. Ничего не нужно компилировать, тулчейн не задействован. Это путь,
 который нужен большинству людей, и он ниже.
 
-**Либо соберите из исходников** — нужен Rust 1.85 или новее и `protoc`.
+**Либо соберите из исходников** — нужен Rust 1.88 или новее и `protoc`.
 Берите этот путь, если вы на платформе без архива — сегодня это ARM Linux и Mac на Intel, — либо если хотите читать или менять CLI, а не только запускать её.
 
 **Или с crates.io**, нужны Rust и `protoc`: `cargo install astra-plugin-cli --locked`.
@@ -157,12 +157,11 @@ subject — это четыре строки `SHA256SUMS.txt`. `gh attestation v
 
 | | Зачем | Проверка |
 |---|---|---|
-| **Rust 1.85 или новее** | каждый крейт здесь `edition = "2024"`, а 1.85 — первый релиз, который его понимает | `cargo --version` |
+| **Rust 1.88 или новее** | CLI объявляет `rust-version = "1.88"`, и cargo отказывается от более старого тулчейна | `cargo --version` |
 | **`protoc` в `PATH`** | CLI зависит от `astra-plugin-sdk`, чей `build.rs` компилирует `proto/plugin.proto` через `tonic-build`, который вызывает внешний `protoc` | `protoc --version` |
 | **`git`** | `cargo install --git` клонирует через него | `git --version` |
 
-Ни один крейт не объявляет `rust-version`, а CI собирает на `stable`, так
-что edition — единственная реально применяемая нижняя граница.
+Нижняя граница — это `rust-version` самой CLI, заданная её зависимостями.
 
 Установка `protoc`, которую чаще всего пропускают:
 
@@ -389,7 +388,7 @@ install`, и cargo заменит бинарник на месте. **Самоо
 | Бинарник не запускается, и загрузчик жалуется, что не найдена версия `GLIBC_2.39` | Вы взяли архив gnu на системе со старым glibc. Возьмите musl — ему не нужен libc |
 | `error: could not find `astra-plugin-cli` in registry `crates-io` with version `*`` | `cargo install astra-plugin-cli` не может сработать, и вот что она об этом говорит. См. начало этой страницы |
 | `Could not find` protoc` ` | `protoc` нет в `PATH`. См. таблицу выше |
-| `feature `edition2024` is required` | Rust старше 1.85 |
+| `feature `edition2024` is required` | Rust старше 1.88 |
 | `astra-plugin: command not found` после успешной установки | Каталог с бинарником нет в `PATH` — для сборки из исходников это `~/.cargo/bin` |
 | `error: could not find `Cargo.toml`` при запуске `cargo install --path .` в корне репозитория | В корне нет workspace-манифеста. Направьте `--path` на `astra-plugin-cli/` |
 | `unrecognized subcommand 'new'` | Более старая `astra-plugin` стоит раньше в вашем `PATH`. `--version` не поможет их различить — запустите `which astra-plugin` (`where` на Windows), чтобы увидеть, какой файл вы реально запускаете |

@@ -14,7 +14,7 @@
 Sigstore バンドルが含まれています。コンパイルは不要で、ツールチェーンも一切
 関わりません。これがほとんどの人が求める道であり、以下で説明します。
 
-**あるいはソースからビルドします。** これには Rust 1.85 以降と `protoc` が
+**あるいはソースからビルドします。** これには Rust 1.88 以降と `protoc` が
 必要です。アーカイブのないプラットフォーム — 今日で言えば ARM Linux と Intel Mac — にいる場合や、CLI を実行するだけでなく読んだり変更したりしたい
 場合はこちらを選んでください。
 
@@ -164,12 +164,11 @@ attestation verify` には信頼のルートを取得するためのネットワ
 
 | | 理由 | 確認方法 |
 |---|---|---|
-| **Rust 1.85 以降** | ここにあるすべてのクレートは `edition = "2024"` であり、1.85 がそれを理解する最初のリリースです | `cargo --version` |
+| **Rust 1.88 以降** | CLI は `rust-version = "1.88"` を宣言しており、これより古いツールチェーンは cargo が拒否します | `cargo --version` |
 | **`PATH` 上の `protoc`** | CLI は `astra-plugin-sdk` に依存しており、その `build.rs` は `tonic-build` を使って `proto/plugin.proto` をコンパイルし、外部の `protoc` を呼び出します | `protoc --version` |
 | **`git`** | `cargo install --git` はこれを使ってクローンします | `git --version` |
 
-どのクレートも `rust-version` を宣言しておらず、CI は `stable` でビルドしているため、
-実際に強制される下限は edition のみです。
+下限は CLI 自体の `rust-version` で、依存クレートによって決まります。
 
 見落とされがちな `protoc` のインストール方法。
 
@@ -392,7 +391,7 @@ RUST_LOG controls trace output, e.g. RUST_LOG=astra_plugin=debug.
 | バイナリが起動せず、ローダーが `GLIBC_2.39` のバージョンが見つからないと文句を言う | 古い glibc のシステムで gnu アーカイブを選んでしまいました。libc を必要としない musl のほうを使ってください |
 | `error: could not find `astra-plugin-cli` in registry `crates-io` with version `*`` | `cargo install astra-plugin-cli` は機能できず、これがそのエラーメッセージです。このページの冒頭を参照してください |
 | `Could not find` protoc` ` | `protoc` が `PATH` にありません。上の表を参照してください |
-| `feature `edition2024` is required` | Rust が 1.85 より古い |
+| `feature `edition2024` is required` | Rust が 1.88 より古い |
 | インストールが成功したのに `astra-plugin: command not found` | バイナリがあるディレクトリが `PATH` に入っていません — ソースからのビルドなら `~/.cargo/bin` です |
 | リポジトリのルートで `cargo install --path .` を実行したときの `error: could not find `Cargo.toml`` | ルートにワークスペースマニフェストが存在しません。`--path` は `astra-plugin-cli/` を指してください |
 | `unrecognized subcommand 'new'` | 古い `astra-plugin` が `PATH` 上でより前にあります。`--version` では区別できないので、`which astra-plugin`(Windows では `where`)で実際に実行されているファイルを確認してください |

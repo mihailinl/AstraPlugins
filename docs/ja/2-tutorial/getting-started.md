@@ -51,7 +51,7 @@ astra-plugin --version
 なく、そのコミットのバージョンです。クローンからなら
 `cargo install --path astra-plugin-cli --locked` で同じことができます。
 
-**ソースからのビルドには Rust 1.85 以降と、`PATH` 上の `protoc` が必要です。**
+**ソースからのビルドには Rust 1.88 以降と、`PATH` 上の `protoc` が必要です。**
 `protoc` がなければ、ビルドは ``Could not find `protoc` `` で止まります。
 `apt install protobuf-compiler`、`pacman -S protobuf`、
 `brew install protobuf`、または `winget install Google.Protobuf` で

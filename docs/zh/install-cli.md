@@ -14,7 +14,7 @@
 编译任何东西，也不涉及任何工具链。这是大多数人想要的路，下面就是它的
 说明。
 
-**或者从源码构建**，这需要 Rust 1.85 或更新版本，以及 `protoc`。如果
+**或者从源码构建**，这需要 Rust 1.88 或更新版本，以及 `protoc`。如果
 你所在的平台还没有归档文件 —— 目前来说是 ARM Linux 和 Intel Mac —— 或者你
 想读一读甚至改一改 CLI，而不只是运行它，就选这条路。
 
@@ -155,12 +155,11 @@ issuer 是 `https://token.actions.githubusercontent.com`，四个 subject
 
 | | 原因 | 检查方式 |
 |---|---|---|
-| **Rust 1.85 或更高版本** | 这里的每个 crate 都是 `edition = "2024"`，而 1.85 是第一个能理解它的发行版 | `cargo --version` |
+| **Rust 1.88 或更高版本** | CLI 声明了 `rust-version = "1.88"`，cargo 会拒绝更旧的工具链 | `cargo --version` |
 | **`PATH` 中要有 `protoc`** | CLI 依赖 `astra-plugin-sdk`，其 `build.rs` 使用 `tonic-build` 编译 `proto/plugin.proto`，而这会调用外部的 `protoc` | `protoc --version` |
 | **`git`** | `cargo install --git` 用它来克隆 | `git --version` |
 
-没有任何 crate 声明 `rust-version`，而 CI 是在 `stable` 上构建的，所以实际上唯一
-被强制要求的下限就是 edition。
+下限就是 CLI 自己的 `rust-version`，由它的依赖决定。
 
 安装 `protoc`（这是大家最容易漏掉的一步）：
 
@@ -367,7 +366,7 @@ RUST_LOG controls trace output, e.g. RUST_LOG=astra_plugin=debug.
 | 二进制文件启动不了，加载器抱怨找不到 `GLIBC_2.39` 版本 | 你在一个 glibc 较旧的系统上选用了 gnu 归档。换成 musl 的，它不需要 libc |
 | `error: could not find `astra-plugin-cli` in registry `crates-io` with version `*`` | `cargo install astra-plugin-cli` 无法成功，这就是它给出的报错。参见本页开头 |
 | `Could not find` protoc` ` | `protoc` 不在 `PATH` 中，参见上面的表格 |
-| `feature `edition2024` is required` | Rust 版本低于 1.85 |
+| `feature `edition2024` is required` | Rust 版本低于 1.88 |
 | 安装成功后仍提示 `astra-plugin: command not found` | 放二进制文件的那个目录不在 `PATH` 中 —— 对于从源码构建，那就是 `~/.cargo/bin` |
 | 在仓库根目录运行 `cargo install --path .` 时出现 `error: could not find `Cargo.toml`` | 根目录没有工作区清单文件。把 `--path` 指向 `astra-plugin-cli/` |
 | `unrecognized subcommand 'new'` | `PATH` 中有一个更旧的 `astra-plugin`排在前面。`--version` 无法帮你分辨，用 `which astra-plugin`（Windows 上用 `where`）查看你实际运行的是哪个文件 |

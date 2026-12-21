@@ -17,7 +17,7 @@ Sigstore-Bundle, das du verifizieren kannst. Nichts muss kompiliert
 werden, und keine Toolchain ist beteiligt. Das ist der Weg, den die
 meisten Leute wollen, und er steht unten.
 
-**Oder baue aus dem Quellcode**, was Rust 1.85 oder neuer und `protoc`
+**Oder baue aus dem Quellcode**, was Rust 1.88 oder neuer und `protoc`
 braucht. Nimm diesen Weg, wenn du auf einer Plattform ohne Archiv bist —
 heute ARM Linux und Intel-Macs — oder wenn du die CLI auch lesen oder ändern
 willst, nicht nur ausführen.
@@ -166,12 +166,11 @@ fehlgeschlagenen Download — die Binärdatei oben ist dasselbe Programm.
 
 | | Warum | Prüfen |
 |---|---|---|
-| **Rust 1.85 oder neuer** | jede Crate hier ist `edition = "2024"`, und 1.85 ist das erste Release, das das versteht | `cargo --version` |
+| **Rust 1.88 oder neuer** | die CLI deklariert `rust-version = "1.88"`, und cargo lehnt eine ältere Toolchain ab | `cargo --version` |
 | **`protoc` im `PATH`** | die CLI hängt von `astra-plugin-sdk` ab, dessen `build.rs` `proto/plugin.proto` mit `tonic-build` kompiliert, das extern ein externes `protoc` aufruft | `protoc --version` |
 | **`git`** | `cargo install --git` klont damit | `git --version` |
 
-Keine Crate deklariert eine `rust-version`, und CI baut auf `stable`, die
-Edition ist also die einzige tatsächlich durchgesetzte Untergrenze.
+Die Untergrenze ist die `rust-version` der CLI selbst, die ihre Abhängigkeiten vorgeben.
 
 `protoc` installieren, was der Punkt ist, den Leute übersehen:
 
@@ -408,7 +407,7 @@ Version existiert.
 | Die Binärdatei startet nicht, und der Loader beschwert sich, eine `GLIBC_2.39`-Version wurde nicht gefunden | Du hast das gnu-Archiv auf einem System mit älterem glibc genommen. Nimm das musl-Archiv, es braucht kein libc |
 | `error: could not find `astra-plugin-cli` in registry `crates-io` with version `*`` | `cargo install astra-plugin-cli` kann nicht funktionieren, und das ist, was es dazu sagt. Siehe den Anfang dieser Seite |
 | `Could not find `protoc`` | `protoc` ist nicht im `PATH`. Siehe die Tabelle oben |
-| `feature `edition2024` is required` | Rust älter als 1.85 |
+| `feature `edition2024` is required` | Rust älter als 1.88 |
 | `astra-plugin: command not found` nach erfolgreicher Installation | Das Verzeichnis mit der Binärdatei ist nicht im `PATH` — bei einem Build aus dem Quellcode ist das `~/.cargo/bin` |
 | `error: could not find `Cargo.toml`` beim Ausführen von `cargo install --path .` an der Repository-Wurzel | Es gibt an der Wurzel kein Workspace-Manifest. Zeige `--path` auf `astra-plugin-cli/` |
 | `unrecognized subcommand 'new'` | Ein älteres `astra-plugin` liegt vorher in deinem `PATH`. `--version` verrät dir nicht, welches; führe `which astra-plugin` (`where` unter Windows) aus, um zu sehen, welche Datei du tatsächlich ausführst |

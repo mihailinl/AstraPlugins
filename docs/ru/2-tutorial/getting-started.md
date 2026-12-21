@@ -50,7 +50,7 @@ astra-plugin --version
 не выбранная вами. Из клонированного репозитория `cargo install --path
 astra-plugin-cli --locked` делает то же самое.
 
-**Сборке из исходников нужен Rust 1.85 или новее и `protoc` в PATH.** Без
+**Сборке из исходников нужен Rust 1.88 или новее и `protoc` в PATH.** Без
 `protoc` сборка остановится на ``Could not find `protoc` ``. Поставьте его
 через `apt install protobuf-compiler`, `pacman -S protobuf`, `brew install
 protobuf` или `winget install Google.Protobuf`, затем выполните строку

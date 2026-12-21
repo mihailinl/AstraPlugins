@@ -18,10 +18,10 @@ Full docs: [`docs/en/README.md`](docs/en/README.md).
 
 Install the `astra-plugin` binary as described in
 [docs/en/install-cli.md](docs/en/install-cli.md). Prebuilt archives are available
-for Windows x64 and Linux x64. A source build is useful when working against an
-unreleased checkout or a platform without an archive; it needs **Rust 1.85+**
-and **`protoc` on `PATH`**. `cargo install astra-plugin-cli` may not be
-available from crates.io; follow the install guide instead.
+for Windows x64, Linux x64 and macOS arm64. A source build is useful when working against an
+unreleased checkout or a platform without an archive; it needs **Rust 1.88+**
+and **`protoc` on `PATH`**. `cargo install astra-plugin-cli --locked` builds the
+newest release from crates.io.
 
 ```bash
 cargo install --path astra-plugin-cli                                   # from a clone

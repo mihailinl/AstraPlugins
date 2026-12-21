@@ -18,7 +18,7 @@ astra-plugin --version
 ```
 
 This builds the newest release on your machine, so it needs what any build of
-this crate needs: Rust **1.85 or newer** (`edition = "2024"`), and `protoc` on
+this crate needs: Rust **1.88 or newer** (its `rust-version`), and `protoc` on
 PATH — the crate depends on `astra-plugin-sdk`, whose `build.rs` compiles
 `proto/plugin.proto` with tonic-build and shells out to a real `protoc`.
 `--locked` builds with the `Cargo.lock` the release was tested with, rather than

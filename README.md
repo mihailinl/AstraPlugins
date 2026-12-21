@@ -167,15 +167,13 @@ cargo install --path AstraPlugins/astra-plugin-cli --locked
 A bare `git clone` checks out `master`, and `master` carries the current CLI —
 there is no branch you need to know about.
 
-Building from source needs Rust 1.85+ **and `protoc` on PATH** — the CLI depends on
+Building from source needs Rust 1.88+ **and `protoc` on PATH** — the CLI depends on
 `astra-plugin-sdk`, whose `build.rs` compiles `proto/plugin.proto` with
 tonic-build, which calls an external `protoc`. `apt install protobuf-compiler` /
 `pacman -S protobuf` / `brew install protobuf` / `winget install
 Google.Protobuf`.
 
-Every crate here is `edition = "2024"`, so the floor is whatever Rust first
-supported that edition — 1.85. No crate declares a `rust-version`, and CI builds
-on `stable`, so that is the only bound that is actually enforced. The installed
+The CLI declares `rust-version = "1.88"`, which its dependencies set. The installed
 binary is called `astra-plugin`, not `astra-plugin-cli`.
 
 Longer version, including what to do when it does not work:

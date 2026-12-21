@@ -50,7 +50,7 @@ commit que `master` lleve cuando lo ejecutes, así que lo que se imprime
 es la versión de ese commit y no una que hayas elegido tú. Desde un clon,
 `cargo install --path astra-plugin-cli --locked` hace lo mismo.
 
-**Una compilación desde el código fuente necesita Rust 1.85 o más nuevo y
+**Una compilación desde el código fuente necesita Rust 1.88 o más nuevo y
 `protoc` en tu PATH.** Sin `protoc` la compilación se detiene en ``Could
 not find `protoc` ``. Instálalo con `apt install protobuf-compiler`,
 `pacman -S protobuf`, `brew install protobuf`, o `winget install

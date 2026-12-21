@@ -52,7 +52,7 @@ den `master` beim Ausführen gerade trägt, ausgegeben wird also dessen
 Version und nicht eine, die du ausgewählt hättest. Aus einem Klon heraus
 macht `cargo install --path astra-plugin-cli --locked` dasselbe.
 
-**Ein Build aus dem Quellcode braucht Rust 1.85 oder neuer und `protoc`
+**Ein Build aus dem Quellcode braucht Rust 1.88 oder neuer und `protoc`
 im PATH.** Ohne `protoc` bleibt der Build bei ``Could not find `protoc` ``
 stehen. Installiere es mit `apt install protobuf-compiler`, `pacman -S
 protobuf`, `brew install protobuf` oder `winget install Google.Protobuf`,
