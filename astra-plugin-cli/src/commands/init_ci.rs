@@ -1808,7 +1808,7 @@ jobs:
         // workflow's, so `astra-plugin doctor` has nothing to flag in it.
         let mut uses = 0;
         for line in text.lines().map(str::trim).filter(|l| l.contains("uses:")) {
-            let spec = line.split("uses:").nth(1).unwrap().trim().split_whitespace().next().unwrap();
+            let spec = line.split("uses:").nth(1).unwrap().split_whitespace().next().unwrap();
             let (_, sha) = spec.rsplit_once('@').unwrap_or_else(|| panic!("unpinned: {line}"));
             assert!(is_commit_sha(sha), "not pinned to a commit: {line}");
             uses += 1;
