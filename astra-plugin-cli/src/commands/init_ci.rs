@@ -104,12 +104,11 @@ pub const AUTHOR_OWNED_MARKER: &str = "# astra-plugin init-ci author-owned workf
 pub const AUTHOR_OWNED_VERSION: u32 = 1;
 
 /// The `astra-plugin` the author-owned workflow builds with: the version of the
-/// CLI that wrote it. A released version by construction (a CLI reports the
-/// version it was built from, and releases are cut from a tree whose version
-/// is already that number), exact (`=`), and installed `--locked` from
-/// crates.io — never a branch, a tag or a commit that someone could move. Re-run
-/// from a newer CLI on a fresh checkout, or edit `ASTRA_PLUGIN_VERSION` in the
-/// file, to move it.
+/// CLI that wrote it, which is a number on crates.io (a release is cut from the
+/// tree whose version it carries, and a tree between releases still carries the
+/// last release's). Installed exactly (`=`) and `--locked` from crates.io —
+/// never a branch, a tag or a commit that someone could move. Delete the file
+/// and run a newer CLI, or edit `ASTRA_PLUGIN_VERSION` in it, to move it.
 pub const TOOLING_CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Which version of the generated caller `render()` writes (registry plan
