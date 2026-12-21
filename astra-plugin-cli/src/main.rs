@@ -48,6 +48,7 @@ mod binding;
 mod bundle;
 mod commands;
 mod daemon;
+mod git;
 mod github;
 mod locales;
 mod output;
@@ -814,7 +815,19 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
                 // keys every document carries and the ones above — which win.
                 let obj = doc.as_object_mut().expect("a json! object");
                 for (k, v) in answer {
-                    if !matches!(k.as_str(), "command" | "ok" | "exit_code" | "path" | "dry_run" | "url" | "tag" | "commit" | "pushed_tag" | "release_url") {
+                    if !matches!(
+                        k.as_str(),
+                        "command"
+                            | "ok"
+                            | "exit_code"
+                            | "path"
+                            | "dry_run"
+                            | "url"
+                            | "tag"
+                            | "commit"
+                            | "pushed_tag"
+                            | "release_url"
+                    ) {
                         obj.entry(k).or_insert(v);
                     }
                 }

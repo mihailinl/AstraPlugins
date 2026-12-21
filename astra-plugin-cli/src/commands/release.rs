@@ -9,15 +9,16 @@
 //! Every step is skipped when it has already happened, so running `publish`
 //! again after a timeout, a red workflow or a closed laptop resumes.
 
-use std::io::{IsTerminal, Write};
+use std::io::Write;
 use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
+use crate::commands::publish::parse_remote;
+use crate::git::{git, git_line, interactive, without_userinfo};
 use crate::github::{Github, ReadError, Release, Runs};
 use crate::hprintln;
 use crate::output::Rejected;
@@ -30,6 +31,8 @@ pub struct Target<'a> {
     /// `owner/name` on GitHub.
     pub repo: &'a str,
     pub tag: &'a str,
+    /// The tag `plugin.toml`'s version releases under. No other is ever made.
+    pub version_tag: &'a str,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -96,10 +99,6 @@ pub fn ask_on_terminal() -> Answer {
     }
 }
 
-fn interactive() -> bool {
-    std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
-}
-
 /// Make `target.tag` exist on `origin` at `HEAD`, then wait for its release.
 ///
 /// `before_asking` runs once, only when a tag is about to be made: it is where
@@ -113,12 +112,15 @@ pub fn run(
     clock: &mut dyn Clock,
 ) -> Result<Released> {
     let Target {
-        root, repo, tag, ..
+        root,
+        repo,
+        tag,
+        version_tag,
+        ..
     } = *target;
-    valid_tag(root, tag)?;
+    let on_origin = on_origin(root, repo, tag)?;
     let head = git_line(root, &["rev-parse", "--verify", "HEAD^{commit}"])
         .context("this repository has no commit yet: commit the plugin and push it first")?;
-    let on_origin = remote_tag(root, tag)?;
 
     let mut pushed = false;
     match on_origin {
@@ -127,8 +129,25 @@ pub fn run(
         }
         Some(commit) => return Err(taken("on origin", tag, &commit, &head)),
         None => {
+            if tag != version_tag {
+                return Err(Rejected::err(format!(
+                    "origin has no tag `{tag}`, and `publish` only makes `{version_tag}`, the tag \
+                     of the version in plugin.toml. Drop --tag, or set the version with \
+                     `astra-plugin version <semver>`."
+                )));
+            }
             require_workflow(target.plugin_dir, tag)?;
             require_clean_and_pushed(root)?;
+            let elsewhere = push_destination(root, repo)?;
+            if let Some(url) = &elsewhere
+                && opts.yes
+            {
+                anyhow::bail!(
+                    "Nothing was tagged or pushed: `origin` pushes to {url}, which is not \
+                     recognisably github.com/{repo}. Run `publish` without --yes and confirm, or \
+                     push the tag yourself."
+                );
+            }
             let local = git_line(
                 root,
                 &[
@@ -149,6 +168,9 @@ pub fn run(
             let subject = git_line(root, &["log", "-1", "--format=%s", &head])?;
             hprintln!("\n  About to release:");
             hprintln!("    repository  {repo}");
+            if let Some(url) = &elsewhere {
+                hprintln!("    pushes to   {url}");
+            }
             hprintln!("    commit      {}  {subject}", short(&head));
             hprintln!(
                 "    tag         {tag}  (created here and pushed to origin; nothing else is)\n"
@@ -166,16 +188,22 @@ pub fn run(
                 Answer::No => anyhow::bail!("Nothing was tagged or pushed."),
                 Answer::CannotAsk => anyhow::bail!(
                     "Nothing was tagged or pushed: there is no terminal to ask on. Release \
-                     {repo} at {head} with `astra-plugin publish --yes`, or yourself:\n  {commands}"
+                     {repo} at {head}{}:\n  {commands}",
+                    match &elsewhere {
+                        None => " with `astra-plugin publish --yes`, or yourself".to_string(),
+                        Some(url) => format!(" yourself (`origin` pushes to {url})"),
+                    }
                 ),
             }
-            if local.is_none() {
+            let created = local.is_none();
+            if created {
                 git(root, &["tag", "--no-sign", "--", tag, &head])?;
             }
-            let refspec = format!("refs/tags/{tag}:refs/tags/{tag}");
+            let name = format!("refs/tags/{tag}");
+            let refspec = format!("{name}:{name}");
             // Explicitly nothing but this ref, whatever `push.followTags` or
             // `push.recurseSubmodules` say.
-            git(
+            let push = git(
                 root,
                 &[
                     "push",
@@ -184,10 +212,21 @@ pub fn run(
                     "origin",
                     &refspec,
                 ],
-            )
-            .with_context(|| {
-                format!("`{tag}` exists here and was not pushed; re-run `publish` to try again")
-            })?;
+            );
+            if let Err(e) = push {
+                if !created {
+                    return Err(e.context(format!(
+                        "`{tag}` was not pushed; it is still in this checkout"
+                    )));
+                }
+                // Left behind, the next run after a fix would find a tag at
+                // another commit and ask for a version nobody has spent. Only
+                // the tag made above, and only while it is still the one made.
+                let _ = git(root, &["update-ref", "-d", &name, &head]);
+                return Err(e.context(format!(
+                    "the push of `{tag}` failed, and the tag this run made was removed again"
+                )));
+            }
             pushed = true;
             hprintln!("  Pushed `{tag}`.");
         }
@@ -230,10 +269,16 @@ fn wait(
     loop {
         let mut pause = interval(n, clock.elapsed());
         let state = match github.release(tag) {
-            Ok(Release::Ready { url }) => {
-                hprintln!("  Released: {url}");
-                return Ok(url);
-            }
+            // A matrix may upload into a public release one leg at a time, so
+            // a bundle being there is not all of them being there. A failure to
+            // ask about the workflow does not hold a release that is.
+            Ok(Release::Ready { url }) => match github.runs(tag, commit) {
+                Ok(Runs::Running) => "released, and the workflow is still running".to_string(),
+                _ => {
+                    hprintln!("  Released: {url}");
+                    return Ok(url);
+                }
+            },
             Ok(Release::Missing) => "no release yet".to_string(),
             Ok(Release::Draft) => "the release is still a draft".to_string(),
             Ok(Release::NoBundle) => "the release has no .astraplugin asset yet".to_string(),
@@ -274,7 +319,7 @@ fn wait(
         }
         if elapsed >= timeout {
             anyhow::bail!(
-                "no release of `{tag}` with a bundle after {}s ({state}).\n\
+                "no finished release of `{tag}` with a bundle after {}s ({state}).\n\
                  The workflow run: {runs_page}\n\
                  `astra-plugin publish` again resumes the wait; `--timeout <minutes>` lengthens it.",
                 elapsed.as_secs()
@@ -289,7 +334,8 @@ fn taken(place: &str, tag: &str, at: &str, head: &str) -> anyhow::Error {
     Rejected::err(format!(
         "tag `{tag}` already exists {place} at {}, and HEAD is {}. A published tag is never moved: \
          bump the version (`astra-plugin version <next>`), commit, push and publish again. To \
-         finish releasing the tagged commit instead, check it out and re-run.",
+         finish releasing the tagged commit instead: `git fetch origin tag {tag} && git checkout \
+         {tag}`, then publish again.",
         short(at),
         short(head)
     ))
@@ -332,19 +378,85 @@ fn require_clean_and_pushed(root: &Path) -> Result<()> {
             dirty.lines().take(10).collect::<Vec<_>>().join("\n")
         );
     }
-    let upstream = git_line(
-        root,
-        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-    )
-    .map_err(|_| {
-        anyhow::anyhow!(
-            "HEAD has no upstream branch. Push the branch first: `git push -u origin HEAD`"
-        )
-    })?;
-    if git(root, &["merge-base", "--is-ancestor", "HEAD", "@{u}"]).is_err() {
-        anyhow::bail!("HEAD is not pushed to {upstream} yet: `git push`, then publish again");
+    if !on_origin_branch(root)? {
+        anyhow::bail!(
+            "HEAD is not pushed to any branch of origin yet, and a tag would publish it: \
+             `git push -u origin HEAD`, then publish again"
+        );
     }
     Ok(())
+}
+
+/// Whether a branch `origin` has **now** contains `HEAD`. Not the upstream,
+/// which may be another remote or a local branch, and not the tracking refs,
+/// which remember a branch as it was before somebody rewrote it.
+fn on_origin_branch(root: &Path) -> Result<bool> {
+    let listed = git(root, &["ls-remote", "--heads", "origin"])
+        .context("could not ask `origin` which branches it has")?;
+    let heads: Vec<(&str, &str)> = listed.lines().filter_map(|l| l.split_once('\t')).collect();
+    let contained = || {
+        heads
+            .iter()
+            .any(|(sha, _)| git(root, &["merge-base", "--is-ancestor", "HEAD", sha]).is_ok())
+    };
+    if contained() {
+        return Ok(true);
+    }
+    if heads.is_empty() {
+        return Ok(false);
+    }
+    // A branch that moved on may contain HEAD in commits this checkout does not
+    // have yet.
+    let mut fetch = vec![
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-recurse-submodules",
+        "origin",
+    ];
+    fetch.extend(heads.iter().map(|(_, name)| *name));
+    git(root, &fetch)?;
+    Ok(contained())
+}
+
+/// Refuse when `origin` is a GitHub repository other than the one this run
+/// checks and waits for.
+fn same_repository(url: &str, repo: &str) -> Result<()> {
+    if let Some(there) = parse_remote(url)
+        && !there.eq_ignore_ascii_case(repo)
+    {
+        anyhow::bail!(
+            "this release is for {repo}, but `origin` is {there}, and the tag is pushed to \
+             `origin`. Drop --repo, or point `origin` at {repo}."
+        );
+    }
+    Ok(())
+}
+
+/// Where `git push origin` would really go (`pushurl` and `pushInsteadOf`
+/// applied). `Some(url)`, safe to print, when that is not recognisably a GitHub
+/// repository, so the author has to see it.
+fn push_destination(root: &Path, repo: &str) -> Result<Option<String>> {
+    let listed = git(root, &["remote", "get-url", "--push", "--all", "origin"])?;
+    let urls: Vec<&str> = listed.lines().filter(|l| !l.is_empty()).collect();
+    let [url] = urls[..] else {
+        anyhow::bail!(
+            "`origin` has {} push URLs, so one push would publish the tag in several places. \
+             Leave it one (`git remote set-url --push origin <url>`).",
+            urls.len()
+        );
+    };
+    same_repository(url, repo)?;
+    Ok(parse_remote(url).is_none().then(|| without_userinfo(url)))
+}
+
+/// The commit `origin` has under `tag`, if it has the tag. `origin` has to be
+/// `repo` wherever that can be told.
+pub fn on_origin(root: &Path, repo: &str, tag: &str) -> Result<Option<String>> {
+    valid_tag(root, tag)?;
+    let url = git_line(root, &["remote", "get-url", "origin"])?;
+    same_repository(&url, repo)?;
+    remote_tag(root, tag)
 }
 
 /// The commit `origin` has under this tag, peeled when the tag is annotated.
@@ -354,40 +466,6 @@ fn remote_tag(root: &Path, tag: &str) -> Result<Option<String>> {
     let out = git(root, &["ls-remote", "origin", &plain, &peeled])
         .context("could not ask `origin` which tags it has")?;
     Ok(crate::commands::init_ci::pick_sha(&out))
-}
-
-/// `git -C root <args>`, as an argument vector. The error carries git's own
-/// stderr.
-fn git(root: &Path, args: &[&str]) -> Result<String> {
-    let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(root).args(args);
-    for var in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_COMMON_DIR",
-    ] {
-        cmd.env_remove(var);
-    }
-    if !interactive() {
-        // A credential prompt nobody can see is a hang.
-        cmd.env("GIT_TERMINAL_PROMPT", "0");
-    }
-    let out = cmd
-        .output()
-        .context("Failed to run `git` — is it installed?")?;
-    if !out.status.success() {
-        anyhow::bail!(
-            "git {} failed: {}",
-            args.first().copied().unwrap_or_default(),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-fn git_line(root: &Path, args: &[&str]) -> Result<String> {
-    Ok(git(root, args)?.trim().to_string())
 }
 
 fn short(sha: &str) -> &str {

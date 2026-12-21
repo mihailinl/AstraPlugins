@@ -156,8 +156,16 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Published> {
         None
     } else {
         hprintln!("{id} {version} — release {tag} of {repo}\n");
-        local_checks(&dir, &manifest)?;
-        let released = release_tag(&dir, &repo, &tag, &opts, bound.is_some())?;
+        // A release that is already out cannot be changed by fixing a warning,
+        // so only an error stops its submission.
+        let released_already = match repo_root(&dir) {
+            Some(root) => release::on_origin(&root, &repo, &tag)?.is_some(),
+            None => false,
+        };
+        local_checks(&dir, &manifest, !released_already)?;
+        let version_tag = format!("{}{version}", tag_prefix_for(&dir));
+        let target = (repo.as_str(), tag.as_str(), version_tag.as_str());
+        let released = release_tag(&dir, target, &opts, bound.is_some())?;
         hprintln!();
         Some((tag.clone(), released))
     };
@@ -250,8 +258,7 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Published> {
 /// Hand `HEAD` to [`crate::commands::release`].
 fn release_tag(
     dir: &Path,
-    repo: &str,
-    tag: &str,
+    (repo, tag, version_tag): (&str, &str, &str),
     opts: &PublishOptions<'_>,
     bound: bool,
 ) -> Result<Released> {
@@ -262,21 +269,13 @@ fn release_tag(
             dir.display()
         );
     };
-    // The tag goes to `origin`, so that is the repository to wait on.
-    if let Ok(origin) = detect_repo(dir, "")
-        && !origin.eq_ignore_ascii_case(repo)
-    {
-        anyhow::bail!(
-            "--repo names {repo}, but `origin` is {origin}, and the tag is pushed to `origin`. \
-             Drop --repo, or point `origin` at {repo}."
-        );
-    }
     release::run(
         &release::Target {
             root: &root,
             plugin_dir: dir,
             repo,
             tag,
+            version_tag,
         },
         release::Options {
             yes: opts.yes,
@@ -314,7 +313,7 @@ fn dry_run(dir: &Path, manifest: &PluginManifest, tag: &str) -> Result<()> {
     let version = &manifest.plugin.version;
     hprintln!("Dry run: {id} {version}, expected release tag {tag}\n");
 
-    local_checks(dir, manifest)?;
+    local_checks(dir, manifest, true)?;
 
     hprintln!("\n{}", registry_only_section());
     Ok(())
@@ -322,7 +321,7 @@ fn dry_run(dir: &Path, manifest: &PluginManifest, tag: &str) -> Result<()> {
 
 /// The registry's checks that can run here: what `--dry-run` shows, and what a
 /// plain `publish` passes before it tags anything.
-fn local_checks(dir: &Path, manifest: &PluginManifest) -> Result<()> {
+fn local_checks(dir: &Path, manifest: &PluginManifest, strict: bool) -> Result<()> {
     let id = &manifest.plugin.id;
     let version = &manifest.plugin.version;
     hprintln!("── checked here ─────────────────────────────────────────────");
@@ -330,7 +329,7 @@ fn local_checks(dir: &Path, manifest: &PluginManifest) -> Result<()> {
     // or unlistable id stops it here rather than at ingest.
     crate::commands::validate::run_with(
         &dir.to_string_lossy(),
-        true,
+        strict,
         false,
         crate::commands::validate::Gate::Check,
     )?;
@@ -410,18 +409,8 @@ pub const REGISTRY_ONLY_CHECKS: &[&str] = &[
 /// a tag; this only decides which door to print.
 pub fn bound_at_head(dir: &Path) -> Option<String> {
     let root = repo_root(dir)?;
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args([
-            "cat-file",
-            "blob",
-            &format!("HEAD:{}", crate::binding::OWNER_FILE),
-        ])
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .env_remove("GIT_COMMON_DIR")
+    let object = format!("HEAD:{}", crate::binding::OWNER_FILE);
+    let out = crate::git::command(&root, &["cat-file", "blob", &object])
         .output()
         .ok()?;
     if !out.status.success() {
@@ -439,16 +428,7 @@ pub fn bound_at_head(dir: &Path) -> Option<String> {
 /// `pass_it` is the command line that names the repository explicitly.
 pub fn detect_repo(dir: &Path, pass_it: &str) -> Result<String> {
     let root = repo_root(dir).unwrap_or_else(|| dir.to_path_buf());
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["remote", "get-url", "origin"])
-        .output();
-
-    let url = match out {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
-        _ => String::new(),
-    };
+    let url = crate::git::git_line(&root, &["remote", "get-url", "origin"]).unwrap_or_default();
     if let Some(repo) = parse_remote(&url) {
         return Ok(repo);
     }
@@ -461,17 +441,18 @@ pub fn detect_repo(dir: &Path, pass_it: &str) -> Result<String> {
         if url.is_empty() {
             String::new()
         } else {
-            format!(" (`origin` is {url})")
+            format!(" (`origin` is {})", crate::git::without_userinfo(&url))
         }
     )
 }
 
-/// The three shapes a GitHub remote comes in, and nothing else.
+/// The shapes a GitHub remote comes in, and nothing else. A `user:token@` in
+/// it names the same repository.
 pub fn parse_remote(url: &str) -> Option<String> {
-    let url = url.trim();
+    let url = crate::git::without_userinfo(url.trim());
     let rest = [
-        "git@github.com:",
-        "ssh://git@github.com/",
+        "github.com:",
+        "ssh://github.com/",
         "https://github.com/",
         "http://github.com/",
     ]
@@ -508,14 +489,8 @@ pub fn normalise_repo(raw: &str) -> Option<String> {
 /// say so first. A warning, never an error: the tag may live only on the remote.
 fn warn_if_tag_is_missing(dir: &Path, tag: &str) {
     let root = repo_root(dir).unwrap_or_else(|| dir.to_path_buf());
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["tag", "--list", tag])
-        .output();
-    if let Ok(o) = out
-        && o.status.success()
-        && String::from_utf8_lossy(&o.stdout).trim().is_empty()
+    if let Ok(listed) = crate::git::git(&root, &["tag", "--list", tag])
+        && listed.trim().is_empty()
     {
         hprintln!(
             "  Note: this checkout has no tag `{tag}`. The registry reads the release, so the tag \
@@ -580,6 +555,28 @@ fn open_in_browser(url: &str) -> Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_remote_that_is_not_github_is_named_without_its_token() {
+        let dir = std::env::temp_dir().join(format!("astra-remote-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for args in [
+            vec!["init", "-q"],
+            vec![
+                "remote",
+                "add",
+                "origin",
+                "https://you:s3cret@example.invalid/you/x.git",
+            ],
+        ] {
+            crate::git::git(&dir, &args).unwrap();
+        }
+        let msg = format!("{:#}", detect_repo(&dir, "--repo").unwrap_err());
+        assert!(msg.contains("https://example.invalid/you/x.git"), "{msg}");
+        assert!(!msg.contains("s3cret"), "{msg}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The transcript in `docs/en/publishing.md` is what `publish --dry-run`
     /// prints. The six translations are held to English by
     /// `docs/tools/mirror.py`, which refuses a translated `output` block, so
@@ -613,6 +610,7 @@ mod tests {
             "https://github.com/you/dice-roller.git",
             "https://github.com/you/dice-roller",
             "https://github.com/you/dice-roller/",
+            "https://you:ghp_token@github.com/you/dice-roller.git",
         ] {
             assert_eq!(
                 parse_remote(url).as_deref(),

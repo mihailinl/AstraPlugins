@@ -764,3 +764,26 @@ fn publish_without_a_terminal_or_yes_tags_nothing() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(dir.with_extension("origin"));
 }
+
+/// A release that is out cannot be changed by fixing a warning, so a warning
+/// does not stop its submission.
+#[test]
+fn a_released_tag_is_submitted_despite_a_warning() {
+    let fake = Fake::start(vec![
+        ("/agent/v1/token", vec![token_ok()]),
+        ("/panel/submissions", vec![submitted_ok()]),
+    ]);
+    let dir = plugin_repo("warned");
+    // A second version of the plugin's own that disagrees: a warning.
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"chess\"\nversion = \"9.9.9\"\n",
+    )
+    .unwrap();
+    let (code, out, err) = publish(&fake, &dir, &[]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("WARN:"), "the fixture warns: {out}");
+    assert_eq!(fake.calls_to("/panel/submissions").len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(dir.with_extension("origin"));
+}

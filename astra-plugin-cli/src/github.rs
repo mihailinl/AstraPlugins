@@ -33,8 +33,10 @@ pub enum Release {
 /// What the workflows the tag started are doing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Runs {
-    /// None found, still running, or all green.
+    /// None found, or all green.
     NotFailed,
+    /// At least one has not finished.
+    Running,
     /// Every one has finished and at least one did not succeed.
     Failed { url: String },
 }
@@ -209,7 +211,7 @@ fn runs_state(v: &Value, tag: &str) -> Runs {
         .iter()
         .any(|r| r["status"].as_str() != Some("completed"))
     {
-        return Runs::NotFailed;
+        return Runs::Running;
     }
     mine.iter()
         .find(|r| {
@@ -261,7 +263,7 @@ mod tests {
                 run("v1.0.0", "completed", "failure"),
                 run("v1.0.0", "in_progress", "")
             ]),
-            Runs::NotFailed
+            Runs::Running
         );
         assert_eq!(
             state(vec![run("v1.0.0", "completed", "success")]),

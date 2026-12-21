@@ -65,7 +65,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{Context, Result};
 use crate::hprintln;
@@ -841,12 +840,10 @@ fn ls_remote(reference: &str) -> Result<Option<String>> {
 /// [`ls_remote`] over several patterns in one round trip.
 fn ls_remote_any(references: &[String]) -> Result<Option<String>> {
     let url = format!("https://github.com/{WORKFLOW_REPO}.git");
-    let mut cmd = Command::new("git");
-    cmd
-        // Without this, a private or renamed repo turns into a credential
-        // prompt on a terminal that may not be attached to anything.
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args(["ls-remote", &url]);
+    let mut cmd = crate::git::command(Path::new("."), &["ls-remote", &url]);
+    // Without this, a private or renamed repo turns into a credential prompt on
+    // a terminal that may not be attached to anything.
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
     cmd.args(references);
     let out = cmd
         .output()
