@@ -651,11 +651,15 @@ fn relative_input_path(root: &Path, plugin_dir: &Path) -> String {
 
 /// Does this workflow's `plugin-dir` resolve to this plugin?
 fn targets(root: &Path, wf: &ReleaseWorkflow, plugin_dir: &Path) -> bool {
-    let Some(input) = wf.plugin_dir.as_deref() else {
-        // No input at all means the default, `.` — the repository root.
-        return root == plugin_dir;
-    };
-    match (root.join(input).canonicalize(), plugin_dir.canonicalize()) {
+    // No input at all means the default, `.` — the repository root.
+    let input = wf.plugin_dir.as_deref().unwrap_or(".");
+    // One component at a time: a canonical Windows path (`\\?\C:\…`) does not
+    // read `/` as a separator, so `join("plugins/dice")` names nothing there.
+    let named = input
+        .split('/')
+        .filter(|c| !c.is_empty() && *c != ".")
+        .fold(root.to_path_buf(), |path, c| path.join(c));
+    match (named.canonicalize(), plugin_dir.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     }
@@ -686,6 +690,10 @@ pub fn default_tag_prefix(plugin_dir_input: &str, id: &str) -> String {
 /// hand-edit `tag-prefix:` and `astra-plugin version` must print the tag that
 /// works, not the tag we would have chosen.
 pub fn tag_prefix_for(plugin_dir: &Path) -> String {
+    // The root below is canonical, and `.` or a symlinked path is not under it
+    // by name: a monorepo plugin would be given the root's `v`.
+    let canonical = plugin_dir.canonicalize();
+    let plugin_dir = canonical.as_deref().unwrap_or(plugin_dir);
     let root = repo_root(plugin_dir).unwrap_or_else(|| plugin_dir.to_path_buf());
     if let Ok(Some((_, wf))) = find_release_workflow(plugin_dir)
         && targets(&root, &wf, plugin_dir)
@@ -2159,4 +2167,20 @@ jobs:
         let other = "name: x\nenv:\n  PLUGIN_DIR: nope\n";
         assert_eq!(parse_release_workflow(other).plugin_dir, None);
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_monorepo_prefix_does_not_depend_on_how_the_path_was_spelled() {
+        let root = std::env::temp_dir().join(format!("astra-prefix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let plugin = root.join("repo/plugins/dice");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::create_dir_all(root.join("repo/.git")).unwrap();
+        std::fs::write(plugin.join("plugin.toml"), "[plugin]\nid = \"dice\"\n").unwrap();
+        std::os::unix::fs::symlink(&plugin, root.join("link")).unwrap();
+        assert_eq!(tag_prefix_for(&plugin), "dice-v");
+        assert_eq!(tag_prefix_for(&root.join("link")), "dice-v");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
+
