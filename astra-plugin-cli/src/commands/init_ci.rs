@@ -503,6 +503,7 @@ fn write_author_owned(opts: &InitCiOptions<'_>, t: &Target) -> Result<()> {
     hprintln!();
     hprintln!("  Next: commit this file, then release with");
     hprintln!("    astra-plugin version <semver>");
+    hprintln!("  then commit, push and `astra-plugin publish`.");
     hprintln!("  Any other CI, or a build by hand, releases just as well.");
     Ok(())
 }
@@ -620,6 +621,7 @@ fn write_reusable(opts: &InitCiOptions<'_>, t: &Target) -> Result<()> {
     hprintln!();
     hprintln!("  Next: commit this file, then release with");
     hprintln!("    astra-plugin version <semver>");
+    hprintln!("  then commit, push and `astra-plugin publish`.");
 
     Ok(())
 }
