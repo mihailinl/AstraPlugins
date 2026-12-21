@@ -141,7 +141,7 @@ anhand ihres Namens auf, und die Registry liest sie aus dem verifizierten
 Bundle wieder heraus, um die Karte und die Seite deines Listings zu bauen. Sie
 sind das, was ein Mensch sieht, bevor er sich entscheidet, dich zu
 installieren — ersetze sie also, bevor du veröffentlichst.
-[Gelistet werden](../5-publish/get-listed.md) sagt, was jedes von beiden
+[Gelistet werden](../publishing.md) sagt, was jedes von beiden
 braucht.
 
 `--lang` akzeptiert `rust`, `python` oder `typescript`; `--template` wählt
@@ -482,19 +482,13 @@ astra-plugin init-ci --binding <token>
 
 So erkennt die Registry, welches Konto für das Repository spricht, das du
 listest — die Build-Attestation beweist, woher das Bundle kam, nicht, wer du
-bist. Details: [Gelistet werden — Das Repository binden](../5-publish/get-listed.md#das-repository-binden).
+bist. Details: [Gelistet werden — Das Repository binden](../publishing.md#das-repository-binden).
 
-Beachte, was Veröffentlichen **nicht** ist: Dieses Repository auf GitHub zu
-pushen veröffentlicht dein Plugin nicht, ebenso wenig jemandem die gerade
-gebaute `.astraplugin` zu schicken. Die Registry pinnt den Digest einer von
-CI erzeugten Datei und liest die daran angehängte Build-Attestation, und
-eine auf deinem Laptop gebaute Datei trägt keines von beidem.
+Beachte, was Veröffentlichen **nicht** ist: Dieses Repository nach GitHub zu
+pushen veröffentlicht dein Plugin nicht, und jemandem die gerade gebaute
+`.astraplugin` zu schicken ebenso wenig.
 
-**→ [Ein Plugin veröffentlichen](../publishing.md)** — der ganze Weg auf
-einer Seite, von hier bis zum gelisteten Plugin, mit jedem Befehl und
-seiner erwarteten Ausgabe. Die Stufenseiten dahinter:
-[Mit CI veröffentlichen](../5-publish/release-with-ci.md) ·
-[Gelistet werden](../5-publish/get-listed.md)
+**→ [Ein Plugin veröffentlichen](../publishing.md)**: der ganze Weg auf einer Seite.
 
 ## Eine Oberfläche hinzufügen
 
@@ -602,7 +596,7 @@ if (require.main === module) app.run();
 | Die ganze Rust-API | [Rust-SDK](../4-sdk/rust.md) |
 | Jeden `plugin.toml`-Schlüssel | [Manifest-Referenz](../reference/manifest.md) |
 | Jeden Hook, in jedem SDK | [Parität](../reference/parity.md) |
-| Es ausliefern | [Mit CI veröffentlichen](../5-publish/release-with-ci.md) |
+| Es ausliefern | [Mit CI veröffentlichen](../publishing.md) |
 | Etwas ist kaputt | [Fehlerbehebung](../6-operate/troubleshooting.md) |
 | Ein durchgearbeitetes Beispiel | [Beispiele](../7-examples/README.md) — elf davon |
 </content>

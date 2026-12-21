@@ -8,9 +8,7 @@
 > 开启的选项背后，而这个开关会降低这台机器上**每一个**插件的门槛，
 > 不只是你的那一个。
 >
-> 用户从 Astra 内部安装插件。作者通过
-> [`init-ci` 加上一个标签](release-with-ci.md) 来发布，然后
-> [一次性申请上架](get-listed.md) —— [完整流程一页讲完](../publishing.md)。
+> 用户在 Astra 内部安装。如何发布，参见[发布插件](../publishing.md)。
 >
 > 让别人克隆你的仓库然后侧载它，不是发布。这是在请求对方以自己的身份
 > 运行未签名的代码，而它能触及到的，也正好只是你能直接联系上的那些人。
@@ -128,12 +126,6 @@ alone does not authorise running unsigned native code.
 
 ## 开发完成之后
 
-这条路径不会产出任何别人能够安装的东西。要真正出货：
-
-1. [`astra-plugin init-ci`](release-with-ci.md)，然后打标签 —— CI 会
-   构建并出具证明；
-2. [`astra-plugin publish`](get-listed.md) —— 一次性的，永远只有这
-   一次；
-3. 用户从 Astra 内部安装它，摘要值会被固定。
+这条路径不会产出别人可以安装的东西。要分发，参见[发布插件](../publishing.md)。
 
 不开发的时候把 `allow_unsigned_plugins` 重新关掉，值得多点这两下。

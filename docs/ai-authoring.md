@@ -76,6 +76,7 @@ build may expose wake-word support before this page is published.
    [UI authoring guide](ui-authoring.md). A green build cannot prove layout.
 5. Produce `astra-plugin build .` output. The recipient should not need your SDK source checkout; Python still requires its declared interpreter and installed runtime dependencies. Do not accept a guessed author/license from scaffold defaults; an explicitly local test may leave author empty and licence omitted until the owner decides before publication. Report which checks actually ran, remaining limitations, and the absolute
    path to the plugin folder. The user loads that folder in Plugins → Dev.
+6. To release it to other people, follow [Publishing a plugin](en/publishing.md), and only when the user asks.
 
 If the repository cannot be reached, say which source you could read. Ask for
 a clone or use the offline instructions from Astra's Dev tab. Never claim to

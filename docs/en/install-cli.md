@@ -4,6 +4,8 @@ Everything in the publishing path starts with a command, and this is the page
 that gets you the command. The binary is called **`astra-plugin`** — not
 `astra-plugin-cli`, which is only the crate's name.
 
+**The one-line install is in [Publishing a plugin](publishing.md).** This page is the same by hand, and from source.
+
 ## Two ways, and which one you want
 
 **Download the binary.** Release [`cli-v0.2.1`][rel] carries prebuilt archives
@@ -361,7 +363,7 @@ RUST_LOG controls trace output, e.g. RUST_LOG=astra_plugin=debug.
 
 There is **no `astra-plugin login`**, and that is deliberate rather than
 unfinished: nothing in this toolchain ever asks you for a credential. See
-[Get listed](5-publish/get-listed.md).
+[Get listed](publishing.md).
 
 ## Keeping it current
 

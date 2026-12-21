@@ -207,26 +207,12 @@ not answer `UNIMPLEMENTED`; an `optional` one may, because on the wire
 ## Release
 
 ```bash
-astra-plugin init-ci
-astra-plugin version 0.2.0
-git tag v0.2.0 && git push --tags
+astra-plugin init-ci     # once: a release workflow you own
+astra-plugin publish     # tags, waits for the GitHub Release, opens the submission page
 ```
 
-`init-ci` writes about nine lines that call the reusable
-`.github/workflows/plugin-release.yml` in `mihailinl/AstraPlugins`. That
-workflow owns every real decision — matrix, toolchain, gates, attestation,
-upload — so a fix there reaches every plugin at its next pin bump.
-
-The `uses:` line is pinned **by commit SHA**, not by `@v1`, because a movable
-tag in someone else's repository selects a job that runs inside *your*
-repository with *your* `contents: write` token. The SHA is resolved with
-`git ls-remote` when the file is written, not compiled into the binary — a CLI
-installed a year ago would otherwise pin a year-old workflow and call it
-current.
-
-The caller must grant `contents`, `id-token` and `attestations`; a called
-workflow can only reduce what the caller granted, so `check` refuses a caller
-that omits one rather than letting the run fail after the build.
+The whole path, with the binding and what the registry refuses, is
+[Publishing a plugin](../docs/en/publishing.md).
 
 ## Getting listed
 
@@ -250,7 +236,7 @@ a file, not a credential either.
 repository and tag itself and `init-ci --agent-key` mints the binding token —
 the two things a key can do. The variable alone changes nothing. The key is held in memory for one
 run and written nowhere; see
-[Give an agent access](../docs/en/5-publish/get-listed.md#give-an-agent-access).
+[Give an agent access](../docs/en/publishing.md#give-an-agent-access).
 
 A new release of a plugin already listed needs nothing from this command: the
 registry detects the tag by itself, and the panel shows its state.

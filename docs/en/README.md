@@ -24,24 +24,12 @@ There are two journeys here, and everything on this page belongs to one of them.
 
 ## Publishing a plugin
 
-**Publishing is a tagged release that GitHub's CI builds and attests, plus one
-listing request, ever.** Pushing your source to GitHub is not publishing;
-sending someone a zip is not publishing; asking a maintainer to build your
-plugin is not publishing. The registry pins your plugin by the digest of the
-exact file a user downloads and reads GitHub's build attestation to learn which
-workflow, commit and repository produced those bytes — and a file built on your
-laptop carries neither.
+**Publishing is a tag in your public GitHub repository with the built bundles on its GitHub Release, plus one submission, once.** Pushing your source to GitHub is not publishing, and neither is sending someone a bundle.
 
 | | |
 |---|---|
 | **[Publishing a plugin](publishing.md)** | **The whole journey in one page: empty directory to listed plugin, every command with its output. Start here.** |
 | [Install the CLI](install-cli.md) | Download a prebuilt `astra-plugin` and verify it, or build from source. Not `cargo install` — that cannot work, and this says why |
-
-The three tiers of it, if you want one at a time:
-
-1. [Release with CI](5-publish/release-with-ci.md) — `astra-plugin init-ci`, then a tag. GitHub builds and attests the bundle.
-2. [Get listed](5-publish/get-listed.md) — one submission, once, ever. After that, releases are zero-touch.
-3. Users install from inside Astra, with the artifact pinned by digest.
 
 Two other ways to get a plugin onto a machine exist. **Neither is publishing.**
 Both are for developers, both cost something, and both say what:

@@ -33,7 +33,7 @@
 id: retired-tag-object
 path: *
 token: dc1a044876926e9cf1170f034e2eab533ec07641
-min: 24
+min: 17
 why: The tag OBJECT of `plugin-release/v1` while the tag was annotated, from
   2026-08-11 to 2026-08-19. `init-ci` pinned it where GitHub needs a commit and
   every author's first release died on it. Twenty-four pages carried that SHA
@@ -45,7 +45,7 @@ why: The tag OBJECT of `plugin-release/v1` while the tag was annotated, from
 id: init-ci-fix-commit
 path: *
 token: 5b8ab22
-min: 24
+min: 17
 why: The commit that taught `init-ci` to ask for `refs/tags/<t>^{}` as well as
   `refs/tags/<t>` and to prefer the peeled line. It is history in the same
   sentence as `dc1a044…` — a commit in this repository, never a pin, and older
@@ -90,7 +90,7 @@ why: The monorepo twin of `init-ci-reusable-golden-single`, same origin, same
 id: registry-withdrawal-latch
 path: *
 token: 654b942d4e47ef28ac3cd1f110a1a70ea3633eaa
-min: 15
+min: 8
 why: An astra-registry commit, not a pin of this repository's workflow: the one
   that added `policy/pages-withdrawal-list.json` on 2026-10-05, from which
   Pages serves the signed withdrawal list (contract ROLL-14; RC-R1-11). The

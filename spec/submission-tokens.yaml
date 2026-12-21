@@ -3,7 +3,7 @@
 # astra-registry's copy of the contract's token file, with each name's state.
 #
 # Nothing in the CLI reads this file. The author docs do: from the registry's
-# cutover, `docs/en/5-publish/get-listed.md` carries a table row for every code
+# cutover, `docs/en/publishing.md` carries a table row for every code
 # and state below whose state is `live`, and `docs/tools/mirror.py` carries each
 # keyed row to the six translations. `tools/check-registry-mirrors.py --rules
 # C29` holds this file to the token file and the docs to this file:
@@ -25,7 +25,7 @@
 #
 #   Change the contract, then astra-registry's token file; copy the names and
 #   their `state` here, move the PINNED AT commit, and fix the rows in
-#   docs/en/5-publish/get-listed.md (and so in every locale). Then run
+#   docs/en/publishing.md (and so in every locale). Then run
 #   `python3 tools/check-registry-mirrors.py --rules C29` and
 #   `python3 docs/tools/mirror.py`.
 #

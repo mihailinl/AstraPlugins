@@ -108,32 +108,15 @@ Also `astra-plugin doctor` (why won't it start) and `astra-plugin logs <id>`.
 
 ## 4 · Publishing
 
-**Publishing is not pushing source.** The registry never builds anything: it
-reads *attested* bundles — artifacts GitHub cryptographically ties to the
-workflow run that produced them — off your GitHub Release, and verifies each one.
-A hand-built bundle is refused however good it is.
+Follow [`docs/en/publishing.md`](docs/en/publishing.md); it is written for you.
+Three things it asks of an agent:
 
-1. `astra-plugin init-ci` writes `.github/workflows/release.yml`: a short workflow the
-   author owns (`--reusable` writes a caller pinned to a commit of Astra's reusable
-   workflow instead). `astra-plugin init-ci --binding <token>` writes the
-   other file, the line in `.well-known/astra-plugin-owner` that binds the repository
-   to your Minice account. It writes only that line. The token is the one the panel
-   minted for your account.
-2. `astra-plugin version <semver>` — sets the version in every manifest at once.
-3. Commit, tag, `git push --tags`. CI builds, attests and uploads the bundles.
-4. `astra-plugin publish --dry-run` — runs every registry check that can run
-   locally, and names the ones only the registry can.
-5. `astra-plugin publish` — prints, and offers to open, the panel's submission page
-   with the repository and tag filled in. You submit it there, signed in to the account
-   the repository is bound to. It uploads nothing and holds no credential.
-   If the author gave you an agent key (`ASTRA_AGENT_KEY` in your environment),
-   `astra-plugin publish --agent-key` submits the tag itself and `astra-plugin init-ci
-   --agent-key` mints and writes the binding line, for the repositories the key covers
-   and nothing else. Never print the key, write it to a file, or put it on a command
-   line. Without a key, hand the author the page `publish` prints.
-
-Full story: [`docs/en/publishing.md`](docs/en/publishing.md),
-[`docs/en/5-publish/`](docs/en/5-publish/release-with-ci.md).
+- `astra-plugin publish` tags `HEAD` and pushes the tag, so ask the author before
+  you pass `--yes`. Without it and without a terminal, it changes nothing.
+- Without an agent key, hand the author the submission page `publish` prints:
+  only they press Submit.
+- With one (`ASTRA_AGENT_KEY` in your environment), never print it, write it to
+  a file or put it on a command line.
 
 ## 5 · House rules
 
@@ -225,7 +208,7 @@ Which repository, and which template:
 
   | What you have | Where |
   |---|---|
-  | Get a plugin into the catalogue for the first time | Bind the repository (`astra-plugin init-ci --binding <token>`), tag, then `astra-plugin publish` opens the panel's submission page |
+  | Get a plugin into the catalogue for the first time | Follow [Publishing a plugin](docs/en/publishing.md) |
   | A new release of a plugin **already** in the catalogue | Nothing: the registry detects the tag, and the panel shows its state |
   | A listed plugin is not what it says it is | The panel's report, on the plugin's page |
   | A yank, delist, deprecation or revocation you think is wrong | The panel's appeal |

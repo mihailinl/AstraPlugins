@@ -129,7 +129,7 @@ dice-roller/
 `README.md` 和 `icon.svg` 不是装饰：打包器按名字把这两个文件收进去，注册表
 再从校验过的 bundle 里把它们读出来，用于构建你这条listing的卡片和页面。它们
 是别人在决定是否安装你之前会看到的东西，所以发布前请替换掉它们 ——
-[让插件被收录](../5-publish/get-listed.md) 说明了各自的要求。
+[让插件被收录](../publishing.md) 说明了各自的要求。
 
 `--lang` 接受 `rust`、`python` 或 `typescript`；`--template` 决定使用
 哪些能力和示例代码，`--capabilities tools,triggers` 会覆盖模板隐含的
@@ -451,17 +451,12 @@ astra-plugin init-ci --binding <token>
 
 这正是注册表用来知道由哪个账户代表你正在上架的仓库发言的方式 —— 构建证明
 能证明这个包来自哪里，却不能证明你是谁。详情：
-[申请上架 —— 绑定你的仓库](../5-publish/get-listed.md#绑定你的仓库)。
+[申请上架 —— 绑定你的仓库](../publishing.md#绑定你的仓库)。
 
-请注意发布**不是**什么：把这个仓库推送到 GitHub 并不会发布你的插件，
-把你刚刚构建出的 `.astraplugin` 发给别人也不会。注册表固定的是 CI 生成
-的那份文件的摘要，并读取附加在它上面的构建证明，而在你笔记本上构建出的
-文件两样都没有。
+请注意发布**不是**什么：把这个仓库推到 GitHub 并不会发布你的插件，把刚构建的
+`.astraplugin` 发给别人也不会。
 
-**→ [发布插件](../publishing.md)** —— 从这里到一个已上架插件的完整
-流程，一页讲完，附带每条命令及其预期输出。它背后的分层页面：
-[用 CI 发布](../5-publish/release-with-ci.md) ·
-[申请上架](../5-publish/get-listed.md)
+**→ [发布插件](../publishing.md)**：完整路径一页讲完。
 
 ## 添加界面
 
@@ -568,6 +563,6 @@ if (require.main === module) app.run();
 | 完整的 Rust API | [Rust SDK](../4-sdk/rust.md) |
 | 每一个 `plugin.toml` 键 | [清单参考手册](../reference/manifest.md) |
 | 每个 SDK 中的每一个钩子 | [对照表](../reference/parity.md) |
-| 想要把它发布出去 | [用 CI 发布](../5-publish/release-with-ci.md) |
+| 想要把它发布出去 | [用 CI 发布](../publishing.md) |
 | 有什么东西坏了 | [故障排查](../6-operate/troubleshooting.md) |
 | 一个完整的实例 | [示例](../7-examples/README.md) —— 共十一个 |

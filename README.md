@@ -85,7 +85,11 @@ someone you are willing to run code from.
 
 ### 1. Get the CLI
 
-**Download a binary.** Release [`cli-v0.5.2`][rel] carries
+**One line.** `curl -fsSL https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.sh | sh`
+on Linux x64 or macOS arm64, `irm https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.ps1 | iex`
+on Windows.
+
+**Or download by hand.** Release [`cli-v0.5.2`][rel] carries
 `astra-plugin-0.5.2-linux-x64-musl.tar.gz`,
 `astra-plugin-0.5.2-linux-x64-gnu.tar.gz`,
 `astra-plugin-0.5.2-windows-x64.zip`, `SHA256SUMS.txt` and
@@ -231,84 +235,17 @@ astra-plugin doctor       # why won't it start: toolchains, daemon, entry point,
 `dev` talks to the daemon on the port it wrote to `<config>/daemon.port`,
 defaulting to `127.0.0.1:32000`.
 
-### 4. Release
-
-**Publishing a plugin means one specific thing: a tagged release that GitHub's
-CI builds and attests, plus one submission in the panel, ever.** Pushing your source to
-GitHub is not publishing. Sending someone a zip is not publishing. Asking a
-maintainer to build your plugin is not publishing. The registry pins your plugin
-by the digest of the exact file a user downloads and reads GitHub's build
-attestation to learn which workflow, at which commit, in which repository
-produced those bytes — and a file you built on your laptop carries neither.
-
-You write no YAML.
+### 4. Publish
 
 ```bash
-astra-plugin init-ci      # writes .github/workflows/release.yml, pinned by commit SHA
-astra-plugin version 0.2.0
-git commit -am "release 0.2.0"
-git tag v0.2.0 && git push --tags
+astra-plugin init-ci                     # once: a release workflow you own
+astra-plugin init-ci --binding <token>   # once: ties the repository to your Minice account
+astra-plugin publish                     # tags, waits for the release, opens the submission page
 ```
 
-The tag starts your `release.yml`, which calls the reusable
-[`plugin-release.yml`](.github/workflows/plugin-release.yml) in this repository —
-on `master`, released as the tag `plugin-release/v1`, which `init-ci` resolves
-and pins by commit SHA. That workflow builds one `.astraplugin` per platform,
-creates the GitHub Release and has GitHub **attest** each asset, so anyone can
-run
-
-```bash
-gh attestation verify <file>.astraplugin --repo <owner>/<repo> --signer-workflow mihailinl/AstraPlugins/.github/workflows/plugin-release.yml
-```
-
-and learn which repository and commit produced that exact file, and that this
-repository's `plugin-release.yml` built it. `--signer-workflow` is not
-optional: the signer is the shared workflow, not your repository, so without
-it a good file fails with `Error: verifying with issuer "sigstore.dev"`. It
-does not prove the code is safe.
-
-### 5. Get listed — once, ever
-
-**First, bind the repository to your Minice account.** Sign in at
-https://astra.minice.ai/plugins with the account that will publish, mint a
-binding token for your repository, and let the CLI write it:
-
-```bash
-astra-plugin init-ci --binding <token>   # writes .well-known/astra-plugin-owner
-git add .well-known && git commit -m "Bind this repository" && git push
-```
-
-The attestation proves which repository built the bundle; the binding says which
-account speaks for that repository, so a stranger cannot list someone else's
-plugin and own its updates. Skip it and the first answer is `B_UNBOUND`. The
-token is public and authenticates no release: never merge a binding line you did
-not mint. Full explanation:
-[Get listed — Bind your repository](docs/en/5-publish/get-listed.md#bind-your-repository).
-
-Then:
-
-```bash
-astra-plugin check --tag v0.1.0  # reads the binding line from the tag, as the registry will
-astra-plugin publish --dry-run   # every registry check that can run locally
-astra-plugin publish             # opens the panel's submission page, prefilled
-```
-
-`publish` uploads nothing and holds no credential: the submission carries only
-`owner/repo` and a tag, and you submit it in the panel, signed in. The registry
-reads your GitHub Release, verifies every asset from scratch, and lists it at
-once, marked as not reviewed by Astra moderators until one reviews that version.
-An agent can do the binding and the submission for you with an agent key you
-create on the Minice site — those two steps and nothing else; see
-[Give an agent access](docs/en/5-publish/get-listed.md#give-an-agent-access).
-After that, a new tag is the whole release — the registry detects it by itself,
-and the panel shows its state. Astra then installs from **your** GitHub Release,
-with the digest pinned by the index.
-
-There is no `astra-plugin login`. Nothing in this toolchain asks you for a
-credential.
-
-**→ [The whole journey in one page](docs/en/publishing.md)**, from an empty
-directory to a listed plugin, with every command and its output.
+**→ [Publishing a plugin](docs/en/publishing.md)** is the whole path on one page:
+the install line, what `publish` does, what the registry refuses and how to fix
+it, and how to let an agent do it.
 
 ---
 

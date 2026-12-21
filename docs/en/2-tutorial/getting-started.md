@@ -129,7 +129,7 @@ dice-roller/
 and the registry reads them back out of the verified bundle to build your
 listing's card and page. They are what a person sees before deciding to install
 you, so replace them before you publish —
-[Get listed](../5-publish/get-listed.md) says what each one wants.
+[Get listed](../publishing.md) says what each one wants.
 
 `--lang` takes `rust`, `python` or `typescript`; `--template` picks the
 capabilities and the example code, and `--capabilities tools,triggers` overrides
@@ -453,18 +453,13 @@ astra-plugin init-ci --binding <token>
 
 It is how the registry knows which account speaks for the repository you are
 listing — the build attestation proves where the bundle came from, not who you
-are. Details: [Get listed — Bind your repository](../5-publish/get-listed.md#bind-your-repository).
+are. Details: [Get listed — Bind your repository](../publishing.md#bind-your-repository).
 
 Note what publishing is **not**: pushing this repository to GitHub does not
 publish your plugin, and neither does sending someone the `.astraplugin` you
-just built. The registry pins the digest of a file CI produced and reads the
-build attestation attached to it, and a file built on your laptop carries
-neither.
+just built.
 
-**→ [Publishing a plugin](../publishing.md)** — the whole journey in one page,
-from here to a listed plugin, with every command and its expected output. The
-tier pages behind it: [Release with CI](../5-publish/release-with-ci.md) ·
-[Get listed](../5-publish/get-listed.md)
+**→ [Publishing a plugin](../publishing.md)**: the whole path in one page.
 
 ## Give it a UI
 
@@ -571,6 +566,6 @@ if (require.main === module) app.run();
 | The whole Rust API | [Rust SDK](../4-sdk/rust.md) |
 | Every `plugin.toml` key | [manifest reference](../reference/manifest.md) |
 | Every hook, in every SDK | [parity](../reference/parity.md) |
-| To ship it | [Release with CI](../5-publish/release-with-ci.md) |
+| To ship it | [Release with CI](../publishing.md) |
 | Something is broken | [Troubleshooting](../6-operate/troubleshooting.md) |
 | A worked example | [Examples](../7-examples/README.md) — eleven of them |

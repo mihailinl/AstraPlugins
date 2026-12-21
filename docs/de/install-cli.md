@@ -7,6 +7,8 @@ die Seite, die dir diesen Befehl verschafft. Die Binärdatei heißt
 **`astra-plugin`** — nicht `astra-plugin-cli`, das ist nur der Name der
 Crate.
 
+**Die Installation in einer Zeile steht unter [Ein Plugin veröffentlichen](publishing.md).** Diese Seite ist dasselbe von Hand und aus dem Quellcode.
+
 ## Zwei Wege, und welcher für dich
 
 **Lade die Binärdatei herunter.** Release [`cli-v0.2.1`][rel] enthält
@@ -389,7 +391,7 @@ RUST_LOG controls trace output, e.g. RUST_LOG=astra_plugin=debug.
 
 Es gibt **kein `astra-plugin login`**, und das ist Absicht statt
 Unfertigkeit: nichts in dieser Toolchain fragt dich je nach einer
-Zugangsdatei. Siehe [Gelistet werden](5-publish/get-listed.md).
+Zugangsdatei. Siehe [Gelistet werden](publishing.md).
 
 ## Aktuell halten
 

@@ -7,6 +7,8 @@ página que te consigue ese comando. El binario se llama
 **`astra-plugin`** — no `astra-plugin-cli`, que es solo el nombre del
 crate.
 
+**La instalación en una línea está en [Publicar un plugin](publishing.md).** Esta página es lo mismo a mano, y desde el código fuente.
+
 ## Dos vías, y cuál quieres
 
 **Descarga el binario.** El release [`cli-v0.2.1`][rel] trae archivos
@@ -386,7 +388,7 @@ RUST_LOG controls trace output, e.g. RUST_LOG=astra_plugin=debug.
 
 No hay **`astra-plugin login`**, y eso es deliberado, no algo sin
 terminar: nada en esta toolchain te pide jamás una credencial. Consulta
-[Conseguir el listado](5-publish/get-listed.md).
+[Conseguir el listado](publishing.md).
 
 ## Mantenerla actualizada
 

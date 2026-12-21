@@ -5,6 +5,8 @@
 发布流程中的一切都始于一条命令，而这一页就是教你获得这条命令的地方。这个可执行文件
 叫 **`astra-plugin`** —— 不是 `astra-plugin-cli`，后者只是 crate 的名字。
 
+**一行命令的安装方式见[发布插件](publishing.md)。** 本页讲的是手动安装和从源码构建。
+
 ## 两种方式，选哪一个
 
 **下载二进制文件。** 发布 [`cli-v0.2.1`][rel] 带有 Linux 和 Windows 的
@@ -349,7 +351,7 @@ RUST_LOG controls trace output, e.g. RUST_LOG=astra_plugin=debug.
 
 **没有 `astra-plugin login` 这个命令**，这是刻意的设计，而不是没做完：这整套工具链
 从来不会向你索要任何凭证。参见
-[申请上架](5-publish/get-listed.md)。
+[申请上架](publishing.md)。
 
 ## 保持最新
 
