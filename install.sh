@@ -23,8 +23,12 @@ main() {
     case "$os/$arch" in
         Linux/x86_64 | Linux/amd64) target=linux-x64-musl ;;
         Darwin/arm64) target=macos-arm64 ;;
-        *) die "there is no released binary for $os $arch. With Rust and protoc installed:
-    cargo install astra-plugin-cli --locked" ;;
+        # A Rosetta shell on Apple Silicon says x86_64.
+        Darwin/x86_64)
+            [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] || unsupported
+            target=macos-arm64
+            ;;
+        *) unsupported ;;
     esac
     command -v tar >/dev/null 2>&1 || die "tar is needed"
 
@@ -67,6 +71,11 @@ the download is $got. Nothing was installed."
     esac
 }
 
+unsupported() {
+    die "there is no released binary for $os $arch. With Rust and protoc installed:
+    cargo install astra-plugin-cli --locked"
+}
+
 die() {
     echo "install.sh: $*" >&2
     exit 1
@@ -92,8 +101,8 @@ sha256() { # file
     fi
 }
 
-# The highest X.Y.Z among the `cli-vX.Y.Z` releases. A tag with a suffix is a
-# prerelease and does not match.
+# The highest X.Y.Z among the `cli-vX.Y.Z` releases that are not drafts or
+# marked as prereleases. A tag with a suffix does not match either.
 latest_version() {
     : >"$tmp/versions"
     page=1
@@ -101,8 +110,15 @@ latest_version() {
         fetch "$api$page" "$tmp/releases.json" ||
             die "could not list releases ($api$page). GitHub limits anonymous requests; wait, or
 set ASTRA_PLUGIN_VERSION=<version>."
-        grep -o '"tag_name": *"[^"]*"' "$tmp/releases.json" >"$tmp/tags" || break
-        sed -n 's/.*"cli-v\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' "$tmp/tags" >>"$tmp/versions"
+        # GitHub writes a release's `draft` and `prerelease` after its tag.
+        grep -oE '"(tag_name|draft|prerelease)": *("[^"]*"|true|false)' "$tmp/releases.json" \
+            >"$tmp/fields" || break
+        awk -F'"' '
+            $2 == "tag_name" { if (tag != "") print tag; tag = $4; next }
+            /true$/ { tag = "" }
+            END { if (tag != "") print tag }
+        ' "$tmp/fields" |
+            sed -n 's/^cli-v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' >>"$tmp/versions"
         page=$((page + 1))
     done
     [ -s "$tmp/versions" ] || die "found no cli-v release"

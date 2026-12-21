@@ -71,10 +71,11 @@ class Fixture(unittest.TestCase):
         for version in ("0.9.0", "0.10.0"):
             self.publish(version)
 
-    def releases(self, *pages):
+    def releases(self, *pages, drafts=(), prereleases=()):
         for n, tags in enumerate([*pages, []], 1):
             (self.site / f"page{n}").write_text(json.dumps(
-                [{"tag_name": t, "draft": False, "prerelease": "-rc" in t} for t in tags], indent=2))
+                [{"tag_name": t, "draft": t in drafts,
+                  "prerelease": "-rc" in t or t in prereleases} for t in tags], indent=2))
 
     def publish(self, version, sums=None):
         out = self.site / f"cli-v{version}"
@@ -99,9 +100,12 @@ class Fixture(unittest.TestCase):
 
 
 class Sh(Fixture):
-    def install(self, system="Linux", machine="x86_64", script=None, **env):
+    def install(self, system="Linux", machine="x86_64", script=None, arm64="", **env):
         fake = self.tmp / "fake-bin"
         fake.mkdir(exist_ok=True)
+        # `hw.optional.arm64`: 1 on Apple Silicon, whatever the shell runs as.
+        (fake / "sysctl").write_text(f"#!/bin/sh\necho {arm64}\n")
+        (fake / "sysctl").chmod(0o755)
         (fake / "uname").write_text(
             f'#!/bin/sh\ncase "$1" in -s) echo {system};; -m) echo {machine};; esac\n')
         (fake / "uname").chmod(0o755)
@@ -123,6 +127,22 @@ class Sh(Fixture):
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(self.installed(), "astra-plugin 0.10.0")
             self.assertIn("is not on your PATH", done.stdout)
+
+    def test_a_release_marked_prerelease_or_draft_is_passed_over(self):
+        self.releases(["cli-v0.12.0", "cli-v0.11.0", "cli-v0.10.0", "cli-v0.9.0"],
+                      prereleases={"cli-v0.12.0"}, drafts={"cli-v0.11.0"})
+        done = self.install()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.installed(), "astra-plugin 0.10.0")
+
+    def test_a_rosetta_shell_gets_the_arm64_build(self):
+        done = self.install("Darwin", "x86_64", arm64="1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.installed(), "astra-plugin 0.10.0")
+        self.binary.unlink()
+        done = self.install("Darwin", "x86_64")
+        self.assertIn("cargo install astra-plugin-cli --locked", done.stderr)
+        self.assertFalse(self.binary.exists())
 
     def test_the_version_can_be_chosen(self):
         for asked in ("0.9.0", "cli-v0.9.0"):
