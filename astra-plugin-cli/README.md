@@ -93,17 +93,17 @@ pushed. <https://github.com/mihailinl/AstraPlugins/releases> lists what exists;
 substitute a version that is on that page, because a `V=` naming an unreleased
 number 404s.
 
-A release is tagged `cli-v<version>` and carries five files on a
-public repository — the three archives, their digests, and the attestation
-bundle (a private or internal fork cannot publish to the transparency log, so it
-gets four):
+A release is tagged `cli-v<version>` and carries, on a public repository, an
+archive per platform, their digests, and the attestation bundle (a private or
+internal fork cannot publish to the transparency log, so it has no bundle):
 
 | Asset | For |
 |---|---|
 | `astra-plugin-<version>-linux-x64-musl.tar.gz` | **Any x86-64 Linux.** Statically linked, no libc requirement. Take this one if unsure. |
 | `astra-plugin-<version>-linux-x64-gnu.tar.gz` | x86-64 Linux with glibc **2.39 or newer** (Ubuntu 24.04+), built against the same libc as the Astra daemon |
 | `astra-plugin-<version>-windows-x64.zip` | Windows x86-64 |
-| `SHA256SUMS.txt` | The digest of each of the three |
+| `astra-plugin-<version>-macos-arm64.tar.gz` | Apple Silicon (releases after 0.5.2) |
+| `SHA256SUMS.txt` | The digest of each archive |
 | `astra-plugin-<version>.sigstore.jsonl` | The build attestation, for verifying offline or from a mirror |
 
 Each archive holds the binary plus `LICENSE`, `NOTICE` and this README, under a
