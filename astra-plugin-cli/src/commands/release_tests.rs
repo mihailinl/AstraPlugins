@@ -47,7 +47,13 @@ impl Repo {
         std::fs::write(
             &shim,
             format!(
-                "cmd=${{2%% *}}\nexec git \"${{cmd#git-}}\" '{}'\n",
+                // `drop` in the directory makes a push report failure after it
+                // landed; `deaf` as well makes every later read fail.
+                "cmd=${{2%% *}}\nb='{}'\n[ -e \"$b/deaf-now\" ] && exit 1\n\
+                 git \"${{cmd#git-}}\" '{}'\ns=$?\n\
+                 if [ \"$cmd\" = git-receive-pack ] && [ -e \"$b/drop\" ]; then\n\
+                 [ -e \"$b/deaf\" ] && : > \"$b/deaf-now\"\nexit 1\nfi\nexit $s\n",
+                slashes(&base),
                 slashes(&origin)
             ),
         )
@@ -203,7 +209,8 @@ fn an_absent_tag_is_created_at_head_and_only_it_is_pushed() {
         Released {
             commit: repo.head(),
             pushed: true,
-            release_url: Some("page".into())
+            release_url: Some("page".into()),
+            failed_run: None,
         }
     );
     assert_eq!(
@@ -290,6 +297,8 @@ fn a_local_tag_at_another_commit_is_not_pushed() {
     sh(&repo.work, &["push", "-q", "--no-follow-tags"]);
     let msg = refusal(repo.release(opts(), Answer::Yes, &mut Script::ready()));
     assert!(msg.contains("in this checkout"), "{msg}");
+    assert!(msg.contains("git tag -d v1.0.0"), "{msg}");
+    assert!(!msg.contains("git fetch"), "{msg}");
     assert!(!repo.origin_refs().contains("refs/tags"));
 }
 
@@ -362,6 +371,7 @@ fn a_release_that_never_gets_its_bundle_times_out_and_can_be_resumed() {
     let repo = Repo::new("timeout");
     let msg = refusal(repo.release(opts(), Answer::Yes, &mut Script::new(&[Release::NoBundle])));
     assert!(msg.contains("after 120s"), "{msg}");
+    assert!(msg.contains("--no-wait"), "{msg}");
     assert!(
         msg.contains("https://github.com/you/thing/actions"),
         "{msg}"
@@ -500,17 +510,19 @@ fn a_push_that_goes_somewhere_else_is_refused_or_shown() {
     let refused = |want: &str| {
         let msg = refusal(repo.release(yes, Answer::Yes, &mut Script::ready()));
         assert!(msg.contains(want), "{want}: {msg}");
+        assert!(!msg.contains("Drop --repo"), "{msg}");
+        assert!(!msg.contains("git@github.com"), "{msg}");
         assert!(sh(&repo.work, &["tag", "--list"]).is_empty(), "{msg}");
     };
     let push_url = "remote.origin.pushurl";
 
     set(&["config", push_url, "git@github.com:someone/else.git"]);
-    refused("`origin` is someone/else");
+    refused("pushes to github.com:someone/else.git");
     set(&["config", "--unset-all", push_url]);
 
     let rewrite = "url.git@github.com:someone/else.git.pushInsteadOf";
     set(&["config", rewrite, "git@github.com:you/thing.git"]);
-    refused("`origin` is someone/else");
+    refused("pushes to github.com:someone/else.git");
     set(&["config", "--unset-all", rewrite]);
 
     set(&["config", "--add", push_url, "git@github.com:you/thing.git"]);
@@ -563,4 +575,46 @@ fn a_push_that_fails_leaves_no_tag_this_run_made() {
     let msg = refusal(repo.release(opts(), Answer::Yes, &mut Script::ready()));
     assert!(msg.contains("still in this checkout"), "{msg}");
     assert_eq!(sh(&repo.work, &["tag", "--list"]).trim(), TAG);
+}
+
+#[test]
+fn a_push_that_landed_and_reported_an_error_counts_as_pushed() {
+    let repo = Repo::new("dropped");
+    std::fs::write(repo.base.join("drop"), "").unwrap();
+    let got = repo
+        .release(opts(), Answer::Yes, &mut Script::ready())
+        .unwrap();
+    assert!(got.pushed);
+    assert!(repo.origin_refs().contains("refs/tags/v1.0.0"));
+    assert_eq!(sh(&repo.work, &["tag", "--list"]).trim(), TAG);
+}
+
+#[test]
+fn a_push_whose_result_cannot_be_read_keeps_the_tag() {
+    let repo = Repo::new("deaf");
+    std::fs::write(repo.base.join("drop"), "").unwrap();
+    std::fs::write(repo.base.join("deaf"), "").unwrap();
+    let msg = refusal(repo.release(opts(), Answer::Yes, &mut Script::ready()));
+    assert!(msg.contains("result is unknown"), "{msg}");
+    assert!(msg.contains("again is safe"), "{msg}");
+    assert_eq!(sh(&repo.work, &["tag", "--list"]).trim(), TAG);
+}
+
+#[test]
+fn a_release_with_a_failed_workflow_goes_on_and_says_so() {
+    let repo = Repo::new("half-failed");
+    let mut github = Script::ready();
+    // Still running until the look that also polls for a red workflow.
+    github.runs = std::iter::repeat_n(Runs::Running, 4)
+        .chain([Runs::Failed {
+            url: "the-run".into(),
+        }])
+        .collect();
+    let long = Options {
+        timeout: Duration::from_secs(600),
+        ..opts()
+    };
+    let got = repo.release(long, Answer::Yes, &mut github).unwrap();
+    assert_eq!(got.release_url.as_deref(), Some("page"));
+    assert_eq!(got.failed_run.as_deref(), Some("the-run"));
 }

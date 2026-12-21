@@ -51,6 +51,8 @@ pub struct Released {
     pub pushed: bool,
     /// The GitHub Release's page, when the run waited for it.
     pub release_url: Option<String>,
+    /// A workflow run of the released tag that failed, so assets may be missing.
+    pub failed_run: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,7 +163,13 @@ pub fn run(
             if let Some(commit) = local.as_deref()
                 && commit != head
             {
-                return Err(taken("in this checkout", tag, commit, &head));
+                return Err(Rejected::err(format!(
+                    "tag `{tag}` already exists in this checkout at {}, and HEAD is {}. origin \
+                     has no such tag, so it was never published: `git tag -d {tag}`, then publish \
+                     again.",
+                    short(commit),
+                    short(&head)
+                )));
             }
 
             before_asking();
@@ -214,33 +222,57 @@ pub fn run(
                 ],
             );
             if let Err(e) = push {
-                if !created {
-                    return Err(e.context(format!(
-                        "`{tag}` was not pushed; it is still in this checkout"
-                    )));
+                // The transport can fail after `origin` took the ref, so what
+                // happened is asked and not assumed.
+                match remote_tag(root, tag) {
+                    Ok(Some(commit)) if commit == head => {
+                        hprintln!("  `git push` reported an error, and origin has the tag.");
+                    }
+                    Ok(there) => {
+                        // Left behind, the next run after a fix would find a tag
+                        // at another commit and ask for a version nobody has
+                        // spent. Only the tag made above, and only while it is
+                        // still the one made.
+                        if created {
+                            let _ = git(root, &["update-ref", "-d", &name, &head]);
+                        }
+                        if let Some(commit) = there {
+                            return Err(taken("on origin", tag, &commit, &head));
+                        }
+                        return Err(e.context(if created {
+                            format!(
+                                "the push of `{tag}` failed, and the tag this run made was \
+                                 removed again"
+                            )
+                        } else {
+                            format!("`{tag}` was not pushed; it is still in this checkout")
+                        }));
+                    }
+                    Err(_) => {
+                        return Err(e.context(format!(
+                            "the push of `{tag}` failed and origin could not be asked whether it \
+                             has the tag, so the result is unknown. The tag stays in this \
+                             checkout; running `astra-plugin publish` again is safe"
+                        )));
+                    }
                 }
-                // Left behind, the next run after a fix would find a tag at
-                // another commit and ask for a version nobody has spent. Only
-                // the tag made above, and only while it is still the one made.
-                let _ = git(root, &["update-ref", "-d", &name, &head]);
-                return Err(e.context(format!(
-                    "the push of `{tag}` failed, and the tag this run made was removed again"
-                )));
             }
             pushed = true;
             hprintln!("  Pushed `{tag}`.");
         }
     }
 
-    let release_url = if opts.no_wait {
-        None
+    let (release_url, failed_run) = if opts.no_wait {
+        (None, None)
     } else {
-        Some(wait(repo, tag, &head, opts.timeout, github, clock)?)
+        let (url, failed) = wait(repo, tag, &head, opts.timeout, github, clock)?;
+        (Some(url), failed)
     };
     Ok(Released {
         commit: head,
         pushed,
         release_url,
+        failed_run,
     })
 }
 
@@ -261,22 +293,33 @@ fn wait(
     timeout: Duration,
     github: &mut dyn Github,
     clock: &mut dyn Clock,
-) -> Result<String> {
+) -> Result<(String, Option<String>)> {
     let runs_page = format!("https://github.com/{repo}/actions");
     hprintln!("\n  Waiting for the release of `{tag}`. The workflow: {runs_page}");
     let mut n = 0u32;
     let mut said: Option<(String, Duration)> = None;
     loop {
         let mut pause = interval(n, clock.elapsed());
+        let mut released = false;
         let state = match github.release(tag) {
             // A matrix may upload into a public release one leg at a time, so
             // a bundle being there is not all of them being there. A failure to
             // ask about the workflow does not hold a release that is.
             Ok(Release::Ready { url }) => match github.runs(tag, commit) {
-                Ok(Runs::Running) => "released, and the workflow is still running".to_string(),
+                Ok(Runs::Running) => {
+                    released = true;
+                    "released, and the workflow is still running".to_string()
+                }
+                Ok(Runs::Failed { url: run }) => {
+                    hprintln!(
+                        "  released, but a workflow for this tag failed: {run}; a platform may be \
+                         missing\n  {url}"
+                    );
+                    return Ok((url, Some(run)));
+                }
                 _ => {
                     hprintln!("  Released: {url}");
-                    return Ok(url);
+                    return Ok((url, None));
                 }
             },
             Ok(Release::Missing) => "no release yet".to_string(),
@@ -296,6 +339,7 @@ fn wait(
         // hour is a long time to find that out. A failure to ask is ignored,
         // the release itself is what is waited for.
         if n % 4 == 3
+            && !released
             && let Ok(Runs::Failed { url }) = github.runs(tag, commit)
         {
             return Err(Rejected::err(format!(
@@ -321,7 +365,9 @@ fn wait(
             anyhow::bail!(
                 "no finished release of `{tag}` with a bundle after {}s ({state}).\n\
                  The workflow run: {runs_page}\n\
-                 `astra-plugin publish` again resumes the wait; `--timeout <minutes>` lengthens it.",
+                 `astra-plugin publish` again resumes the wait; `--timeout <minutes>` lengthens it. If \
+                 the workflow is parked (on an approval, say) and the release is already out, \
+                 `--no-wait` gets past it.",
                 elapsed.as_secs()
             );
         }
@@ -446,7 +492,15 @@ fn push_destination(root: &Path, repo: &str) -> Result<Option<String>> {
             urls.len()
         );
     };
-    same_repository(url, repo)?;
+    if let Some(there) = parse_remote(url)
+        && !there.eq_ignore_ascii_case(repo)
+    {
+        anyhow::bail!(
+            "this release is for {repo}, but `origin` pushes to {}, which is {there}. Point the \
+             push URL at {repo} (`remote.origin.pushurl`, or a `url.*.pushInsteadOf` rule).",
+            without_userinfo(url)
+        );
+    }
     Ok(parse_remote(url).is_none().then(|| without_userinfo(url)))
 }
 
