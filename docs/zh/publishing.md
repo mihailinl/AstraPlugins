@@ -88,7 +88,7 @@ astra-plugin publish
 
 1. 运行所有可以在本地完成的检查（`--dry-run` 只做这一步）；
 2. 如果 `origin` 上没有这个版本的标签，先询问，然后在 `HEAD` 上打标签并只推送
-   这一个标签。工作区必须干净，`HEAD` 必须已推送；
+   这一个标签。工作区必须干净，`HEAD` 必须已推送到 `origin`；
 3. 等待 GitHub Release 及其包（`--timeout <分钟>`，或 `--no-wait`）；
 4. 打开面板的提交页面，例如
    https://astra.minice.ai/plugins/_/submit?repo=you/dice-roller&tag=v0.1.0。

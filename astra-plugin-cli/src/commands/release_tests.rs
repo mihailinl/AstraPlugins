@@ -41,9 +41,23 @@ impl Repo {
         ] {
             sh(&work, &["config", k, v]);
         }
+        // `origin` is a GitHub address that ssh serves from the bare repository,
+        // so what `publish` reads of the remote is what an author's would say.
+        let shim = base.join("ssh.sh");
+        std::fs::write(
+            &shim,
+            format!(
+                "cmd=${{2%% *}}\nexec git \"${{cmd#git-}}\" '{}'\n",
+                slashes(&origin)
+            ),
+        )
+        .unwrap();
+        let ssh = format!("sh '{}'", slashes(&shim));
+        sh(&work, &["config", "core.sshCommand", &ssh]);
+        sh(&work, &["config", "ssh.variant", "simple"]);
         sh(
             &work,
-            &["remote", "add", "origin", origin.to_str().unwrap()],
+            &["remote", "add", "origin", "git@github.com:you/thing.git"],
         );
         std::fs::write(
             work.join(".github/workflows/release.yml"),
@@ -75,12 +89,23 @@ impl Repo {
     }
 
     fn release(&self, opts: Options, answer: Answer, github: &mut Script) -> Result<Released> {
+        self.release_tag(TAG, opts, answer, github)
+    }
+
+    fn release_tag(
+        &self,
+        tag: &str,
+        opts: Options,
+        answer: Answer,
+        github: &mut Script,
+    ) -> Result<Released> {
         run(
             &Target {
                 root: &self.work,
                 plugin_dir: &self.work,
                 repo: "you/thing",
-                tag: TAG,
+                tag,
+                version_tag: TAG,
             },
             opts,
             &mut || answer,
@@ -89,6 +114,10 @@ impl Repo {
             &mut FakeClock::default(),
         )
     }
+}
+
+fn slashes(path: &Path) -> String {
+    path.to_str().unwrap().replace('\\', "/")
 }
 
 fn sh(dir: &Path, args: &[&str]) -> String {
@@ -111,7 +140,8 @@ impl Clock for FakeClock {
 /// Answers in order; the last one repeats.
 struct Script {
     releases: VecDeque<Release>,
-    runs: Runs,
+    /// Answers in order; `Runs::NotFailed` once they run out.
+    runs: VecDeque<Runs>,
     asked: u32,
 }
 
@@ -119,7 +149,7 @@ impl Script {
     fn new(releases: &[Release]) -> Script {
         Script {
             releases: releases.iter().cloned().collect(),
-            runs: Runs::NotFailed,
+            runs: VecDeque::new(),
             asked: 0,
         }
     }
@@ -140,7 +170,7 @@ impl Github for Script {
         })
     }
     fn runs(&mut self, _: &str, _: &str) -> Result<Runs, ReadError> {
-        Ok(self.runs.clone())
+        Ok(self.runs.pop_front().unwrap_or(Runs::NotFailed))
     }
 }
 
@@ -243,6 +273,10 @@ fn a_tag_at_another_commit_is_never_moved() {
     assert_eq!(crate::output::code_for(&err), 1);
     assert!(format!("{err}").contains("bump the version"), "{err}");
     assert!(
+        format!("{err}").contains("git fetch origin tag v1.0.0 && git checkout v1.0.0"),
+        "{err}"
+    );
+    assert!(
         repo.origin_refs()
             .ends_with(&before[before.find("refs/tags").unwrap()..])
     );
@@ -268,7 +302,7 @@ fn a_dirty_tree_an_unpushed_head_and_a_missing_workflow_release_nothing() {
 
     repo.commit("untracked");
     let msg = refusal(repo.release(opts(), Answer::Yes, &mut Script::ready()));
-    assert!(msg.contains("is not pushed to origin/main"), "{msg}");
+    assert!(msg.contains("not pushed to any branch of origin"), "{msg}");
 
     std::fs::write(
         repo.work.join(".github/workflows/release.yml"),
@@ -345,9 +379,9 @@ fn a_release_that_never_gets_its_bundle_times_out_and_can_be_resumed() {
 fn a_red_workflow_ends_the_wait_early() {
     let repo = Repo::new("red");
     let mut github = Script::new(&[Release::Missing]);
-    github.runs = Runs::Failed {
+    github.runs = VecDeque::from([Runs::Failed {
         url: "the-run".into(),
-    };
+    }]);
     let msg = refusal(repo.release(
         Options {
             timeout: Duration::from_secs(3600),
@@ -376,4 +410,157 @@ fn a_tag_that_could_be_read_as_anything_else_is_refused() {
     for good in ["v1.0.0", "my-plugin-v0.1.0+build.2"] {
         assert!(valid_tag(&repo.work, good).is_ok(), "{good}");
     }
+}
+
+#[test]
+fn a_commit_that_is_only_somewhere_else_is_never_tagged() {
+    let repo = Repo::new("elsewhere-upstream");
+    let private = repo.base.join("private.git");
+    sh(
+        &repo.base,
+        &["init", "-q", "--bare", private.to_str().unwrap()],
+    );
+    sh(
+        &repo.work,
+        &["remote", "add", "private", private.to_str().unwrap()],
+    );
+    repo.commit("secret");
+    let refuses = || {
+        let msg = refusal(repo.release(opts(), Answer::Yes, &mut Script::ready()));
+        assert!(msg.contains("not pushed to any branch of origin"), "{msg}");
+        assert!(!repo.origin_refs().contains("refs/tags"));
+    };
+    // HEAD tracks another remote, which has it.
+    sh(
+        &repo.work,
+        &["push", "-q", "--no-follow-tags", "-u", "private", "main"],
+    );
+    refuses();
+    // The upstream is a local branch that has it.
+    sh(&repo.work, &["branch", "base"]);
+    sh(&repo.work, &["branch", "-q", "--set-upstream-to=base"]);
+    refuses();
+}
+
+#[test]
+fn a_branch_rewritten_on_origin_no_longer_counts_as_pushed() {
+    let repo = Repo::new("rewritten");
+    let first = repo.head();
+    repo.commit("withdrawn");
+    sh(&repo.work, &["push", "-q", "--no-follow-tags"]);
+    // Rewritten behind this checkout's back: its tracking ref still has HEAD.
+    sh(
+        &repo.base.join("origin.git"),
+        &["update-ref", "refs/heads/main", &first],
+    );
+    let msg = refusal(repo.release(opts(), Answer::Yes, &mut Script::ready()));
+    assert!(msg.contains("not pushed to any branch of origin"), "{msg}");
+}
+
+#[test]
+fn a_commit_origin_has_under_a_branch_that_moved_on_is_released() {
+    let repo = Repo::new("behind");
+    let old = repo.head();
+    let other = repo.base.join("other");
+    sh(&repo.base, &["clone", "-q", "origin.git", "other"]);
+    sh(&other, &["checkout", "-q", "main"]);
+    for (k, v) in [
+        ("user.name", "o"),
+        ("user.email", "o@example.invalid"),
+        ("commit.gpgsign", "false"),
+    ] {
+        sh(&other, &["config", k, v]);
+    }
+    sh(&other, &["commit", "-q", "--allow-empty", "-m", "theirs"]);
+    sh(
+        &other,
+        &["push", "-q", "--no-follow-tags", "origin", "main"],
+    );
+    let got = repo
+        .release(opts(), Answer::Yes, &mut Script::ready())
+        .unwrap();
+    assert_eq!(got.commit, old);
+}
+
+#[test]
+fn a_push_that_goes_somewhere_else_is_refused_or_shown() {
+    let repo = Repo::new("destination");
+    let fork = repo.base.join("fork.git");
+    sh(
+        &repo.base,
+        &["init", "-q", "--bare", fork.to_str().unwrap()],
+    );
+    let set = |args: &[&str]| {
+        sh(&repo.work, args);
+    };
+    let yes = Options {
+        yes: true,
+        ..opts()
+    };
+    let refused = |want: &str| {
+        let msg = refusal(repo.release(yes, Answer::Yes, &mut Script::ready()));
+        assert!(msg.contains(want), "{want}: {msg}");
+        assert!(sh(&repo.work, &["tag", "--list"]).is_empty(), "{msg}");
+    };
+    let push_url = "remote.origin.pushurl";
+
+    set(&["config", push_url, "git@github.com:someone/else.git"]);
+    refused("`origin` is someone/else");
+    set(&["config", "--unset-all", push_url]);
+
+    let rewrite = "url.git@github.com:someone/else.git.pushInsteadOf";
+    set(&["config", rewrite, "git@github.com:you/thing.git"]);
+    refused("`origin` is someone/else");
+    set(&["config", "--unset-all", rewrite]);
+
+    set(&["config", "--add", push_url, "git@github.com:you/thing.git"]);
+    set(&["config", "--add", push_url, fork.to_str().unwrap()]);
+    refused("2 push URLs");
+
+    // Not GitHub: never under `--yes`, and on a question it is named.
+    set(&["config", "--unset-all", push_url]);
+    set(&["config", push_url, fork.to_str().unwrap()]);
+    refused("not recognisably github.com/you/thing");
+    let msg = refusal(repo.release(opts(), Answer::CannotAsk, &mut Script::ready()));
+    assert!(msg.contains("fork.git") && !msg.contains("--yes"), "{msg}");
+    let got = repo.release(opts(), Answer::Yes, &mut Script::ready());
+    assert!(got.unwrap().pushed);
+}
+
+#[test]
+fn a_tag_of_another_version_is_never_made() {
+    let repo = Repo::new("version-tag");
+    let msg = refusal(repo.release_tag("v9.9.9", opts(), Answer::Yes, &mut Script::ready()));
+    assert!(msg.contains("only makes `v1.0.0`"), "{msg}");
+    assert!(sh(&repo.work, &["tag", "--list"]).is_empty());
+}
+
+#[test]
+fn a_release_is_not_done_while_its_workflow_runs() {
+    let repo = Repo::new("running");
+    let mut github = Script::ready();
+    github.runs = VecDeque::from([Runs::Running, Runs::Running]);
+    repo.release(opts(), Answer::Yes, &mut github).unwrap();
+    assert_eq!(github.asked, 3);
+}
+
+#[test]
+fn a_push_that_fails_leaves_no_tag_this_run_made() {
+    let repo = Repo::new("rejected");
+    let hook = repo.base.join("origin.git/hooks/pre-receive");
+    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let msg = refusal(repo.release(opts(), Answer::Yes, &mut Script::ready()));
+    assert!(msg.contains("removed again"), "{msg}");
+    assert!(sh(&repo.work, &["tag", "--list"]).is_empty());
+
+    // One the author made is theirs, and stays.
+    sh(&repo.work, &["tag", "--no-sign", TAG]);
+    let msg = refusal(repo.release(opts(), Answer::Yes, &mut Script::ready()));
+    assert!(msg.contains("still in this checkout"), "{msg}");
+    assert_eq!(sh(&repo.work, &["tag", "--list"]).trim(), TAG);
 }

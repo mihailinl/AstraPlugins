@@ -98,7 +98,7 @@ astra-plugin publish
 1. ローカルで実行できるすべての確認を行います（`--dry-run` はここまでです）。
 2. このバージョンのタグが `origin` になければ、確認を求めてから `HEAD` にタグを
    付け、そのタグだけをプッシュします。作業ツリーはクリーンで、`HEAD` は
-   プッシュ済みである必要があります。
+   `origin` にプッシュ済みである必要があります。
 3. GitHub Release とバンドルを待ちます（`--timeout <分>`、または `--no-wait`）。
 4. パネルの提出ページを開きます。例:
    https://astra.minice.ai/plugins/_/submit?repo=you/dice-roller&tag=v0.1.0

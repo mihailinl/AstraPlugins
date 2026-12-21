@@ -79,8 +79,14 @@ class TagPushAndGithubReads(unittest.TestCase):
         for arg in ('"--no-follow-tags"', '"--recurse-submodules=no"', '"-C"', '"refs/tags/{t}"'):
             self.assertFalse(crm.FORCE_PUSH.search(arg), arg)
 
+    def test_a_forced_refspec_is_seen_outside_the_argument_list(self):
+        for line in ('format!("+refs/tags/{t}")', 'format!("+{name}:{name}")'):
+            self.assertTrue(crm.FORCE_REFSPEC.search(line), line)
+        self.assertFalse(crm.FORCE_REFSPEC.search('git(root, &["update-ref", "-d", &name])'))
+
     def test_a_push_across_lines_is_seen(self):
-        self.assertTrue(crm.GIT_PUSH.search('git(root, &[\n    "push", "origin"])'))
+        found = crm.GIT_PUSH.search('git(root, &[\n    "push",\n    "--force", "origin"])')
+        self.assertTrue(found and crm.FORCE_PUSH.search(found[0]))
         self.assertFalse(crm.GIT_PUSH.search('"push" if on_indent => {}'))
 
 

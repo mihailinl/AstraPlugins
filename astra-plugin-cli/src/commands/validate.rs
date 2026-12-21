@@ -895,14 +895,7 @@ pub struct BindingReading {
 /// walking up to a `.git`, so an inherited `GIT_DIR` or `GIT_WORK_TREE` must not
 /// point the question at some other repository's objects.
 fn git_root(root: &Path, args: &[&str]) -> Result<std::process::Output> {
-    std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .env_remove("GIT_COMMON_DIR")
+    crate::git::command(root, args)
         .output()
         .context("could not run git")
 }

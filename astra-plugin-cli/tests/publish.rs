@@ -167,3 +167,27 @@ fn a_repo_other_than_origin_is_not_tagged_into() {
     assert_eq!(git(&dir, &["tag", "--list"]), "");
     remove(&dir);
 }
+
+/// Before the tag exists the same warning still stops, because the version is
+/// not spent yet.
+#[test]
+fn a_warning_stops_a_release_that_is_not_out_yet() {
+    let dir = plugin("warned-new");
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"chess\"\nversion = \"9.9.9\"\n",
+    )
+    .unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "drift"]);
+    git(&dir, &["push", "-q"]);
+    let out = astra_plugin(&dir, &["publish", ".", "--repo", "you/chess", "--yes"]);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_nothing_tagged(&dir);
+    remove(&dir);
+}

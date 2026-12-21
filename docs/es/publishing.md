@@ -98,7 +98,7 @@ Un solo comando, en este orden:
 1. ejecuta todas las comprobaciones que pueden correr en local (`--dry-run`
    ejecuta solo estas);
 2. si `origin` no tiene la etiqueta de esta versión, pregunta, etiqueta `HEAD` y
-   sube solo esa etiqueta. El árbol tiene que estar limpio y `HEAD` subido;
+   sube solo esa etiqueta. El árbol tiene que estar limpio y `HEAD` subido a `origin`;
 3. espera la Release de GitHub y sus paquetes (`--timeout <minutos>`, o
    `--no-wait`);
 4. abre la página de envío del panel, por ejemplo

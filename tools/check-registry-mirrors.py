@@ -1334,8 +1334,10 @@ GITHUB_WRITES = re.compile(r"\.(?:post|put|patch|delete|send|send_json|send_form
 
 #: The one file that pushes, and what it may never push with.
 RELEASE_RS = "src/commands/release.rs"
-GIT_PUSH = re.compile(r'&\[\s*"push"')
+GIT_PUSH = re.compile(r'&\[\s*"push"[^\]]*\]')
 FORCE_PUSH = re.compile(r'"(?:-f|-d|--force[a-z-]*|--delete|--mirror|--all|--tags|\+[^"]*)"')
+#: A refspec that forces, wherever in the file it is built.
+FORCE_REFSPEC = re.compile(r'"\+(?:refs/|\{)')
 
 #: Who asks a remote which refs it has: init-ci asks AstraPlugins for the
 #: workflow's tag, publish asks the author's `origin` for the release tag.
@@ -1674,7 +1676,11 @@ def rule_C26(fails: Fails) -> None:
     pushers = sorted(
         rel for rel, text in sources if GIT_PUSH.search(text) and not rel.endswith("_tests.rs")
     )
-    forced = sorted(set(FORCE_PUSH.findall(dict(sources).get(RELEASE_RS, ""))))
+    release = dict(sources).get(RELEASE_RS, "")
+    forced = sorted(
+        {arg for push in GIT_PUSH.findall(release) for arg in FORCE_PUSH.findall(push)}
+        | set(FORCE_REFSPEC.findall(release))
+    )
     fails.check(
         pushers == [RELEASE_RS] and not forced,
         f"C26 only {RELEASE_RS} pushes, and never by force, delete or wholesale",

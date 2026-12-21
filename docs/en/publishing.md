@@ -93,7 +93,7 @@ One command, in this order:
 
 1. runs every check that can run locally (`--dry-run` runs only these);
 2. if `origin` has no tag for this version, asks, then tags `HEAD` and pushes
-   that one tag. The tree must be clean and `HEAD` pushed;
+   that one tag. The tree must be clean and `HEAD` pushed to `origin`;
 3. waits for the GitHub Release and its bundles (`--timeout <minutes>`, or
    `--no-wait`);
 4. opens the panel's submission page, for example

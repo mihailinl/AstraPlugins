@@ -100,7 +100,7 @@ Ein Befehl, in dieser Reihenfolge:
    aus);
 2. wenn `origin` für diese Version keinen Tag hat, fragt er nach, taggt dann
    `HEAD` und pusht genau diesen Tag. Der Arbeitsbaum muss sauber und `HEAD`
-   gepusht sein;
+   nach `origin` gepusht sein;
 3. wartet auf das GitHub-Release und seine Bundles (`--timeout <Minuten>` oder
    `--no-wait`);
 4. öffnet die Einreichungsseite des Panels, zum Beispiel
