@@ -161,7 +161,7 @@
       "required": ["path", "sha256", "loader"],
       "additionalProperties": false,
       "properties": {
-        "path": { "type": "string" },
+        "path": { "type": "string", "description": "games-index-v1.md §2.1 `changes`: the [[game_files]] destination; below ${game} without the placeholder (<rel>), below ${game_root} with it (${game_root}/<rel>)." },
         "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "loader": { "enum": ["none", "allowlisted", "other"] }
       }

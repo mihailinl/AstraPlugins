@@ -291,7 +291,10 @@ Read the header comment in that file before the first run — it lists the one
 secret a maintainer has to create (`CARGO_REGISTRY_TOKEN`, for crates.io only,
 with `publish-new` and `publish-update` on this crate and on
 `astra-plugin-manifest`) and the order its crates.io job uploads in:
-`astra-plugin-sdk` already there, then the manifest crate, then this one.
+`astra-plugin-sdk` already there, then the manifest crate, then this one. The
+GitHub Release stays a draft until crates.io has this crate, so a refused token
+stops the release before anybody can see it: replace the secret and use «Re-run
+failed jobs».
 
 ## License
 
