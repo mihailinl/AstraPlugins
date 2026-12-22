@@ -11,8 +11,8 @@ All notable changes to this crate. Format roughly follows
 
 **This crate ships as binaries, from its own tag.** `cli-v<VERSION>` runs
 [`.github/workflows/release-cli.yml`](../.github/workflows/release-cli.yml),
-which builds linux-x64 (musl + gnu) and windows-x64 archives, attests them and
-publishes a GitHub Release — separately from the three SDKs, which ship together
+which builds linux-x64 (musl + gnu), windows-x64 and macos-arm64 archives,
+attests them and publishes a GitHub Release — separately from the three SDKs, which ship together
 from one `sdk-v<VERSION>` tag. Through `cli-v0.4.0` it was **not** on crates.io:
 the vendored `astra-plugin-manifest` crate was unpublished, and `cargo publish`
 refuses a path dependency's source. `cli-v0.5.0` published `astra-plugin-manifest`
@@ -28,9 +28,47 @@ and `cli-v0.2.1` was pushed 47 minutes later, on 2026-08-15; the paragraph was
 not part of either commit and stayed false for eight days, in the file an author
 reads to find out how to get the tool.
 
-## [Unreleased]
+## [0.6.0] — 2026-12-22
+
+### Compatibility changes — read before upgrading a script
+
+- **`astra-plugin publish` now does the release itself.** It runs the local checks, asks, tags
+  `HEAD` with the version's tag (`v1.2.3`; for a plugin in a subdirectory `<plugin id>-v1.2.3`,
+  or the tag prefix your release workflow names), pushes that one tag to `origin`, waits for the GitHub Release and its bundles (30 minutes, `--timeout <minutes>`),
+  and then submits. It never commits, never pushes a branch and never moves a published tag.
+  Without a terminal it changes nothing unless you pass `--yes`: it prints the commands and exits
+  non-zero. The tree must be clean and `HEAD` on a branch of `origin`.
+- **Submitting an already released version needs `HEAD` at its tag.** If `origin` has the tag at
+  another commit, `publish` refuses: `git fetch origin tag <tag> && git checkout <tag>`, or bump
+  the version.
+- **A version that is not released yet does not publish with warnings.** The checks are
+  `check --strict`. Once the tag is on `origin` only errors stop the submission.
+- **`publish` submits from the plugin's git repository, and `--repo` must name its `origin`.**
+  0.5 accepted `--repo owner/name` from any directory and beside any `origin`; `--dry-run` and
+  `--print-url` still do.
+- **`init-ci` writes a workflow you own**, not a call to ours: see "Changed" below. A workflow
+  that an older `init-ci` wrote keeps working.
+- **`--tag` must equal the version's own tag** whenever the tag is not on `origin` yet. `publish`
+  makes no other tag.
+- **`publish --notify` is gone**, as 0.5.0 announced: the registry finds a new tag by itself. A
+  script that passes it now gets an unknown-argument error. `--print-url` still only prints
+  the submission URL: it makes no tag, pushes nothing and does not wait.
 
 ### Added
+
+- **`publish --yes`, `--no-wait` and `--timeout <minutes>`.** `--no-wait` pushes the tag (or finds
+  it there) and goes on to the submission without waiting for the release or its workflow; it
+  also gets past a workflow that is parked, for example on an approval, once the release is out.
+- **A failed workflow leg is named.** When the release is public and a workflow run for the tag
+  failed, `publish` goes on, warns that a platform may be missing, and `--json` carries the run in
+  `failed_workflow_url` (`null` otherwise). `--json` also carries `commit`, `pushed_tag` and
+  `release_url`, and prints one document.
+- **One-line install** (`install.sh`, `install.ps1` at the repository root): the newest released
+  CLI for Linux x64, macOS arm64 or Windows x64, checked against `SHA256SUMS.txt`, into the
+  home directory, no `sudo`.
+- **A macOS arm64 release archive**, `astra-plugin-<version>-macos-arm64.tar.gz`.
+- **`doctor` reads a plugin in a subdirectory of a repository**, and accepts a release workflow
+  you own.
 
 - **AI providers: the two new model hints and the `max_tokens` opt-in.** `astra-plugin test`
   fails on a `reasoning_efforts` word Astra would ignore, read as Astra reads it (any case, a
@@ -69,7 +107,7 @@ reads to find out how to get the tool.
   rustls and webpki roots (no OpenSSL, so the musl and Windows builds are
   unchanged). C26 is narrowed rather than dropped: the HTTP client, the
   service addresses and the one credential variable are allowed in
-  `src/agent_key.rs` and nowhere else.
+  `src/agent_key.rs`, and the HTTP client also in `src/github.rs`, which watches a release.
 
 ### Changed
 

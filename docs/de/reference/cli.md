@@ -347,7 +347,6 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | Option | Beschreibung |
 |---|---|
 | `--dry-run` | Führt jede Prüfung aus, die die Registry ausführt und die lokal laufen kann, benennt die, die nur die Registry ausführen kann, und stoppt |
-| `--notify` | Nicht mehr nötig und in der nächsten Minor-Version entfernt: Die Registry bemerkt einen neuen Tag von selbst. Sagt das und öffnet dann dieselbe Einreichungsseite |
 | `--repo <REPO>` | Quell-Repository als `owner/name`. Default: das `origin`-Remote |
 | `--tag <TAG>` | Release-Tag. Default: das Tag-Prefix des Plugins plus seine Version |
 | `--print-url` | Gibt nur die URL der Einreichungsseite aus: keine Prüfungen, kein Tag, kein Push, kein Warten, kein Browser |

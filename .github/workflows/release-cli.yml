@@ -38,7 +38,11 @@ name: astra-plugin CLI release
 # `publish-update` alone, which this comment used to ask for, would refuse the
 # first run of each.
 #
-# While that secret does not exist the `crates-io` job runs, says so, and stops.
+# Without that secret, or with one crates.io refuses, `crates-io` fails and the
+# Release stays a draft. Until 0.6.0 a missing secret was a skip; since then
+# `init-ci` writes workflows that install this exact version from crates.io, so
+# a public Release without the crate would break every author who takes it. (In
+# a fork the job still says so and skips.)
 # It is deliberately NOT gated with `if: ${{ secrets.X != '' }}` — the secrets
 # context is unavailable in an `if`, and GitHub rejects such a workflow at parse
 # time, so the whole file would fail to load. The gate is a job-level `env:`
@@ -73,7 +77,7 @@ name: astra-plugin CLI release
 # runs `cargo publish --dry-run` for every crate this tree uploads, in this
 # order, on every pull request, and this job's preflight is the same script.
 #
-# ── WHY FOUR JOBS, AND WHY THE SPLIT IS EXACTLY HERE ───────────────────────
+# ── WHY FIVE JOBS, AND WHY THE SPLIT IS EXACTLY HERE ───────────────────────
 #
 # The same rule `plugin-release.yml` is built on: the job that runs code must
 # not hold a write token. `cargo build` executes the `build.rs` of every
@@ -85,10 +89,13 @@ name: astra-plugin CLI release
 # reads `Cargo.toml` as DATA with a TOML parser. `publish` moves bytes that
 # `build` produced and never executes one of them.
 #
-# `crates-io` is last, after the binaries exist and the Release is out, because
-# a crates.io publish is IRREVERSIBLE: a version can be yanked but never
-# replaced or deleted. A failed build must never leave a half-released version
-# that can only be apologised for.
+# `crates-io` runs once every binary is built, checksummed, attested and on the
+# DRAFT, because a crates.io publish is IRREVERSIBLE: a version can be yanked but
+# never replaced or deleted. `release` then makes the draft visible, and only
+# after crates.io has the crate. That order is the point: whatever fails before
+# the upload leaves nothing public, and what fails after it is one API call that
+# "Re-run failed jobs" repeats. Until 2026-12-22 the Release went out first, and
+# a refused upload left a public version nobody could `cargo install`.
 #
 # ── WHY THERE ARE TWO LINUX ARCHIVES ───────────────────────────────────────
 #
@@ -307,9 +314,10 @@ jobs:
               print(f"leg  {leg['target']:<15} {leg['runner']:<14} {leg['asset']}")
           PY
 
-      # Draft, so the assets are never visible half-uploaded. `publish` flips it
-      # live once every file is attached. `--verify-tag` refuses to invent a
-      # Release for a tag that is not really in the repository.
+      # Draft, so the assets are never visible half-uploaded. `release` flips it
+      # live once every file is attached and crates.io has the crate.
+      # `--verify-tag` refuses to invent a Release for a tag that is not really
+      # in the repository.
       - name: Create the draft Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -320,9 +328,9 @@ jobs:
           set -euo pipefail
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Reuse only a DRAFT. The draft is the property this step exists to
-            # provide — `publish` uploads four or five files one at a time and
-            # then un-drafts, so on an already-published Release those files
-            # appear one by one on a page people can already see, which is the
+            # provide — `publish` uploads four or five files one at a time, so on
+            # an already-published Release they would appear one by one on a page
+            # people can already see, which is the
             # half-uploaded state the comment above promises cannot happen.
             # A published Release at this tag is a human's doing or a previous
             # run's leftover, and either way overwriting it is not this
@@ -452,16 +460,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned by SHA: whoever moves a tag of either action would decide what is
+      # compiled into the binaries this workflow then checksums and attests.
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c  # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.rust-target }}
 
       # `astra-plugin-cli` depends on `astra-plugin-sdk`, whose build.rs compiles
       # `proto/plugin.proto` with tonic-build and shells out to a real `protoc`.
       # Without this the build dies in a dependency with a message about a
       # missing binary, which reads like a broken machine rather than a missing
-      # setup step. Same action and same pin as plugin-release.yml.
-      - uses: arduino/setup-protoc@v3
+      # setup step.
+      - uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b  # v3
         with:
           version: "27.x"
           repo-token: ${{ github.token }}
@@ -672,15 +683,15 @@ jobs:
           retention-days: 7
 
   # ───────────────────────────────────────────────────────────────────────────
-  # PUBLISH — checksum, attest, upload, un-draft. Holds the write token, runs
+  # PUBLISH — checksum, attest, upload to the draft. Holds the write token, runs
   # none of the code that was compiled above.
   # ───────────────────────────────────────────────────────────────────────────
   publish:
-    name: Publish
+    name: Assets on the draft
     needs: [plan, build]
     runs-on: ubuntu-24.04
     permissions:
-      contents: write      # create the Release and upload assets
+      contents: write      # upload assets to the draft Release
       id-token: write      # mint the OIDC token that makes signing keyless
       attestations: write  # store the attestation on GitHub
     steps:
@@ -780,7 +791,7 @@ jobs:
           # copy on the Release is for verifying offline, or from a mirror.
           cp "$BUNDLE" "dist/astra-plugin-${VERSION}.sigstore.jsonl"
 
-      - name: Upload the assets and publish the Release
+      - name: Upload the assets to the draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -820,10 +831,8 @@ jobs:
           print(f"{tag} carries exactly the {len(got)} planned file(s).")
           PY
 
-          gh release edit "$TAG" --draft=false
-          echo "Published $TAG"
           {
-            echo "### Released \`$TAG\`"
+            echo "### On the draft of \`$TAG\`"
             echo
             echo '```'
             cat dist/SHA256SUMS.txt
@@ -831,7 +840,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ───────────────────────────────────────────────────────────────────────────
-  # CRATES-IO — the last gate, because it is the only irreversible one.
+  # CRATES-IO — after every binary is on the draft, before anything is public.
   #
   # `cargo install astra-plugin-cli` will never be the primary install path (it
   # needs the toolchain this whole workflow exists to avoid), but it is the one
@@ -873,11 +882,10 @@ jobs:
           else
             echo "publish=false" >> "$GITHUB_OUTPUT"
             {
-              echo "### crates.io: skipped"
+              echo "### crates.io: no token"
               echo
               echo "No \`CARGO_REGISTRY_TOKEN\` repository secret, so nothing was"
-              echo "published to crates.io. The binary archives on the Release are"
-              echo "unaffected and are the supported way to install this CLI."
+              echo "published to crates.io."
               echo
               echo "To enable it: Settings → Secrets and variables → Actions →"
               echo "New repository secret, named \`CARGO_REGISTRY_TOKEN\`, holding a"
@@ -885,6 +893,10 @@ jobs:
               echo "\`astra-plugin-manifest\`, with \`publish-new\` and"
               echo "\`publish-update\`. The note at the top of this file says why both."
             } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$GITHUB_REPOSITORY" = "mihailinl/AstraPlugins" ]; then
+              echo "::error::no CARGO_REGISTRY_TOKEN: the Release stays a draft. Add the secret and use Re-run failed jobs."
+              exit 1
+            fi
           fi
 
       - uses: actions/checkout@v4
@@ -892,13 +904,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # Pinned by commit SHA, unlike the rest of this repository's workflows, and
-      # only in this job: `@stable` is a mutable *branch* on dtolnay's
-      # repository and `@v3` a mutable branch on arduino's, so whoever controls
-      # either can change what runs here. Everywhere else that costs a build;
-      # here it would run beside a live crates.io publish token. Pinning by SHA
-      # means `rust-toolchain` can no longer read the toolchain out of the ref
-      # name, so it is named explicitly.
+      # Pinned by commit SHA, as in `build` above: `@stable` is a mutable *branch*
+      # on dtolnay's repository and `@v3` a mutable branch on arduino's, so
+      # whoever controls either can change what runs here, beside a live
+      # crates.io publish token. Pinning by SHA means `rust-toolchain` can no
+      # longer read the toolchain out of the ref name, so it is named explicitly.
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c  # stable
         if: steps.gate.outputs.publish == 'true'
         with:
@@ -1000,3 +1010,45 @@ jobs:
             fi
             exit $rc
           fi
+
+      # The Release becomes public after this job, and from then on authors'
+      # workflows ask crates.io for exactly this version.
+      - name: wait for the index to carry astra-plugin-cli
+        if: steps.gate.outputs.publish == 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          for i in $(seq 1 60); do
+            if cargo info "astra-plugin-cli@${VERSION}" >/dev/null 2>&1; then
+              echo "ok   crates.io index has astra-plugin-cli ${VERSION} (after ${i} tries)"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "FAIL astra-plugin-cli ${VERSION} did not appear in the index" >&2
+          echo "     It IS published. Use Re-run failed jobs once the index catches up." >&2
+          exit 1
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # RELEASE — make the draft visible. The last job, and the only one that shows
+  # anything to a person: `needs` holds it until crates.io has the crate.
+  # ───────────────────────────────────────────────────────────────────────────
+  release:
+    name: Publish the Release
+    needs: [plan, publish, crates-io]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write      # un-draft the Release
+    steps:
+      - name: Un-draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --draft=false
+          echo "Published $TAG"
+          echo "### Released \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
