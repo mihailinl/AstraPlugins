@@ -43,8 +43,9 @@ reads to find out how to get the tool.
   the version.
 - **A version that is not released yet does not publish with warnings.** The checks are
   `check --strict`. Once the tag is on `origin` only errors stop the submission.
-- **`publish` runs inside the plugin's git repository, and `--repo` must name its `origin`.**
-  0.5 accepted `--repo owner/name` from any directory and beside any `origin`.
+- **`publish` submits from the plugin's git repository, and `--repo` must name its `origin`.**
+  0.5 accepted `--repo owner/name` from any directory and beside any `origin`; `--dry-run` and
+  `--print-url` still do.
 - **`init-ci` writes a workflow you own**, not a call to ours: see "Changed" below. A workflow
   that an older `init-ci` wrote keeps working.
 - **`--tag` must equal the version's own tag** whenever the tag is not on `origin` yet. `publish`
@@ -106,7 +107,7 @@ reads to find out how to get the tool.
   rustls and webpki roots (no OpenSSL, so the musl and Windows builds are
   unchanged). C26 is narrowed rather than dropped: the HTTP client, the
   service addresses and the one credential variable are allowed in
-  `src/agent_key.rs` and nowhere else; `src/github.rs` uses the same client to watch a release.
+  `src/agent_key.rs`, and the HTTP client also in `src/github.rs`, which watches a release.
 
 ### Changed
 
