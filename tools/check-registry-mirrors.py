@@ -480,13 +480,11 @@ CALLER = re.compile(r"plugin-release\.yml@([0-9a-fA-F]{7,40})")
 #: page that loses its pin altogether passes all three, and these are what
 #: notices.
 #:
-#: The first three are the real counts at the commit that added this file.
-#: `FLOOR_DOCS_TOTAL` is deliberately not 7: the pin survives three times per
-#: locale — two `output` transcripts and the `uses:` example — and a floor of
-#: 7 is also what six deleted locales would leave.
+#: The count is the real one at the commit that added this file. There were two
+#: more, over the pins the author docs quoted: the one-page publishing path
+#: quotes none, so there is nothing there to lose. Legs 1 to 3 still read every
+#: file, and hold any pin a page states again.
 FLOOR_CALLERS = 6          # .github/workflows/release-*.yml
-FLOOR_DOCS_USES = 7        # the `uses:` example, one per locale
-FLOOR_DOCS_TOTAL = 21      # every documented occurrence of the pinned commit
 
 #: The odd one out, and it is a floor on the MACHINERY, not on the content:
 #: the real total is 52 and would be a fourth copy of four numbers that already
@@ -767,17 +765,6 @@ def rule_C24(fails: Fails) -> None:
     )
 
     # ── the floors ───────────────────────────────────────────────────────────
-    docs_uses = sum(
-        1
-        for path, text in files
-        if path.startswith("docs/")
-        for line in text.splitlines()
-        for m in CALLER.finditer(line)
-        if sha.startswith(m.group(1).lower())
-    )
-    docs_total = sum(
-        text.count(sha) for path, text in files if path.startswith("docs/")
-    )
     fails.check(
         callers >= FLOOR_CALLERS,
         f"C24 floor: {callers} caller workflow(s) pin the tag (>= {FLOOR_CALLERS})",
@@ -786,21 +773,6 @@ def rule_C24(fails: Fails) -> None:
         "Fewer callers than this means one stopped being checked, not that one was\n"
         "fixed.",
     )
-    fails.check(
-        docs_uses >= FLOOR_DOCS_USES,
-        f"C24 floor: {docs_uses} documented `uses:` example(s) (>= {FLOOR_DOCS_USES})",
-        "One per locale. A locale whose example lost its pin teaches an author to\n"
-        "write a workflow reference with no SHA in it.",
-    )
-    fails.check(
-        docs_total >= FLOOR_DOCS_TOTAL,
-        f"C24 floor: {docs_total} documented occurrence(s) of the pin "
-        f"(>= {FLOOR_DOCS_TOTAL})",
-        "The transcripts and the example, in seven locales. This floor is what\n"
-        "notices a locale quietly losing the number the page tells the reader to\n"
-        "compare against.",
-    )
-
     for e in exemptions:
         want = int(e["min"])
         fails.check(
@@ -4267,7 +4239,7 @@ def rule_C29(fails: Fails) -> None:
         f"C29 docs/en carries a keyed table row for every live name ({live - len(missing)}/{live})",
         "no row whose first cell is:\n  " + "\n  ".join(missing) + "\n"
         "From the cutover an author meets each of these in the panel; the author docs\n"
-        "(docs/en/5-publish/get-listed.md) explain each one in a table row that leads with\n"
+        "(docs/en/publishing.md) explain each one in a table row that leads with\n"
         "the name, and docs/tools/mirror.py carries that row to every locale.",
     )
     fails.check(not retired_present, "C29 docs/en carries no row for a retired name",

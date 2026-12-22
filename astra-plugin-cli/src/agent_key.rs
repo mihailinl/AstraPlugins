@@ -64,7 +64,7 @@ const MINTED_SCHEMA: &str = "astra.plugins.panel-binding-minted/1";
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Where the site keeps the author's keys, for the refusals that need one.
-pub const KEYS_DOCS_URL: &str = "https://github.com/mihailinl/AstraPlugins/blob/master/docs/en/5-publish/get-listed.md#give-an-agent-access";
+pub const KEYS_DOCS_URL: &str = "https://github.com/mihailinl/AstraPlugins/blob/master/docs/en/publishing.md#give-an-agent-access";
 
 // ── the secret ──────────────────────────────────────────────────────────────
 

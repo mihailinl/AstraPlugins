@@ -85,30 +85,35 @@ someone you are willing to run code from.
 
 ### 1. Get the CLI
 
-**Download a binary.** Release [`cli-v0.5.2`][rel] carries
-`astra-plugin-0.5.2-linux-x64-musl.tar.gz`,
-`astra-plugin-0.5.2-linux-x64-gnu.tar.gz`,
-`astra-plugin-0.5.2-windows-x64.zip`, `SHA256SUMS.txt` and
-`astra-plugin-0.5.2.sigstore.jsonl`. No toolchain:
+**One line.** `curl -fsSL https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.sh | sh`
+on Linux x64 or macOS arm64, `irm https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.ps1 | iex`
+on Windows.
+
+**Or download by hand.** Release [`cli-v0.6.0`][rel] carries
+`astra-plugin-0.6.0-linux-x64-musl.tar.gz`,
+`astra-plugin-0.6.0-linux-x64-gnu.tar.gz`,
+`astra-plugin-0.6.0-macos-arm64.tar.gz`,
+`astra-plugin-0.6.0-windows-x64.zip`, `SHA256SUMS.txt` and
+`astra-plugin-0.6.0.sigstore.jsonl`. No toolchain:
 
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.5.2/astra-plugin-0.5.2-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.5.2/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt    # …-musl.tar.gz: OK
-tar xzf astra-plugin-0.5.2-linux-x64-musl.tar.gz
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
 ```
 
 Take **musl** on any Linux: the gnu build needs glibc 2.39 or newer, which
 Ubuntu 22.04, Debian 12 and RHEL 9 do not have, while the musl build is
 `static-pie` and needs no libc. `--ignore-missing` is not optional —
-`SHA256SUMS.txt` lists all three archives, so without it `sha256sum` exits 1
-over the two you did not download. To check who built it rather than only that
+`SHA256SUMS.txt` lists all four archives, so without it `sha256sum` exits 1
+over the three you did not download. To check who built it rather than only that
 the bytes match, `gh attestation verify <archive> --bundle
-astra-plugin-0.5.2.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow
+astra-plugin-0.6.0.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow
 mihailinl/AstraPlugins/.github/workflows/release-cli.yml`; it is silent and
 exits `0` on success.
 
-There is no macOS or ARM archive yet — install from crates.io or build from
+There is no ARM Linux or Intel Mac archive — install from crates.io or build from
 source there.
 
 **Or from crates.io**, from 0.5.0 on: `cargo install astra-plugin-cli --locked`.
@@ -118,7 +123,7 @@ Through 0.4.0 it did not work: the CLI depended on its vendored
 crates.io. `cli-v0.5.0` uploaded `astra-plugin-manifest` 0.1.0 first and the
 CLI after it.
 
-[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.5.2
+[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.6.0
 
 **Or build from source** — one line, no clone:
 
@@ -133,7 +138,7 @@ astra-plugin --version          # astra-plugin <version>
 chose.
 
 **On a source build, do not read the build's health off that number.** A
-downloaded `0.5.2` binary is built from the `cli-v0.5.2` tag and has the fix
+downloaded `0.6.0` binary is built from the `cli-v0.6.0` tag and has the fix
 below. `init-ci` used to pin an
 annotated tag's object SHA instead of the commit it names, so every first
 release died with `invalid value workflow reference` before a job started
@@ -162,15 +167,13 @@ cargo install --path AstraPlugins/astra-plugin-cli --locked
 A bare `git clone` checks out `master`, and `master` carries the current CLI —
 there is no branch you need to know about.
 
-Building from source needs Rust 1.85+ **and `protoc` on PATH** — the CLI depends on
+Building from source needs Rust 1.88+ **and `protoc` on PATH** — the CLI depends on
 `astra-plugin-sdk`, whose `build.rs` compiles `proto/plugin.proto` with
 tonic-build, which calls an external `protoc`. `apt install protobuf-compiler` /
 `pacman -S protobuf` / `brew install protobuf` / `winget install
 Google.Protobuf`.
 
-Every crate here is `edition = "2024"`, so the floor is whatever Rust first
-supported that edition — 1.85. No crate declares a `rust-version`, and CI builds
-on `stable`, so that is the only bound that is actually enforced. The installed
+The CLI declares `rust-version = "1.88"`, which its dependencies set. The installed
 binary is called `astra-plugin`, not `astra-plugin-cli`.
 
 Longer version, including what to do when it does not work:
@@ -231,84 +234,17 @@ astra-plugin doctor       # why won't it start: toolchains, daemon, entry point,
 `dev` talks to the daemon on the port it wrote to `<config>/daemon.port`,
 defaulting to `127.0.0.1:32000`.
 
-### 4. Release
-
-**Publishing a plugin means one specific thing: a tagged release that GitHub's
-CI builds and attests, plus one submission in the panel, ever.** Pushing your source to
-GitHub is not publishing. Sending someone a zip is not publishing. Asking a
-maintainer to build your plugin is not publishing. The registry pins your plugin
-by the digest of the exact file a user downloads and reads GitHub's build
-attestation to learn which workflow, at which commit, in which repository
-produced those bytes — and a file you built on your laptop carries neither.
-
-You write no YAML.
+### 4. Publish
 
 ```bash
-astra-plugin init-ci      # writes .github/workflows/release.yml, pinned by commit SHA
-astra-plugin version 0.2.0
-git commit -am "release 0.2.0"
-git tag v0.2.0 && git push --tags
+astra-plugin init-ci                     # once: a release workflow you own
+astra-plugin init-ci --binding <token>   # once: ties the repository to your Minice account
+astra-plugin publish                     # tags, waits for the release, opens the submission page
 ```
 
-The tag starts your `release.yml`, which calls the reusable
-[`plugin-release.yml`](.github/workflows/plugin-release.yml) in this repository —
-on `master`, released as the tag `plugin-release/v1`, which `init-ci` resolves
-and pins by commit SHA. That workflow builds one `.astraplugin` per platform,
-creates the GitHub Release and has GitHub **attest** each asset, so anyone can
-run
-
-```bash
-gh attestation verify <file>.astraplugin --repo <owner>/<repo> --signer-workflow mihailinl/AstraPlugins/.github/workflows/plugin-release.yml
-```
-
-and learn which repository and commit produced that exact file, and that this
-repository's `plugin-release.yml` built it. `--signer-workflow` is not
-optional: the signer is the shared workflow, not your repository, so without
-it a good file fails with `Error: verifying with issuer "sigstore.dev"`. It
-does not prove the code is safe.
-
-### 5. Get listed — once, ever
-
-**First, bind the repository to your Minice account.** Sign in at
-https://astra.minice.ai/plugins with the account that will publish, mint a
-binding token for your repository, and let the CLI write it:
-
-```bash
-astra-plugin init-ci --binding <token>   # writes .well-known/astra-plugin-owner
-git add .well-known && git commit -m "Bind this repository" && git push
-```
-
-The attestation proves which repository built the bundle; the binding says which
-account speaks for that repository, so a stranger cannot list someone else's
-plugin and own its updates. Skip it and the first answer is `B_UNBOUND`. The
-token is public and authenticates no release: never merge a binding line you did
-not mint. Full explanation:
-[Get listed — Bind your repository](docs/en/5-publish/get-listed.md#bind-your-repository).
-
-Then:
-
-```bash
-astra-plugin check --tag v0.1.0  # reads the binding line from the tag, as the registry will
-astra-plugin publish --dry-run   # every registry check that can run locally
-astra-plugin publish             # opens the panel's submission page, prefilled
-```
-
-`publish` uploads nothing and holds no credential: the submission carries only
-`owner/repo` and a tag, and you submit it in the panel, signed in. The registry
-reads your GitHub Release, verifies every asset from scratch, and lists it at
-once, marked as not reviewed by Astra moderators until one reviews that version.
-An agent can do the binding and the submission for you with an agent key you
-create on the Minice site — those two steps and nothing else; see
-[Give an agent access](docs/en/5-publish/get-listed.md#give-an-agent-access).
-After that, a new tag is the whole release — the registry detects it by itself,
-and the panel shows its state. Astra then installs from **your** GitHub Release,
-with the digest pinned by the index.
-
-There is no `astra-plugin login`. Nothing in this toolchain asks you for a
-credential.
-
-**→ [The whole journey in one page](docs/en/publishing.md)**, from an empty
-directory to a listed plugin, with every command and its output.
+**→ [Publishing a plugin](docs/en/publishing.md)** is the whole path on one page:
+the install line, what `publish` does, what the registry refuses and how to fix
+it, and how to let an agent do it.
 
 ---
 
@@ -320,7 +256,7 @@ directory to a listed plugin, with every command and its output.
 | `astra-plugin-sdk` (PyPI) | 0.6.7 | 0.6.6 | `pip install "astra-plugin-sdk>=0.6,<0.7"` |
 | `astra-plugin-sdk` (npm) | 0.7.6 | 0.7.5 | `npm install astra-plugin-sdk` |
 | `astra-plugin-macros` (crates.io) | 0.7.8 | 0.7.7 | arrives with the SDK |
-| `astra-plugin-cli` (crates.io) | 0.6.0 | 0.5.2; binaries released as [`cli-v0.5.2`](https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.5.2) (linux-x64 musl + gnu, windows-x64) | `cargo install astra-plugin-cli --locked`, or download an archive |
+| `astra-plugin-cli` (crates.io) | 0.6.0 | 0.6.0; binaries released as [`cli-v0.6.0`](https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.6.0) (linux-x64 musl + gnu, macos-arm64, windows-x64) | `cargo install astra-plugin-cli --locked`, or download an archive |
 
 **This column said npm was one publish behind for a month after it was not.**
 `sdk-v0.7.1` published `astra-plugin-macros` and `astra-plugin-sdk` to crates.io

@@ -186,7 +186,7 @@ pub struct InitCiOptions<'a> {
 /// `init-ci --binding` prints it. `the_printed_docs_anchors_exist` holds the
 /// anchor to a heading that exists in `docs/en`, so a renamed heading is a red
 /// test rather than a dead link printed to every author who binds.
-pub const BINDING_DOCS_URL: &str = "https://github.com/mihailinl/AstraPlugins/blob/master/docs/en/5-publish/get-listed.md#bind-your-repository";
+pub const BINDING_DOCS_URL: &str = "https://github.com/mihailinl/AstraPlugins/blob/master/docs/en/publishing.md#bind-your-repository";
 
 /// `init-ci --binding <token>`: FLOW-49 and FLOW-50, and nothing else.
 ///
@@ -1374,7 +1374,7 @@ mod tests {
     /// token alive for ever — the wording ID-16 was changed to rule out.
     #[test]
     fn the_expiry_sentence_says_when_the_rule_is_applied() {
-        let page = docs_en("5-publish/get-listed.md");
+        let page = docs_en("publishing.md");
         let start = page.find("## Bind your repository").expect("the binding section");
         let end = page[start + 3..].find("\n## ").map_or(page.len(), |i| start + 3 + i);
         let section = &page[start..end];

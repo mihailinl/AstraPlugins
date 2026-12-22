@@ -25,26 +25,12 @@ Es gibt hier zwei Wege, und alles auf dieser Seite gehört zu einem von beiden.
 
 ## Ein Plugin veröffentlichen
 
-**Veröffentlichen ist ein getaggtes Release, das GitHubs CI baut und bezeugt
-(attestiert), plus eine einzige Listing-Anfrage, ein einziges Mal.** Den
-Quellcode auf GitHub zu pushen ist kein Veröffentlichen; jemandem ein Zip zu
-schicken ist kein Veröffentlichen; einen Maintainer zu bitten, dein Plugin zu
-bauen, ist kein Veröffentlichen. Die Registry pinnt dein Plugin über den Digest
-genau der Datei, die ein Nutzer herunterlädt, und liest GitHubs
-Build-Attestation, um zu erfahren, welcher Workflow, welcher Commit und welches
-Repository diese Bytes erzeugt haben — und eine auf deinem Laptop gebaute Datei
-trägt keines von beidem.
+**Veröffentlichen heißt: ein Tag in deinem öffentlichen GitHub-Repository mit den gebauten Bundles am GitHub-Release, plus eine einzige Einreichung.** Den Quellcode zu pushen oder jemandem ein Bundle zu schicken veröffentlicht nichts.
 
 | | |
 |---|---|
 | **[Ein Plugin veröffentlichen](publishing.md)** | **Der ganze Weg auf einer Seite: leeres Verzeichnis bis gelistetes Plugin, jeder Befehl mit seiner Ausgabe. Hier anfangen.** |
 | [Die CLI installieren](install-cli.md) | Lade ein vorgebautes `astra-plugin` herunter und verifiziere es, oder baue aus dem Quellcode. Nicht `cargo install` — das kann nicht funktionieren, und hier steht warum |
-
-Die drei Stufen einzeln, falls gewünscht:
-
-1. [Mit CI veröffentlichen](5-publish/release-with-ci.md) — `astra-plugin init-ci`, dann ein Tag. GitHub baut das Bundle und bezeugt es.
-2. [Gelistet werden](5-publish/get-listed.md) — eine Einreichung, einmal, für immer. Danach laufen Releases ohne weiteres Zutun.
-3. Nutzer installieren aus Astra heraus, mit dem über den Digest gepinnten Artefakt.
 
 Es gibt zwei weitere Wege, ein Plugin auf eine Maschine zu bringen. **Keiner
 davon ist Veröffentlichen.** Beide richten sich an Entwickler, beide kosten

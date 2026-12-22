@@ -6,16 +6,13 @@
 beschreibt den Import eines Bundles, das außerhalb des Kanals ankam — ein
 Kollege hat es geschickt, du hast es selbst gebaut, ein Release ist noch
 nicht gelistet. So werden Plugins nicht installiert;
-[das ist der Store](get-listed.md), wo das Artefakt über den Digest
+[das ist der Store](../publishing.md), wo das Artefakt über den Digest
 gepinnt wird und Verifikationsfehler harte Blockaden sind.
 
 > **Jemandem diese Datei zu geben ist nicht, dein Plugin zu veröffentlichen.**
-> Ein von dir gebautes und verschicktes Bundle trägt keine
-> Build-Attestation und keinen Registry-Eintrag, installiert also auf einer
-> reduzierten Stufe auf genau der einen Maschine, an die du es geschickt
-> hast, und erreicht niemanden sonst. Veröffentlichen ist ein getaggtes
-> Release, das die CI baut und bezeugt, plus eine einzige Listing-Anfrage —
-> [der ganze Weg ist eine Seite](../publishing.md).
+> Sie erreicht genau die eine Maschine, an die du sie geschickt hast, auf einer
+> reduzierten Stufe, und niemanden sonst. Siehe
+> [Ein Plugin veröffentlichen](../publishing.md).
 
 ## Was es ist
 

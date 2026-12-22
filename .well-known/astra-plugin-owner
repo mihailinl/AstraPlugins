@@ -12,5 +12,5 @@ astra-binding: mgNpHROZdagbHZd0Yg36bH9fnFrZW8bEfQrLfi9J9D0
 # The login below is what the registry read before the cutover. It is ignored
 # now and harmless; `init-ci --binding` keeps it.
 #
-# See docs/en/5-publish/get-listed.md § "Bind your repository".
+# See docs/en/publishing.md § "Bind your repository".
 mihailinl

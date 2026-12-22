@@ -6,10 +6,8 @@
 > plugin. It is behind an explicit opt-in, and the opt-in lowers the bar for
 > **every** plugin on the machine, not just yours.
 >
-> Users install from inside Astra. Authors publish with
-> [`init-ci` and a tag](release-with-ci.md) and then
-> [get listed once](get-listed.md) — [the whole journey is one
-> page](../publishing.md).
+> Users install from inside Astra. To publish, see
+> [Publishing a plugin](../publishing.md).
 >
 > Telling someone to clone your repository and sideload it is not publishing.
 > It asks them to run unsigned code as themselves, and it reaches exactly the
@@ -127,12 +125,8 @@ one line: `astra-plugin dev`.
 
 ## When you are done developing
 
-Nothing about this path produces something another person can install. To ship:
-
-1. [`astra-plugin init-ci`](release-with-ci.md), then a tag — CI builds and
-   attests it;
-2. [`astra-plugin publish`](get-listed.md) — once, ever;
-3. users install it from inside Astra, with the digest pinned.
+Nothing about this path produces something another person can install. To ship,
+see [Publishing a plugin](../publishing.md).
 
 Turning `allow_unsigned_plugins` back off when you are not developing is worth
 the two clicks.

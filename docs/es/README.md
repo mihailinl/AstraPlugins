@@ -26,25 +26,12 @@ Aquí hay dos recorridos, y todo en esta página pertenece a uno de los dos.
 
 ## Publicar un plugin
 
-**Publicar es un release etiquetado que la CI de GitHub compila y certifica
-(attest), más una única solicitud de listado, una sola vez.** Subir tu código
-fuente a GitHub no es publicar; enviarle a alguien un zip no es publicar;
-pedirle a un mantenedor que compile tu plugin no es publicar. El registro fija
-tu plugin por el digest exacto del archivo que descarga un usuario, y lee la
-attestation de compilación de GitHub para saber qué workflow, qué commit y qué
-repositorio produjeron esos bytes — y un archivo compilado en tu portátil no
-tiene ninguno de los dos.
+**Publicar es una etiqueta en tu repositorio público de GitHub con los paquetes compilados en su Release de GitHub, más un único envío.** Subir el código fuente, o mandarle un paquete a alguien, no es publicar.
 
 | | |
 |---|---|
 | **[Publicar un plugin](publishing.md)** | **Todo el recorrido en una sola página: de directorio vacío a plugin listado, cada comando con su salida. Empieza aquí.** |
 | [Instalar la CLI](install-cli.md) | Descarga un `astra-plugin` precompilado y verifícalo, o compílalo desde el código fuente. No `cargo install` — eso no puede funcionar, y aquí se explica por qué |
-
-Las tres etapas por separado, si prefieres verlas una a una:
-
-1. [Publicar release con CI](5-publish/release-with-ci.md) — `astra-plugin init-ci`, y luego una etiqueta (tag). GitHub compila y certifica el paquete.
-2. [Conseguir el listado](5-publish/get-listed.md) — una sola solicitud, una vez, para siempre. Después, los releases no requieren intervención.
-3. Los usuarios instalan desde dentro de Astra, con el artefacto fijado por digest.
 
 Existen otras dos formas de llevar un plugin a una máquina. **Ninguna de las
 dos es publicar.** Ambas son para desarrolladores, ambas tienen un costo, y
