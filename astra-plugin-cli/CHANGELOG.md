@@ -28,13 +28,13 @@ and `cli-v0.2.1` was pushed 47 minutes later, on 2026-08-15; the paragraph was
 not part of either commit and stayed false for eight days, in the file an author
 reads to find out how to get the tool.
 
-## [0.6.0] — 2026-12-21
+## [0.6.0] — 2026-12-22
 
 ### Compatibility changes — read before upgrading a script
 
 - **`astra-plugin publish` now does the release itself.** It runs the local checks, asks, tags
-  `HEAD` with the version's tag (`v1.2.3`, or `<dir>-v1.2.3` in a monorepo), pushes that one tag
-  to `origin`, waits for the GitHub Release and its bundles (30 minutes, `--timeout <minutes>`),
+  `HEAD` with the version's tag (`v1.2.3`; for a plugin in a subdirectory `<plugin id>-v1.2.3`,
+  or the tag prefix your release workflow names), pushes that one tag to `origin`, waits for the GitHub Release and its bundles (30 minutes, `--timeout <minutes>`),
   and then submits. It never commits, never pushes a branch and never moves a published tag.
   Without a terminal it changes nothing unless you pass `--yes`: it prints the commands and exits
   non-zero. The tree must be clean and `HEAD` on a branch of `origin`.
@@ -43,6 +43,10 @@ reads to find out how to get the tool.
   the version.
 - **A version that is not released yet does not publish with warnings.** The checks are
   `check --strict`. Once the tag is on `origin` only errors stop the submission.
+- **`publish` runs inside the plugin's git repository, and `--repo` must name its `origin`.**
+  0.5 accepted `--repo owner/name` from any directory and beside any `origin`.
+- **`init-ci` writes a workflow you own**, not a call to ours: see "Changed" below. A workflow
+  that an older `init-ci` wrote keeps working.
 - **`--tag` must equal the version's own tag** whenever the tag is not on `origin` yet. `publish`
   makes no other tag.
 - **`publish --notify` is gone**, as 0.5.0 announced: the registry finds a new tag by itself. A
@@ -102,7 +106,7 @@ reads to find out how to get the tool.
   rustls and webpki roots (no OpenSSL, so the musl and Windows builds are
   unchanged). C26 is narrowed rather than dropped: the HTTP client, the
   service addresses and the one credential variable are allowed in
-  `src/agent_key.rs` and nowhere else.
+  `src/agent_key.rs` and nowhere else; `src/github.rs` uses the same client to watch a release.
 
 ### Changed
 
