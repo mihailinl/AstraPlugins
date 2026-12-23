@@ -337,7 +337,8 @@ jobs:
             # workflow's call to make.
             if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "true" ]; then
               echo "::error::Release $TAG already exists and is NOT a draft."
-              echo "::error::Refusing to publish into a live Release. Delete it (gh release delete $TAG) or pick a new version."
+              echo "::error::If this tag's own run failed after publishing, use Re-run failed jobs: this job passed there and is not repeated."
+              echo "::error::Otherwise pick a new version. Do not delete the Release: people may already have its files."
               exit 1
             fi
             echo "Draft Release $TAG already exists — reusing it."
@@ -1049,6 +1050,8 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release edit "$TAG" --draft=false
+          # --verify-tag: with the tag gone, GitHub would make a new one at the
+          # default branch's head, under a Release built from another commit.
+          gh release edit "$TAG" --draft=false --verify-tag
           echo "Published $TAG"
           echo "### Released \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
