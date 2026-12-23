@@ -496,25 +496,24 @@ fn find_bundles(dir: &Path, id: &str, version: &str) -> Vec<PathBuf> {
     out
 }
 
+/// The program that opens a URL on `os` (`std::env::consts::OS`), and the
+/// arguments before the URL.
+///
+/// Not `cmd /C start` on Windows: `cmd` ends the command at the first `&`, so
+/// the submit page opened with its first field and without the tag, and said
+/// nothing. `rundll32` gets the URL as one argument and no shell reads it.
+fn browser_opener(os: &str) -> (&'static str, &'static [&'static str]) {
+    match os {
+        "windows" => ("rundll32", &["url.dll,FileProtocolHandler"]),
+        "macos" => ("open", &[]),
+        _ => ("xdg-open", &[]),
+    }
+}
+
 fn open_in_browser(url: &str) -> Result<()> {
-    #[cfg(target_os = "windows")]
-    let mut cmd = {
-        let mut c = Command::new("cmd");
-        c.args(["/C", "start", ""]).arg(url);
-        c
-    };
-    #[cfg(target_os = "macos")]
-    let mut cmd = {
-        let mut c = Command::new("open");
-        c.arg(url);
-        c
-    };
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    let mut cmd = {
-        let mut c = Command::new("xdg-open");
-        c.arg(url);
-        c
-    };
+    let (program, before) = browser_opener(std::env::consts::OS);
+    let mut cmd = Command::new(program);
+    cmd.args(before).arg(url);
 
     let status = cmd
         .stdout(std::process::Stdio::null())
@@ -530,6 +529,23 @@ fn open_in_browser(url: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_shell_reads_the_url_on_any_system() {
+        assert_eq!(
+            browser_opener("windows"),
+            ("rundll32", &["url.dll,FileProtocolHandler"][..])
+        );
+        assert_eq!(browser_opener("macos"), ("open", &[][..]));
+        assert_eq!(browser_opener("linux"), ("xdg-open", &[][..]));
+        for os in ["windows", "macos", "linux", "freebsd"] {
+            let (program, _) = browser_opener(os);
+            assert!(
+                !["cmd", "powershell", "sh", "bash"].contains(&program),
+                "{os}: a shell would cut the URL at its first &"
+            );
+        }
+    }
 
     #[test]
     fn a_remote_that_is_not_github_is_named_without_its_token() {
