@@ -4,10 +4,10 @@
 
 协议世代 **1**。10 个服务，209 个 RPC。来源：
 [`proto/plugin.proto`](../../../proto/plugin.proto)，从 Astra 的
-`astra.proto` 生成出的一部分（`surface-sha256: dbc33503692b2052…`，
+`astra.proto` 生成出的一部分（`surface-sha256: 4696223ba7f048f3…`，
 即本页所讲述的面向插件主体的摘要），由
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) 固定为
-`sha256:cecf0d11e9114128…`。三个 SDK 中每一份 vendor 的拷贝都携带同样
+`sha256:b8fd5be5caf803d6…`。三个 SDK 中每一份 vendor 的拷贝都携带同样
 的哈希值；`tools/check-proto.sh` 就是用来确认这一点的。
 
 ## 三个面向插件的服务

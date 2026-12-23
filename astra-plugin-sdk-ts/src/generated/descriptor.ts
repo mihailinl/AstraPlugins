@@ -1998,7 +1998,8 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
                 "assistantFiles",
                 "builtinPhrase",
                 "codingChanges",
-                "codingRestored"
+                "codingRestored",
+                "assistantCard"
               ]
             }
           },
@@ -2134,6 +2135,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "codingRestored": {
               "type": "CodingRestoredEvt",
               "id": 38
+            },
+            "assistantCard": {
+              "type": "AssistantCardEvt",
+              "id": 39
             }
           }
         },
@@ -2187,6 +2192,127 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "rule": "repeated",
               "type": "ResultFileRef",
               "id": 3
+            }
+          }
+        },
+        "AssistantCardEvt": {
+          "oneofs": {
+            "card": {
+              "oneof": [
+                "weather",
+                "info"
+              ]
+            }
+          },
+          "fields": {
+            "messageId": {
+              "type": "string",
+              "id": 1
+            },
+            "callId": {
+              "type": "string",
+              "id": 2
+            },
+            "weather": {
+              "type": "WeatherCardMsg",
+              "id": 3
+            },
+            "info": {
+              "type": "InfoCardMsg",
+              "id": 4
+            }
+          }
+        },
+        "WeatherCardMsg": {
+          "fields": {
+            "place": {
+              "type": "string",
+              "id": 1
+            },
+            "symbol": {
+              "type": "string",
+              "id": 2
+            },
+            "tempC": {
+              "type": "double",
+              "id": 3
+            },
+            "feelsC": {
+              "type": "double",
+              "id": 4
+            },
+            "windMs": {
+              "type": "double",
+              "id": 5
+            },
+            "windFromDeg": {
+              "type": "double",
+              "id": 6
+            },
+            "humidityPercent": {
+              "type": "double",
+              "id": 7
+            },
+            "date": {
+              "type": "string",
+              "id": 8
+            },
+            "days": {
+              "rule": "repeated",
+              "type": "WeatherCardDayMsg",
+              "id": 9
+            },
+            "temperatureUnit": {
+              "type": "string",
+              "id": 10
+            },
+            "windSpeedUnit": {
+              "type": "string",
+              "id": 11
+            }
+          }
+        },
+        "WeatherCardDayMsg": {
+          "fields": {
+            "date": {
+              "type": "string",
+              "id": 1
+            },
+            "symbol": {
+              "type": "string",
+              "id": 2
+            },
+            "minC": {
+              "type": "double",
+              "id": 3
+            },
+            "maxC": {
+              "type": "double",
+              "id": 4
+            }
+          }
+        },
+        "InfoCardMsg": {
+          "fields": {
+            "title": {
+              "type": "string",
+              "id": 1
+            },
+            "text": {
+              "type": "string",
+              "id": 2
+            },
+            "source": {
+              "type": "string",
+              "id": 3
+            },
+            "pictureMimeType": {
+              "type": "string",
+              "id": 4
+            },
+            "pictureBase64": {
+              "type": "string",
+              "id": 5
             }
           }
         },
@@ -4728,10 +4854,6 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "GetWeatherForecast": {
               "requestType": "WeatherRequest",
               "responseType": "WeatherForecastResponse"
-            },
-            "DetectLocation": {
-              "requestType": "Empty",
-              "responseType": "DetectedLocationResponse"
             },
             "GetLocalWeather": {
               "requestType": "Empty",
@@ -7452,6 +7574,11 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "gateTier": {
               "type": "string",
               "id": 6
+            },
+            "reasoningRecommendedByMode": {
+              "keyType": "string",
+              "type": "string",
+              "id": 7
             }
           }
         },
@@ -7468,6 +7595,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "recommended": {
               "type": "bool",
               "id": 3
+            },
+            "supported": {
+              "type": "bool",
+              "id": 4
             }
           }
         },
@@ -8928,6 +9059,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "apiKeyLabel": {
               "type": "string",
               "id": 16
+            },
+            "secretIsPassword": {
+              "type": "bool",
+              "id": 17
             }
           }
         },
@@ -9122,22 +9257,6 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             },
             "today": {
               "type": "DayForecastEntry",
-              "id": 3
-            }
-          }
-        },
-        "DetectedLocationResponse": {
-          "fields": {
-            "lat": {
-              "type": "double",
-              "id": 1
-            },
-            "lon": {
-              "type": "double",
-              "id": 2
-            },
-            "city": {
-              "type": "string",
               "id": 3
             }
           }
@@ -9676,6 +9795,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "updateOwnerChange": {
               "type": "string",
               "id": 25
+            },
+            "installsBlocked": {
+              "type": "PluginRevocationMsg",
+              "id": 26
             }
           }
         },
