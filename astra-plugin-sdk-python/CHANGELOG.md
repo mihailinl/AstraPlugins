@@ -17,8 +17,13 @@ are removable in.
 
 ## [0.6.7] — unreleased
 
-Nothing yet. The version is open so that the next change has an entry to land under: couplings C4
-wants each CHANGELOG's newest entry to be the version its manifest names.
+### Changed
+
+- **A refusal your plugin raises itself is one warning in its log, with no traceback.** `BadArguments`,
+  `NotFound`, `Unauthorized`, `NotConfigured`, `RateLimited`, `Unavailable` and `Timeout` used to be
+  logged as errors with the whole stack, so a person reading the log saw a crash where the plugin had
+  said no on purpose. `InternalError`, and any other exception, is still an error with its stack. A
+  `detail=` you pass is still logged.
 
 ## [0.6.6] — 2026-12-18
 

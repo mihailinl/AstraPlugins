@@ -12,7 +12,18 @@ import sys
 
 import pytest
 
-from astra_plugin_sdk import NotConfigured, Plugin, RateLimited, action, tool
+from astra_plugin_sdk import (
+    BadArguments,
+    InternalError,
+    NotConfigured,
+    NotFound,
+    Plugin,
+    RateLimited,
+    Unauthorized,
+    Unavailable,
+    action,
+    tool,
+)
 from astra_plugin_sdk.testing import Harness
 
 
@@ -36,6 +47,23 @@ class _Breakable(Plugin):
     @tool("Raises BaseException directly")
     async def base(self):
         raise BaseException("not an Exception at all")
+
+    @tool("Refuses, the way a plugin means to")
+    async def refuses(self, kind: str):
+        raise {
+            "arguments": BadArguments,
+            "missing": NotFound,
+            "denied": Unauthorized,
+            "down": Unavailable,
+        }[kind](f"no: {kind}\nsecond line")
+
+    @tool("Refuses with a note for its author")
+    async def refuses_with_detail(self):
+        raise Unavailable("try later", detail="upstream answered 503")
+
+    @tool("Says the failure is its own")
+    async def internal(self):
+        raise InternalError("the index is corrupt")
 
     @tool("Needs configuration")
     async def needs_key(self):
@@ -111,6 +139,31 @@ def test_the_traceback_is_logged_and_not_sent_to_the_model(h, caplog):
     assert "Traceback" in caplog.text
     assert "raise RuntimeError" in caplog.text
     assert "Traceback" not in result.error
+
+
+@pytest.mark.parametrize("kind", ["arguments", "missing", "denied", "down"])
+def test_an_ordinary_refusal_is_one_log_line_without_a_traceback(h, caplog, kind):
+    with caplog.at_level(logging.DEBUG, logger="astra_plugin_sdk"):
+        result = h.call_tool("refuses", kind=kind)
+    assert not result.success
+    (record,) = [r for r in caplog.records if "failed" in r.getMessage()]
+    assert record.levelno == logging.WARNING
+    assert f"no: {kind} second line" in record.getMessage()
+    assert "\n" not in record.getMessage()
+    assert "Traceback" not in caplog.text
+
+
+def test_a_detail_the_author_wrote_is_still_logged(h, caplog):
+    with caplog.at_level(logging.WARNING, logger="astra_plugin_sdk"):
+        h.call_tool("refuses_with_detail")
+    assert "upstream answered 503" in caplog.text
+    assert "Traceback" not in caplog.text
+
+
+def test_an_internal_error_keeps_its_traceback(h, caplog):
+    with caplog.at_level(logging.ERROR, logger="astra_plugin_sdk"):
+        assert h.call_tool("internal").code == "INTERNAL"
+    assert "Traceback" in caplog.text
 
 
 def test_a_coded_failure_keeps_its_deep_link(h):
