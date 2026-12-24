@@ -197,15 +197,15 @@ pub fn run_full(opts: CheckOptions<'_>) -> Result<Verdict> {
     check_registry_ids(&manifest, &mut report);
     let binding = check_binding(dir, opts.tag, &mut report)?;
 
-    // Not among the errors `build` asks for: it looks into the bundle itself, which is the better
-    // answer (`refuse_absent_entry`).
+    // A note and no error: `check` runs before a build step that may write the script. `build` looks
+    // into the bundle itself and refuses (`refuse_absent_entry`).
     if let Some(script) = toml::from_str(&content)
         .ok()
         .and_then(|m| crate::commands::build::absent_start_file(&m, dir))
     {
-        report.errors.push(format!(
-            "[entry] starts {script}, and there is no such file. Installed, the plugin would never \
-             start. The path is relative to the plugin's folder."
+        report.notes.push(format!(
+            "[entry] starts {script}, and there is no such file. `build` refuses a plugin without \
+             it: installed, it would never start. The path is relative to the plugin's folder."
         ));
     }
 
@@ -2163,31 +2163,30 @@ label = "Sink"
 
     /// drinking-buddy, project-map and vrm-workshop were published without the script they start.
     #[test]
-    fn check_refuses_a_start_script_that_is_not_there() {
-        let verdict = |tag: &str, entry: &str, files: &[(&str, &str)]| {
+    fn check_names_a_start_script_that_is_not_there_and_still_passes() {
+        for (tag, args, files, absent) in [
+            ("start-py", r#"["-u", "main.py"]"#, &["main.py"][..], None),
+            ("start-py-none", r#"["-u", "main.py"]"#, &["src/main.py"], Some("main.py")),
+            ("start-pkg", r#"["-m", "uvicorn", "app:app"]"#, &[], None),
+            // `build` may be what writes it.
+            ("start-js", r#"["dist/index.js"]"#, &["package.json"], None),
+        ] {
             let dir = plugin_dir(tag, "start-file");
+            let command = if tag == "start-js" { "node" } else { "python" };
+            let entry = format!("[entry]\ncommand = \"{command}\"\nargs = {args}\n");
             let toml = std::fs::read_to_string(dir.join("plugin.toml")).unwrap();
             let mut toml: toml::Table = toml::from_str(&toml).unwrap();
-            toml.insert("entry".into(), toml::from_str::<toml::Table>(entry).unwrap().into());
+            toml.extend(toml::from_str::<toml::Table>(&entry).unwrap());
             std::fs::write(dir.join("plugin.toml"), toml::to_string(&toml).unwrap()).unwrap();
-            for (name, text) in files {
+            for name in files {
                 std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
-                std::fs::write(dir.join(name), text).unwrap();
+                std::fs::write(dir.join(name), "{}").unwrap();
             }
-            check_verdict(&dir, false, Gate::Check)
-        };
-        let main = "command = \"python\"\nargs = [\"-u\", \"main.py\"]";
-        let module = "command = \"python3.12\"\nargs = [\"-m\", \"src.plugin\"]";
-        let node = "command = \"node\"\nargs = [\"dist/index.js\"]";
-        assert_eq!(verdict("start-py", main, &[("main.py", "")]), Verdict::Pass);
-        assert_eq!(verdict("start-py-none", main, &[("src/main.py", "")]), Verdict::Fail);
-        assert_eq!(verdict("start-mod", module, &[("src/plugin.py", "")]), Verdict::Pass);
-        assert_eq!(verdict("start-mod-none", module, &[]), Verdict::Fail);
-        // Somebody else's package, and a script that `build` may write.
-        let uvicorn = "command = \"python\"\nargs = [\"-m\", \"uvicorn\", \"app:app\"]";
-        assert_eq!(verdict("start-pkg", uvicorn, &[]), Verdict::Pass);
-        assert_eq!(verdict("start-node", node, &[("package.json", "{}")]), Verdict::Pass);
-        assert_eq!(verdict("start-node-none", node, &[]), Verdict::Fail);
+            let manifest = toml::Value::Table(toml);
+            let found = crate::commands::build::absent_start_file(&manifest, &dir);
+            assert_eq!(found.as_deref(), absent, "{tag}");
+            assert_eq!(check_verdict(&dir, true, Gate::Check), Verdict::Pass, "{tag}");
+        }
     }
 
     /// `check`'s answer for a manifest the reserved keys refuse: an error, the

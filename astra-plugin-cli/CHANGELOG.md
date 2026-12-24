@@ -42,8 +42,8 @@ reads to find out how to get the tool.
 - **Private files stay out of `src/` too**, and out of a project without requirements.txt or
   pyproject.toml, which is packed as it stands: hidden files, and what git ignores when its name is
   that of a key or password. Hidden files stay out of `ui/` and `locales/` too. Until now `build` on the author's own machine packed `src/.env`.
-- `check` refuses a Python plugin whose `[entry]` starts a script that isn't there, as `build` does
-  since 0.6.1. A JavaScript file is left to `build`, which may be what writes it.
+- `check` has a note for a Python plugin whose `[entry]` starts a script that isn't there. `build`
+  refuses it since 0.6.1.
 - `[entry] args` are read as Python and Node read them: options and their values are not the script
   (`--import=./hook.mjs`, `-X dev`, `main.py -m models`), and `python3.12`, `bun` and `deno` count.
 - A folder of code that the plugin imports is packed without an `__init__.py` as well, and what the
