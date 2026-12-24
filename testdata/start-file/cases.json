@@ -32,6 +32,11 @@
     {"command": "bun", "args": ["run", "./index.ts"], "files": ["index.ts"], "missing": null},
     {"command": "bun", "args": ["run", "start"], "files": ["plugin.toml"], "missing": null},
     {"command": "bun", "args": ["--cwd", "app", "run", "main.ts"], "files": ["app/main.ts"], "missing": null},
+    {"command": "node", "args": [".", "settings.js"], "files": ["index.js"], "missing": null},
+    {"command": "node", "args": ["dist/index", "my.config.js"], "files": ["dist/index.js"], "missing": null},
+    {"command": "node", "args": ["-r", "dotenv/config.js", "."], "files": ["index.js"], "missing": null},
+    {"command": "node", "args": ["-e", "start()", "x.js"], "files": ["plugin.toml"], "missing": null},
+    {"command": "bun", "args": ["index.tsx", "theme.js"], "files": ["index.tsx"], "missing": null},
     {"command": "./bin/dice", "args": [], "files": ["bin/dice"], "missing": null}
   ]
 }

@@ -33,14 +33,15 @@ reads to find out how to get the tool.
 ### Fixed
 
 - **Where git cannot say what is ignored** (not installed, failing, no repository), files named like
-  a key stay out of the packed folders of a Python plugin: `*.pem`, `*.key`, `id_*`, `credentials*`,
-  and names with `secret` or `token`. Code is never judged by its name.
+  a key stay out of the packed folders of a Python plugin: `*.pem`, `*.key`, `*.pfx`, `*.p12`, `id_*`,
+  `credentials*`, and names with `password`, `secret` or `token`. Code is never judged by its name,
+  and neither is the program `[entry]` starts.
 - `build` asks git about the plugin's own repository inside a git hook too, and a repository inside
   an ignored folder stays out.
 - A Python module that is left out gets a warning, because a plugin that imports it does not start.
 - **Private files stay out of `src/` too**, and out of a project without requirements.txt or
   pyproject.toml, which is packed as it stands: hidden files, and what git ignores when its name is
-  that of a key or password. Until now `build` on the author's own machine packed `src/.env`.
+  that of a key or password. Hidden files stay out of `ui/` and `locales/` too. Until now `build` on the author's own machine packed `src/.env`.
 - `check` refuses a Python plugin whose `[entry]` starts a script that isn't there, as `build` does
   since 0.6.1. A JavaScript file is left to `build`, which may be what writes it.
 - `[entry] args` are read as Python and Node read them: options and their values are not the script
