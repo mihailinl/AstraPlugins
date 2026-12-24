@@ -24,10 +24,12 @@ from astra_plugin_sdk import limits, protocol, reserved
 from astra_plugin_sdk.auth import CapabilityAuthInterceptor, capability_auth_mode
 from astra_plugin_sdk.causality import CauseInterceptor
 from astra_plugin_sdk.invocation import invocation_from_request, set_invocation
+from astra_plugin_sdk.attachments import attachments_from_request, set_attachments
 from astra_plugin_sdk.capability_types import (
     ActionTypeDef,
-    AiModelInfo,
+    AiModelList,
     FieldDef,
+    ImageModelList,
     ToolDef,
     TriggerTypeDef,
     UiContribution,
@@ -51,10 +53,13 @@ from astra_plugin_sdk.music import (
     MusicRefusal,
     MusicSearchRequest,
 )
+from astra_plugin_sdk.native_widget import NativeWidgetPublisher, WidgetAction
 from astra_plugin_sdk.proto import plugin_pb2, plugin_pb2_grpc
 from astra_plugin_sdk.types import (
     AiCompleteRequest,
     AudioChunk,
+    ImageRequest,
+    ImageResponse,
     SttLoadState,
     SttLoadStatus,
     SttOptions,
@@ -63,6 +68,7 @@ from astra_plugin_sdk.types import (
     WebSearchResponse,
     coerce_ai_chunk,
     coerce_audio_chunk,
+    coerce_image_response,
     coerce_web_search_response,
 )
 
@@ -101,6 +107,15 @@ def _capabilities_from_env() -> list[str] | None:
     if raw is None:
         return None
     return [c.strip() for c in raw.split(",") if c.strip()]
+
+
+#: The options every capability server is built with: it receives messages up
+#: to ``limits.PLUGIN_MAX_MESSAGE_BYTES`` (64 MiB), where gRPC's default is
+#: 4 MiB. An `AiComplete` request to a model whose hints say `accepts_images`
+#: carries up to 20 MiB of pictures.
+CAPABILITY_SERVER_OPTIONS = (
+    ("grpc.max_receive_message_length", limits.PLUGIN_MAX_MESSAGE_BYTES),
+)
 
 
 def _accepts(func, name: str) -> bool:
@@ -171,6 +186,14 @@ class Plugin:
         #: What a ``music_provider`` plugin reports — ``self.music.publish(...)``.
         #: See :mod:`astra_plugin_sdk.music`.
         self.music = MusicPublisher()
+        #: What a ``native_widgets`` plugin draws on Astra's taskbar and island —
+        #: ``self.native_widgets.publish([Widget(...)])``, the whole set each
+        #: time. See :mod:`astra_plugin_sdk.native_widget`.
+        self.native_widgets = NativeWidgetPublisher()
+        #: The capability list this plugin registered with: the daemon's
+        #: statement, else what `_discover_capabilities` found. `None` until
+        #: `_run_async` registers — and for ever in the level-1 harness.
+        self._capabilities: list[str] | None = None
         #: Released to make `_run_async` return. Created BEFORE the capability
         #: server starts serving — see `_run_async`, which says why.
         self._stop_event: asyncio.Event | None = None
@@ -332,9 +355,16 @@ class Plugin:
         # Order matters: `guard` first, so an unauthenticated call is refused
         # before anything is bound for it. `CauseInterceptor` is a no-op on every
         # call that carries no invocation lease, which today is all of them.
+        #
+        # `options`: receive up to PLUGIN_MAX_MESSAGE_BYTES (64 MiB), not gRPC's
+        # 4 MiB default. An `AiComplete` request to a model whose hints say
+        # `accepts_images` carries up to 20 MiB of pictures, and the default
+        # would refuse the very request the hint asked for — RESOURCE_EXHAUSTED,
+        # before any hook ran.
         self._server = grpc.aio.server(
             futures.ThreadPoolExecutor(max_workers=4),
             interceptors=(guard, CauseInterceptor()),
+            options=CAPABILITY_SERVER_OPTIONS,
         )
         servicer = _CapabilityServicer(self)
         plugin_pb2_grpc.add_PluginCapabilityServiceServicer_to_server(servicer, self._server)
@@ -385,9 +415,17 @@ class Plugin:
             if declared_capabilities is not None
             else await self._discover_capabilities()
         )
+        # Before `register`: the daemon learns the port from it, so no call that
+        # reads this (`NativeWidgetSubscribe`) can arrive earlier.
+        self._capabilities = list(capabilities)
         print(f"Registering with capabilities: {capabilities}", flush=True)
 
-        response, host = await bootstrap.register(port, capabilities, auth_token)
+        response, host = await bootstrap.register(
+            port,
+            capabilities,
+            auth_token,
+            max_tokens_zero_is_default=await self._reads_max_tokens_zero_as_default(),
+        )
 
         # The protocol verdict comes BEFORE the generic refusal below: "your
         # plugin is too old for this Astra" is a different problem from "the
@@ -443,8 +481,21 @@ class Plugin:
         # Matches runner.rs (`plugin.is_client() && !token.is_empty()`) and
         # plugin.ts (`if (this.isClient())`).
         if self.is_client() and response.client_session_token:
-            from astra_plugin_sdk.daemon_client import DaemonClient
-            self.daemon = DaemonClient(daemon_addr, response.client_session_token)
+            import re
+            import warnings
+
+            from astra_plugin_sdk.daemon_client import DEPRECATION_MESSAGE, DaemonClient
+
+            # `DaemonClient` is deprecated for AUTHORS; the SDK still builds it
+            # so a plugin reading `self.daemon` behaves as before, and silences
+            # exactly its own construction's warning — not the author's.
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore",
+                    message=re.escape(DEPRECATION_MESSAGE),
+                    category=DeprecationWarning,
+                )
+                self.daemon = DaemonClient(daemon_addr, response.client_session_token)
             await self.daemon.connect()
             await self.on_daemon_client_ready(self.daemon)
             asyncio.create_task(self._chat_firehose_loop(self.daemon))
@@ -547,8 +598,8 @@ class Plugin:
 
         Only reached when the daemon did not pass `--capabilities`; the manifest
         is the real answer and this is the compatibility path. It is also why
-        `ai_provider` is decided by `ai_complete` being overridden rather than
-        by `ai_get_models` returning something: `AiGetModels` is deprecated and
+        `ai_provider` is decided by `ai_complete` being overridden and not only
+        by `ai_get_models` returning something: the model list is optional and
         defaults to empty, so a provider that implemented the hook that matters
         used to register without the capability that names it.
         """
@@ -562,13 +613,17 @@ class Plugin:
         langs = await self.stt_get_languages()
         if langs:
             caps.append("stt")
-        models, _ = await self.ai_get_models()
+        models = AiModelList.of(await self.ai_get_models()).models
         if models or _overrides(self, "ai_complete"):
             caps.append("ai_provider")
         if _overrides(self, "web_search"):
             caps.append("web_search")
+        if _overrides(self, "image_generate"):
+            caps.append("image_provider")
         if _overrides(self, "music_control"):
             caps.append("music_provider")
+        if _overrides(self, "native_widget_action"):
+            caps.append("native_widgets")
         action_types = await self.get_action_types()
         if action_types:
             caps.append("actions")
@@ -803,8 +858,60 @@ class Plugin:
         string (``""`` means the daemon did not say — distinct from ``"auto"``),
         and ``request.show_reasoning`` says whether anyone will read the
         ``AiChunk.thinking_delta`` chunks you emit.
+
+        ``request.max_tokens`` is the person's own limit, else 4096 — or ``0``
+        once `ai_max_tokens_zero_is_default` answers ``True``. **0 means "use
+        your provider's default limit": leave the field out of the upstream
+        request, never send 0** (an OpenAI-style API answers ``max_tokens: 0``
+        with a 400)::
+
+            body = {"model": request.model, "messages": messages}
+            if request.max_tokens:
+                body["max_tokens"] = request.max_tokens
         """
         raise NotImplementedError
+
+    def ai_max_tokens_zero_is_default(self) -> bool:
+        """Whether `ai_complete` reads ``request.max_tokens == 0`` as "use my
+        provider's default limit" and leaves the field out upstream. Return
+        ``True`` only once it does.
+
+        Sent once, at registration. With it, a request for which the person set
+        no limit arrives with ``max_tokens`` 0 and the reply can be as long as
+        the model allows — a whole file written through a tool call is not cut
+        at 4096 tokens. Without it (``False``, the default) such a request
+        arrives with 4096, as before. The SDK never answers ``True`` for you: a
+        plugin that forwards ``max_tokens`` as it is would send 0 upstream, and
+        an OpenAI-style API answers that with a 400. An Astra that predates this
+        ignores it and sends 4096.
+
+        An ``async def`` override is awaited. Only ``True`` itself opts in: any
+        other answer (``1``, ``"yes"``, ``None``) is read as ``False``.
+        """
+        return False
+
+    async def _reads_max_tokens_zero_as_default(self) -> bool:
+        """`ai_max_tokens_zero_is_default`'s answer, as the registration sends it.
+
+        Fails closed. ``bool()`` of the bare call would read an ``async def``
+        override's coroutine as ``True`` — whatever it returns — and the daemon
+        would then send 0 to a plugin that forwards it upstream: the 400 this
+        flag exists to avoid. So an awaitable is awaited, and only ``True``
+        itself opts in.
+        """
+        answer = self.ai_max_tokens_zero_is_default()
+        if inspect.isawaitable(answer):
+            answer = await answer
+        if answer is True:
+            return True
+        if answer is not False:
+            print(
+                f"ai_max_tokens_zero_is_default() returned {answer!r}, not True or "
+                "False; read as False, so this plugin keeps being sent max_tokens 4096",
+                file=sys.stderr,
+                flush=True,
+            )
+        return False
 
     async def web_search(
         self, request: WebSearchRequest
@@ -834,6 +941,52 @@ class Plugin:
         """
         raise NotImplementedError
 
+    # ── image_provider ──
+
+    async def image_generate(self, request: ImageRequest) -> "ImageResponse | bytes":
+        """Draw ONE picture. The whole of the ``image_provider`` capability.
+
+        Astra asks when the person chose this plugin as the image provider for
+        the assistant's ``generate_image`` tool, and first — before the
+        person's own image provider — while this plugin is the chat's AI
+        provider; only in a daemon built with ``plugin-provider-slots``. The
+        daemon saves and shows the picture, and checks it by its bytes: PNG,
+        JPEG or WEBP.
+
+            async def image_generate(self, request):
+                if not self.config.get("api_key"):
+                    return ImageResponse.refuse(
+                        ImageErrorCode.NOT_CONFIGURED, "no API key is set")
+                png = await self.client.draw(request.prompt, request.aspect_ratio)
+                return ImageResponse.drawn(png, caption="")
+
+        Return an :class:`~astra_plugin_sdk.types.ImageResponse`, or the
+        picture's bytes. A refusal you mean is ``ImageResponse.refuse(code,
+        message)``, an answer the daemon acts on: ``REFUSED`` (the prompt was
+        declined) ends the call, the other codes let the daemon try the
+        person's own image provider. Raising reports the plugin as failing.
+        """
+        raise NotImplementedError
+
+    async def image_get_models(self) -> "ImageModelList | tuple":
+        """The image models this provider offers — what Astra's image-model
+        picker lists. Optional.
+
+        Return an `ImageModelList`, or a ``(models, default_model)`` tuple
+        (``""`` = the first model). The model the person picks arrives on
+        ``ImageRequest.model``. A model with ``accepts_input_images=True`` is
+        the only kind the daemon sends pictures to edit; a provider that does
+        not override this (UNIMPLEMENTED, "no list") is never sent one::
+
+            async def image_get_models(self):
+                return ImageModelList(
+                    models=[ImageModelInfo("draw-1", "Draw 1"),
+                            ImageModelInfo("edit-1", "Edit 1", accepts_input_images=True)],
+                    default_model="draw-1",
+                )
+        """
+        raise NotImplementedError
+
     # ── music_provider ──
     #
     # Reporting is ``self.music.publish(services, sessions)``; these four
@@ -856,13 +1009,58 @@ class Plugin:
         """Start — or queue next / at the end — ``request.item_ref`` or the first match for ``request.query``."""
         raise NotImplementedError
 
-    async def ai_get_models(self) -> tuple[list[dict], str]:
-        """Return (models_list, default_model_id).
+    # ── native_widgets ──
+    #
+    # Drawing is ``self.native_widgets.publish([Widget(...)])``, the whole set
+    # each time; the SDK serves Astra's `NativeWidgetSubscribe` from it.
 
-        DEPRECATED: the daemon has no call site — ``all_ai_providers`` builds
-        every plugin provider with ``supports_model_discovery: false``, so the
-        model picker never asks. Kept so an existing plugin keeps compiling.
+    async def native_widget_action(self, action: WidgetAction) -> None:
+        """A click (``action.value`` is ``None``) or a wheel turn (``value``:
+        notches, + up) on one of your widgets: the ``on_click`` / ``on_wheel``
+        name its tree gave. Usually: change your state and publish again."""
+        raise NotImplementedError
+
+    def _draws_native_widgets(self) -> bool:
+        """Whether this plugin serves `NativeWidgetSubscribe`.
+
+        The capability list it registered with decides — the manifest's, as
+        the daemon stated it. Without one (the level-1 harness, an embedded
+        plugin) a plugin that takes widget actions or has published a set
+        draws widgets.
         """
+        capabilities = getattr(self, "_capabilities", None)
+        if capabilities is not None:
+            return "native_widgets" in capabilities
+        return _overrides(self, "native_widget_action") or self.native_widgets._version > 0
+
+    async def ai_get_models(self) -> "AiModelList | tuple":
+        """The models this provider can run — what Astra's model picker offers.
+
+        Astra asks when the plugin starts, with its other definitions, and again
+        whenever the AI page refreshes its lists. The model the person picks
+        arrives on ``AiCompleteRequest.model``; an empty ``model`` there means
+        ``default_model`` (``""`` = the first model). An empty list is "no
+        list": the picker then takes a typed model id.
+
+        Return an `AiModelList`, or the ``(models, default_model)`` tuple this
+        hook has always taken. A model can say how it wants to be driven
+        (``AiModelInfo(hints=AiModelHints(...))``); one without hints takes the
+        list's ``provider_hints``. Hints change only Astra's turns on that model,
+        and only in a daemon built with ``plugin-provider-slots``::
+
+            async def ai_get_models(self):
+                return AiModelList(
+                    models=[
+                        AiModelInfo("vision-1", "Vision 1",
+                                    hints=AiModelHints(accepts_images=True, context_window=128_000)),
+                        AiModelInfo("fast-1", "Fast 1"),
+                    ],
+                    default_model="fast-1",
+                    provider_hints=AiModelHints(tool_loading="all"),
+                )
+        """
+        # The tuple, not an `AiModelList`: a subclass that unpacks
+        # `models, default = await super().ai_get_models()` keeps working.
         return [], ""
 
     async def get_action_types(self) -> list[ActionTypeDef]:
@@ -1020,7 +1218,10 @@ class Plugin:
             await self.host.log("error", msg)
 
     async def fire_trigger(self, trigger_type: str, payload: dict | None = None):
-        """Fire a trigger with an optional dict payload (auto-serialized)."""
+        """Fire a trigger with an optional dict payload (auto-serialized).
+
+        A plugin fires only its own triggers: a bare name means this plugin's `plugin__<id>__<name>`, and a built-in type (`text`, `hotkey`, `reminder`, `calendar_event`, `schedule`, `random_result`) or another plugin's `plugin__<other>__…` name is refused by the daemon.
+        """
         if self.host:
             payload_json = json.dumps(payload) if payload else "{}"
             await self.host.fire_trigger(trigger_type, payload_json)
@@ -1047,6 +1248,12 @@ class Plugin:
         """Return daemon-level event types to subscribe to. Chat events are NOT
         here — override :meth:`on_conversation_event` instead (fed by the
         conversation-log firehose).
+
+        Each subscription, and each reconnect, opens with a snapshot of what is
+        true now: ``lock_state_changed`` (no typed hook — it reaches
+        :meth:`on_event`), then ``state_changed`` with ``previous == current``.
+        A type you do not list is not in the snapshot either. From Astra 0.2.9;
+        on 0.2.8 the stream starts silent — wait for events.
         """
         return []
 
@@ -1068,6 +1275,21 @@ class Plugin:
         pass
 
     async def on_state_changed(self, event: dict):
+        """The voice core changed state: ``event["previous"]`` → ``event["current"]``.
+
+        The words are ``stopped``, ``ready``, ``listening``, ``capturing``,
+        ``processing``, ``speaking`` and ``error``; while the microphone is on
+        and waiting the core is in ``listening``, not ``ready``.
+
+        **The first call is not a transition.** A subscription opens with a
+        snapshot — a ``state_changed`` whose ``previous`` equals ``current``,
+        the state the core is in now — and again after every reconnect. Check
+        ``event["previous"] != event["current"]`` before treating a call as a
+        change. Needs ``state_changed`` in :meth:`subscribed_events`.
+
+        The snapshot is from Astra 0.2.9. On 0.2.8 the stream starts silent —
+        wait for events.
+        """
         pass
 
     async def on_command_triggered(self, event: dict):
@@ -1362,12 +1584,11 @@ class _CapabilityServicer(plugin_pb2_grpc.PluginCapabilityServiceServicer):
 
     async def AiGetModels(self, request, context):
         try:
-            models, default = await self.plugin.ai_get_models()
-            items = [coerce(m, AiModelInfo, "ai_get_models").to_proto() for m in models or []]
+            answer = AiModelList.of(await self.plugin.ai_get_models()).to_proto()
         except BaseException as e:  # noqa: BLE001
             adopt(e, "ai_get_models").abort(context)
             return plugin_pb2.PluginAiModelsResponse()
-        return plugin_pb2.PluginAiModelsResponse(models=items, default_model=default)
+        return answer
 
     # ── per-call hooks, in-band failures ──
 
@@ -1377,6 +1598,11 @@ class _CapabilityServicer(plugin_pb2_grpc.PluginCapabilityServiceServicer):
         # be read here. Two independent facts, two stores, neither standing in
         # for the other.
         set_invocation(invocation_from_request(request))
+        # The pictures the person attached ride in the BODY too, and only on
+        # this hook: a tool that declared `wants_attachments` reads them with
+        # `current_attachments()`. Set even when empty, for the same reason the
+        # invocation is: nothing from another call may show through.
+        set_attachments(attachments_from_request(request))
         # In-band, never a gRPC error: a failed tool call is data the AI loop
         # has to read. "You have no API key configured" is the model's cue to
         # tell the user what to do, and a transport error hides it from the
@@ -1639,6 +1865,38 @@ class _CapabilityServicer(plugin_pb2_grpc.PluginCapabilityServiceServicer):
             adopt(e, "web_search").abort(context)
             return plugin_pb2.PluginWebSearchResponse()
 
+    # ── image provider ──
+
+    async def ImageGenerate(self, request, context):
+        # The shape of `WebSearch`: a refusal the plugin MEANT travels in the
+        # body (`error_code`), so the daemon can tell "my allowance is spent,
+        # try the person's own provider" from "this plugin is broken". Only a
+        # raise becomes a status; an un-overridden hook answers UNIMPLEMENTED.
+        req = ImageRequest.from_proto(request)
+        try:
+            result = await self.plugin.image_generate(req)
+            return coerce_image_response(result).to_proto()
+        except NotImplementedError as e:
+            context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+            context.set_details(str(e) or "this plugin is not an image provider")
+            return plugin_pb2.PluginImageGenerateResponse()
+        except BaseException as e:  # noqa: BLE001
+            adopt(e, "image_generate").abort(context)
+            return plugin_pb2.PluginImageGenerateResponse()
+
+    async def ImageGetModels(self, request, context):
+        # Optional: UNIMPLEMENTED is "no list", after which the daemon never
+        # sends this provider a picture to edit.
+        try:
+            return ImageModelList.of(await self.plugin.image_get_models()).to_proto()
+        except NotImplementedError as e:
+            context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+            context.set_details(str(e) or "this plugin lists no image models")
+            return plugin_pb2.PluginImageModelsResponse()
+        except BaseException as e:  # noqa: BLE001
+            adopt(e, "image_get_models").abort(context)
+            return plugin_pb2.PluginImageModelsResponse()
+
     # ── music_provider ──
     #
     # A refusal the plugin MEANT (`MusicRefusal`) travels in the body; only any
@@ -1753,6 +2011,29 @@ class _CapabilityServicer(plugin_pb2_grpc.PluginCapabilityServiceServicer):
         except BaseException as e:  # noqa: BLE001
             adopt(e, "music_play").abort(context)
             return plugin_pb2.PluginMusicPlayResponse()
+
+    # ── native_widgets ──
+    #
+    # The stream is served from what the plugin published; a plugin that does
+    # not draw widgets answers UNIMPLEMENTED, the protocol's word for absent.
+
+    async def NativeWidgetSubscribe(self, request, context):
+        if not self.plugin._draws_native_widgets():
+            context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+            context.set_details("this plugin draws no native widgets")
+            return
+        async for widgets in self.plugin.native_widgets.stream():
+            yield widgets
+
+    async def NativeWidgetAction(self, request, context):
+        try:
+            await self.plugin.native_widget_action(WidgetAction.from_proto(request))
+        except NotImplementedError as e:
+            context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+            context.set_details(str(e) or "this plugin takes no widget actions")
+        except BaseException as e:  # noqa: BLE001
+            adopt(e, f"native_widget_action({request.action})").abort(context)
+        return plugin_pb2.Empty()
 
     async def AiComplete(self, request, context):
         try:

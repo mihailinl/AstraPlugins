@@ -18,10 +18,10 @@ Full docs: [`docs/en/README.md`](docs/en/README.md).
 
 Install the `astra-plugin` binary as described in
 [docs/en/install-cli.md](docs/en/install-cli.md). Prebuilt archives are available
-for Windows x64 and Linux x64. A source build is useful when working against an
-unreleased checkout or a platform without an archive; it needs **Rust 1.85+**
-and **`protoc` on `PATH`**. `cargo install astra-plugin-cli` may not be
-available from crates.io; follow the install guide instead.
+for Windows x64, Linux x64 and macOS arm64. A source build is useful when working against an
+unreleased checkout or a platform without an archive; it needs **Rust 1.88+**
+and **`protoc` on `PATH`**. `cargo install astra-plugin-cli --locked` builds the
+newest release from crates.io.
 
 ```bash
 cargo install --path astra-plugin-cli                                   # from a clone
@@ -62,7 +62,7 @@ astra-plugin new my-plugin --lang rust --template tool
 ```
 
 `--lang` is `rust` (default), `python` or `typescript`. `--template` — one of
-`tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank` — picks
+`tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank native-widget` — picks
 the capabilities and the example code; `--capabilities` overrides that set.
 
 For UI and desktop-widget templates, choose `--ui vanilla` (default) or `--ui react`
@@ -73,8 +73,8 @@ are installed with `bun install --frozen-lockfile`. Start with
 
 **Do not hand-write `plugin.toml`, and do not copy one out of `examples/`.** The
 scaffold writes a correct manifest with commented, ready-to-uncomment permission
-lines. `[capabilities]` is what Astra may call **into** your plugin (thirteen keys);
-`[permissions]` is what your plugin may call **out** to Astra (eight ids,
+lines. `[capabilities]` is what Astra may call **into** your plugin (fifteen keys);
+`[permissions]` is what your plugin may call **out** to Astra (fourteen ids,
 default-deny, each needing a `reason` the user reads before consenting). They are
 independent — declaring `tools` does not grant `fire_trigger` — and both are
 **closed sets**, where an unknown key is a hard parse error, not a warning:
@@ -108,22 +108,15 @@ Also `astra-plugin doctor` (why won't it start) and `astra-plugin logs <id>`.
 
 ## 4 · Publishing
 
-**Publishing is not pushing source.** The registry never builds anything: it
-reads *attested* bundles — artifacts GitHub cryptographically ties to the
-workflow run that produced them — off your GitHub Release, and verifies each one.
-A hand-built bundle is refused however good it is.
+Follow [`docs/en/publishing.md`](docs/en/publishing.md); it is written for you.
+Three things it asks of an agent:
 
-1. `astra-plugin init-ci .` — writes `.github/workflows/release.yml`, pinned to a
-   commit of Astra's reusable workflow.
-2. `astra-plugin version <semver>` — sets the version in every manifest at once.
-3. Commit, tag, `git push --tags`. CI builds, attests and uploads the bundles.
-4. `astra-plugin publish --dry-run` — runs every registry check that can run
-   locally, and names the ones only the registry can.
-5. `astra-plugin publish` — opens a prefilled listing request in `astra-registry`;
-   it uploads nothing and holds no credential.
-
-Full story: [`docs/en/publishing.md`](docs/en/publishing.md),
-[`docs/en/5-publish/`](docs/en/5-publish/release-with-ci.md).
+- `astra-plugin publish` tags `HEAD` and pushes the tag, so ask the author before
+  you pass `--yes`. Without it and without a terminal, it changes nothing.
+- Without an agent key, hand the author the submission page `publish` prints:
+  only they press Submit.
+- With one (`ASTRA_AGENT_KEY` in your environment), never print it, write it to
+  a file or put it on a command line.
 
 ## 5 · House rules
 
@@ -149,9 +142,13 @@ whenever Astra's plugin proto or UI Kit changes upstream. **`tools/resync-astra.
 --astra-dir <path-to-Astra>`** runs that whole recipe — slice, vendored copies,
 both stub regenerations, `ASTRA_PROTO.lock`, the docs digests in every locale,
 and the UI Kit snapshot — in one command, and commits only what moved.
+To follow Astra's main, run **`tools/resync-pr.sh`** instead of opening a resync
+pull request by hand: it pushes onto the one open `sync/astra-*` pull request, or
+opens it when none is open. A change that needs the new protocol runs
+`tools/resync-astra.sh` on its own branch as its first commits.
 
 **[`spec/hooks.yaml`](spec/hooks.yaml) and [`spec/limits.yaml`](spec/limits.yaml)
-are the source of truth** — for the 41 hooks, and for the numbers that must be
+are the source of truth** — for the 51 hooks, and for the numbers that must be
 identical in the daemon and the SDKs. Both are shared with `Astra`, so changing
 either is an *issue first* change (§6).
 
@@ -211,7 +208,7 @@ Which repository, and which template:
 
   | What you have | Where |
   |---|---|
-  | Get a plugin into the catalogue for the first time | Bind the repository (`astra-plugin init-ci --binding <token>`), tag, then `astra-plugin publish` opens the panel's submission page |
+  | Get a plugin into the catalogue for the first time | Follow [Publishing a plugin](docs/en/publishing.md) |
   | A new release of a plugin **already** in the catalogue | Nothing: the registry detects the tag, and the panel shows its state |
   | A listed plugin is not what it says it is | The panel's report, on the plugin's page |
   | A yank, delist, deprecation or revocation you think is wrong | The panel's appeal |

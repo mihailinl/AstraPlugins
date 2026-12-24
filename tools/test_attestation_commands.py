@@ -82,10 +82,7 @@ class TheBugsTree(unittest.TestCase):
             ".github/workflows/release-cli.yml",
             "README.md",
             "astra-plugin-cli/README.md",
-            "docs/en/publishing.md",
-            "docs/en/5-publish/release-with-ci.md",
             "docs/en/install-cli.md",
-            "docs/zh/publishing.md",
             "templates/gi-release.yml",
         ):
             self.assertIn(must, seen)

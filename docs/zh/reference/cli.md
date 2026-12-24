@@ -31,7 +31,7 @@ Astra Plugin Development CLI
 | [`check`](#astra-plugin-check) | `validate` | 检查插件清单文件、配置 schema 和发布工作流 |
 | [`init-ci`](#astra-plugin-init-ci) | — | 写出一个固定到 Astra 可复用工作流某个 commit 的 .github/workflows/release.yml。重新运行以升级固定值；它会保留你的输入 |
 | [`version`](#astra-plugin-version) | — | 一次性设置 plugin.toml 和其他所有清单文件中的版本号 |
-| [`publish`](#astra-plugin-publish) | — | 申请让一次发布上架：进行预检，或者打开面板的提交页面 |
+| [`publish`](#astra-plugin-publish) | — | 发布此版本并提交：检查、打标签、等待、提交 |
 | [`keygen`](#astra-plugin-keygen) | — | 生成 `astra-plugin sign` 所使用的、可选的 Ed25519 密钥对 |
 
 ### 没有 `astra-plugin login` 这个命令
@@ -50,6 +50,8 @@ Astra Plugin Development CLI
 再由 `init-ci --binding <token>` 把它写进所有者文件。其余说法依然成立，由 C26
 保证：这个 CLI 仍然没有 `login`，不保存任何凭证，也不调用任何服务 —— 令牌是
 文件里的公开文本，面板是 `publish` 在作者自己的浏览器里打开的一个页面。
+
+**2026-12-01 修订，代理密钥(合约 6.46.0，ID-78)。** 从这个版本起，最后一句有一个例外，而且只在用户用 `--agent-key` 要求、密钥放在 `ASTRA_AGENT_KEY` 或通过 stdin 传入时成立。这时，也只有这时，CLI 会调用两个服务：在 minice-id 用密钥换取最多五分钟有效的访问 token，再在插件服务做密钥能做的两件事之一 —— 签发绑定(`init-ci --agent-key`)或提交发布(`publish --agent-key`)。它仍然不保存任何东西：没有密钥文件，没有 token 缓存，没有登录。两次调用和密钥的处理都在 `src/agent_key.rs`，C26 现在把 HTTP 客户端限制在这一个文件里。没有密钥时，上面说的一切依然完全成立。
 
 ## astra-plugin new
 
@@ -72,7 +74,7 @@ Usage: astra-plugin new [OPTIONS] <NAME>
 | 选项 | 说明 |
 |---|---|
 | `-l, --lang <LANG>` | 编程语言（默认 `rust`） |
-| `-t, --template <TEMPLATE>` | 这是什么类型的插件。决定能力和示例代码；`--capabilities` 会覆盖它隐含的能力集合（默认 `tool`；可选 `tool`、`tts`、`stt`、`stt-streaming`、`ai-provider`、`ui`、`action-trigger`、`client`、`blank` 之一） |
+| `-t, --template <TEMPLATE>` | 这是什么类型的插件。决定能力和示例代码；`--capabilities` 会覆盖它隐含的能力集合（默认 `tool`；可选 `tool`、`tts`、`stt`、`stt-streaming`、`ai-provider`、`ui`、`desktop-widget`、`native-widget`、`action-trigger`、`client`、`blank` 之一） |
 | `--ui <UI>` | 独立于后端语言的前端（默认 `vanilla`；`vanilla`、`react`） |
 | `-c, --capabilities <CAPABILITIES>` | 能力（逗号分隔：tools, tts, stt, wakeword, ai_provider, web_search, client, actions, triggers, ui_contributions, event_handlers, dom_access）。会覆盖 --template 所隐含的内容 |
 | `-o, --output <OUTPUT>` | 输出目录（默认：./<name>） |
@@ -117,7 +119,7 @@ Usage: astra-plugin build [OPTIONS] [PATH]
 | 选项 | 说明 |
 |---|---|
 | `-o, --output <OUTPUT>` | 输出文件路径。默认为 <id>-<version>-<target>.astraplugin，这正是一个已发布的包必须使用的名字 —— target 那一段是注册表的平台键 |
-| `--target <TARGET>` | 这个包面向的平台：linux-x64、windows-x64，或 noarch。对原生插件默认为宿主平台，对 TypeScript/Python 默认为 noarch |
+| `--target <TARGET>` | 这个包面向的平台：linux-x64、windows-x64、macos-arm64，或 noarch。对原生插件默认为宿主平台，对 TypeScript/Python 默认为 noarch |
 | `--reproducible` | 断言打包过程是确定性的：条目排序、mtime 固定为 1980-01-01、压缩级别固定。用相同输入构建两次会产出相同的 sha256 |
 | `--all-targets` | 构建出让这个插件在 Astra 运行的每个地方都能安装所需要的每一个包。TypeScript 和 Python 各一个文件（noarch）；Rust 每个平台一个文件，各自来自它自己的 `cargo build --target` |
 
@@ -283,7 +285,9 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 | `--ref <WORKFLOW_REF>` | 要固定的一个 40 位十六进制 commit（原样使用，不联网），或者一个需要解析的 ref 名字。默认：已发布的工作流标签，否则为默认分支的 HEAD |
 | `--linux-packages <LINUX_PACKAGES>` | 设置 linux-packages 输入，例如 "libasound2-dev pkg-config"。省略时，保留已有文件中的值 |
 | `--offline` | 完全不联网：保留文件中已有的固定值 |
+| `--reusable` | Write the caller of the Astra reusable workflow, pinned to a commit of it, instead of a workflow you own. Re-run it to upgrade the pin; it keeps your inputs. A file that already calls the reusable workflow stays that way on a re-run without this flag |
 | `--binding <TOKEN>` | 把 `astra-binding: <TOKEN>` 写成仓库根目录 `.well-known/astra-plugin-owner` 的第一行，删除之前所有大小写形式的绑定行，除此之外什么都不做。TOKEN 是面板铸造的那个。不联网 |
+| `--agent-key` | 用代理密钥为 `origin` 仓库签发绑定 token，并像 `--binding` 那样写入它的那一行。不接受值：密钥来自 ASTRA_AGENT_KEY，否则来自标准输入的一行。会调用 minice-id 和插件服务(ASTRA_ID_URL、ASTRA_PLUGINS_URL 可覆盖) |
 
 ## astra-plugin version
 
@@ -308,11 +312,9 @@ Usage: astra-plugin version [OPTIONS] <VERSION> [PATH]
 
 ## astra-plugin publish
 
-申请让一次发布上架：进行预检，或者打开面板的提交页面。
+发布此版本并提交：检查、打标签、等待、提交。
 
-不上传任何东西，也不持有任何凭证 —— 注册表从你的 GitHub Release 上
-读取已获证明的包，并对每一个都从头进行验证，所以一次提交只携带你的
-仓库和一个标签。你要在面板里、以该仓库绑定的 Minice 账户登录后提交。
+运行本地检查；如果 origin 上还没有该标签，就在 HEAD 上打标签并只推送这一个标签（会先询问），等待你的工作流生成 GitHub Release，然后打开面板的提交页面。它不提交代码、不推送任何分支、从不移动标签；再次运行即可从中断处继续。它不上传任何包：注册表从你的 GitHub Release 读取并逐个验证。你在面板中提交，并使用仓库所绑定的 Minice 账户登录；或者使用代理密钥，由 CLI 代你提交，密钥只在本次运行期间保留。
 
 ```
 Usage: astra-plugin publish [OPTIONS] [PATH]
@@ -329,10 +331,13 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | 选项 | 说明 |
 |---|---|
 | `--dry-run` | 运行所有能在本地执行的注册表检查，指名那些只有注册表才能运行的检查，然后停止 |
-| `--notify` | 不再需要，并将在下一个 minor 版本中移除：注册表会自行发现新的标签。它会说明这一点，然后打开同一个提交页面 |
 | `--repo <REPO>` | 以 `owner/name` 形式给出的源码仓库。默认：`origin` 远程仓库 |
 | `--tag <TAG>` | 发布标签。默认：插件的标签前缀加上它的版本号 |
-| `--print-url` | 打印出 URL，不打开浏览器 |
+| `--print-url` | 只打印提交页面的 URL：不检查、不打标签、不推送、不等待、不打开浏览器 |
+| `--yes` | 不询问直接打标签并推送。没有终端时必须使用 |
+| `--no-wait` | 不等待 GitHub Release，直接进入提交 |
+| `--timeout <MINUTES>` | 等待 GitHub Release 的分钟数（默认 `30`） |
+| `--agent-key` | 用代理密钥提交发布，而不是打开面板。不接受值：密钥来自 ASTRA_AGENT_KEY，否则来自标准输入的一行；只设置这个变量永远不会提交。会调用 minice-id 和插件服务(ASTRA_ID_URL、ASTRA_PLUGINS_URL 可覆盖)。--dry-run 仍然优先：不联网 |
 
 ## astra-plugin keygen
 

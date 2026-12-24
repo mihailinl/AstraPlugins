@@ -105,6 +105,35 @@ class MockDaemon(plugin_pb2_grpc.PluginHostServiceServicer):
         #: by rpc method (`"FireTrigger"`), which is how `HOST_RPC_PERMISSIONS`
         #: is keyed.
         self.denied = set(denied_permissions)
+        #: What `Speak` answers once it has passed the gates, as keyword
+        #: arguments of `PluginSpeakResponse`. Heard until told otherwise.
+        self.speak_response: dict[str, Any] = {
+            "outcome": plugin_pb2.PLUGIN_SPEECH_OUTCOME_SPOKEN
+        }
+        #: What `GetUserIdentity` answers, as keyword arguments of
+        #: `PluginUserIdentity`: signed in, authorized, with pseudonyms.
+        self.user_identity: dict[str, Any] = {
+            "install_id": "mock-install-pseudonym",
+            "signed_in": True,
+            "authorized": True,
+            "account_id": "mock-account-pseudonym",
+        }
+        #: What `RequestSettingsChange` answers once it has passed the gates,
+        #: as keyword arguments of `PluginSettingsChangeResponse`. Applied —
+        #: the person allowed it — until told otherwise. The mock answers at
+        #: once; the real daemon answers when the person does.
+        self.settings_change_response: dict[str, Any] = {
+            "outcome": plugin_pb2.PLUGIN_SETTINGS_CHANGE_OUTCOME_APPLIED
+        }
+        #: What `ProposeCommand` answers once it has passed the gates, as
+        #: keyword arguments of `PluginProposeCommandResponse`. Saved and
+        #: switched on — the person kept it with Enable on — until told
+        #: otherwise. The mock answers at once; the real daemon answers when
+        #: the person does.
+        self.command_offer_response: dict[str, Any] = {
+            "outcome": plugin_pb2.PLUGIN_PROPOSE_COMMAND_OUTCOME_SAVED,
+            "enabled": True,
+        }
 
         self.registrations: list[plugin_pb2.PluginRegisterRequest] = []
         self._logs: list[LogLine] = []
@@ -113,6 +142,11 @@ class MockDaemon(plugin_pb2_grpc.PluginHostServiceServicer):
         self._ui_pushes: list[UiPush] = []
         self._chat: list[ChatMessage] = []
         self._themes: list[Any] = []
+        self._spoken: list[str] = []
+        self._stops: int = 0
+        self._settings_requests: list[Any] = []
+        self._command_offers: list[Any] = []
+        self._causes: list[tuple[str, str | None]] = []
         self.unauthenticated_calls: list[str] = []
 
         self._server: grpc.aio.Server | None = None
@@ -133,6 +167,7 @@ class MockDaemon(plugin_pb2_grpc.PluginHostServiceServicer):
                 f"{rpc}: this plugin's manifest does not declare the permission it needs"
             )
             return False
+        self._causes.append((rpc, cause_from_metadata(context.invocation_metadata())))
         return True
 
     # ── the service ──
@@ -173,7 +208,55 @@ class MockDaemon(plugin_pb2_grpc.PluginHostServiceServicer):
     async def GetDaemonInfo(self, request, context):
         if not self._authenticate(context, "GetDaemonInfo"):
             return plugin_pb2.PluginDaemonInfoResponse()
-        return plugin_pb2.PluginDaemonInfoResponse(version=self.daemon_version)
+        return plugin_pb2.PluginDaemonInfoResponse(version=self.daemon_version, state="running")
+
+    async def GetAiSettings(self, request, context):
+        if not self._authenticate(context, "GetAiSettings"):
+            return plugin_pb2.PluginAiSettings()
+        return plugin_pb2.PluginAiSettings(
+            provider="ollama",
+            model="mock-model",
+            api_base_url="http://127.0.0.1:11434",
+            is_loopback=True,
+        )
+
+    async def Speak(self, request, context):
+        if not self._authenticate(context, "Speak"):
+            return plugin_pb2.PluginSpeakResponse()
+        self._spoken.append(request.text)
+        return plugin_pb2.PluginSpeakResponse(**self.speak_response)
+
+    async def StopSpeaking(self, request, context):
+        if not self._authenticate(context, "StopSpeaking"):
+            return plugin_pb2.Empty()
+        # The daemon gates StopSpeaking by the `speak` permission — stopping
+        # your own speech is part of speaking — so denying `Speak` here refuses
+        # both, as it does there.
+        if "Speak" in self.denied:
+            context.set_code(grpc.StatusCode.PERMISSION_DENIED)
+            context.set_details(
+                "StopSpeaking: this plugin's manifest does not declare `speak`"
+            )
+            return plugin_pb2.Empty()
+        self._stops += 1
+        return plugin_pb2.Empty()
+
+    async def GetUserIdentity(self, request, context):
+        if not self._authenticate(context, "GetUserIdentity"):
+            return plugin_pb2.PluginUserIdentity()
+        return plugin_pb2.PluginUserIdentity(**self.user_identity)
+
+    async def RequestSettingsChange(self, request, context):
+        if not self._authenticate(context, "RequestSettingsChange"):
+            return plugin_pb2.PluginSettingsChangeResponse()
+        self._settings_requests.append(request)
+        return plugin_pb2.PluginSettingsChangeResponse(**self.settings_change_response)
+
+    async def ProposeCommand(self, request, context):
+        if not self._authenticate(context, "ProposeCommand"):
+            return plugin_pb2.PluginProposeCommandResponse()
+        self._command_offers.append(request)
+        return plugin_pb2.PluginProposeCommandResponse(**self.command_offer_response)
 
     async def FireTrigger(self, request, context):
         if not self._authenticate(context, "FireTrigger"):
@@ -240,6 +323,32 @@ class MockDaemon(plugin_pb2_grpc.PluginHostServiceServicer):
 
     def theme_contributions(self) -> list[Any]:
         return list(self._themes)
+
+    def spoken(self) -> list[str]:
+        """The text of every `Speak` that passed the gates, in order."""
+        return list(self._spoken)
+
+    def stop_count(self) -> int:
+        """How many `StopSpeaking` calls passed the gates."""
+        return self._stops
+
+    def settings_change_requests(self) -> list[Any]:
+        """Every `RequestSettingsChange` that passed the gates, in order, as
+        the plugin sent it."""
+        return list(self._settings_requests)
+
+    def command_offers(self) -> list[Any]:
+        """Every `ProposeCommand` that passed the gates, in order, as the
+        plugin sent it."""
+        return list(self._command_offers)
+
+    def causes(self, rpc: str) -> list[str | None]:
+        """The `x-astra-cause` each call to `rpc` (named by method,
+        `"ProposeCommand"`) that passed the gates carried, in order — `None`
+        for a call that carried none. Only `FireTrigger` spends a lease, so a
+        plugin's other calls should show `None` even from inside a leased
+        handler."""
+        return [cause for name, cause in self._causes if name == rpc]
 
     # ── lifecycle ──
 
@@ -448,12 +557,38 @@ class WireHarness:
             self.stub().ListTools(plugin_pb2.Empty(), metadata=self.metadata).tools
         )
 
-    def call_tool(self, name: str, /, **arguments: Any) -> plugin_pb2.PluginCallToolResponse:
-        # Positional-only, for the reason spelled out on `Harness.call_tool`: a
-        # tool with a parameter called `name` would otherwise be uncallable.
+    def call_tool(
+        self,
+        name: str,
+        /,
+        _conversation_id: str | None = None,
+        _attachments: Iterable[Any] | None = None,
+        **arguments: Any,
+    ) -> plugin_pb2.PluginCallToolResponse:
+        """`CallTool` over the wire.
+
+        Positional-only name, for the reason spelled out on
+        `Harness.call_tool`: a tool with a parameter called `name` would
+        otherwise be uncallable. `_conversation_id` sends an invocation naming
+        that conversation (omitted: no invocation message at all), and
+        `_attachments` — `AiImage`s or `PluginImage`s — sends pictures on
+        `PluginCallToolRequest.attachments`, protobuf-encoded as a daemon sends
+        them. Astra itself sends pictures only to a tool that declared
+        `wants_attachments`, with a conversation; this sends what it is given.
+        """
+        invocation = (
+            {}
+            if _conversation_id is None
+            else {"invocation": plugin_pb2.PluginInvocation(conversation_id=_conversation_id)}
+        )
         return self.stub().CallTool(
             plugin_pb2.PluginCallToolRequest(
-                tool_name=name, arguments_json=json.dumps(arguments)
+                tool_name=name,
+                arguments_json=json.dumps(arguments),
+                attachments=[
+                    i.to_proto() if hasattr(i, "to_proto") else i for i in _attachments or ()
+                ],
+                **invocation,
             ),
             metadata=self.metadata,
         )

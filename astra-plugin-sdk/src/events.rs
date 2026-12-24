@@ -15,7 +15,18 @@ use serde::Deserialize;
 // Chat events flow through `DaemonClient::subscribe_chat_events` (firehose),
 // not through the host event bus. See `capability::on_conversation_event`.
 
-/// State change event — daemon transitioned between states.
+/// State change event — the voice core transitioned between states.
+///
+/// `previous` and `current` are `stopped`, `ready`, `listening`, `capturing`,
+/// `processing`, `speaking` or `error`. While the microphone is on and waiting
+/// the core is in `listening`, not `ready`.
+///
+/// **`previous == current` is not a transition.** It is the snapshot every
+/// subscription opens with (and every reconnect again): where the core stands
+/// now. Test `previous != current` before acting on a change.
+///
+/// The snapshot is from Astra 0.2.9; on 0.2.8 the stream starts silent — wait
+/// for events.
 #[derive(Debug, Clone, Deserialize)]
 pub struct StateChangedEvent {
     pub previous: String,

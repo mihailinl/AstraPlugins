@@ -107,7 +107,7 @@ ZIP 内的这对签名是一个正在被淘汰的格式特性；这个命令以�
 ## 权限门(permission gate)做的事
 
 守护进程只在一个地方强制执行 `[permissions]`：`require_permission`，
-作用于 `PluginHostService` 十个 RPC 中的六个。另外四个 —— `Register`、
+作用于 `PluginHostService` 十六个 RPC 中的十二个。另外四个 —— `Register`、
 `GetPluginSelfConfig`、`PluginLog` 和 `GetDaemonInfo` —— **永远被
 允许**，完全不做任何权限检查；在守护进程的 `HOST_RPC_PERMISSIONS`
 表里它们对应 `(…, None)`，它们的函数体里也没有 `require_permission`
@@ -137,11 +137,19 @@ ZIP 内的这对签名是一个正在被淘汰的格式特性；这个命令以�
 `plugin.toml` 来扩大自己的权限，直到拥有整个权限词汇表。这也是为什么
 开发者模式是一个开发工具，而不是一条安装途径的又一个原因。
 
-有五种权限被列为高风险，各自都有独立的同意勾选框：`send_chat_message`、
-`push_to_ui`、`set_theme_contribution`、`dom_access`、`client`。
+有八种权限被列为高风险，各自都有独立的同意勾选框：`send_chat_message`、
+`push_to_ui`、`set_theme_contribution`、`dom_access`、`client`、`speak`、`receive_attachments`、
+`propose_commands`。
 `dom_access` 还会额外出现第二个界面。更多细节，包括如何写一段值得
 让人读下去的 `reason`：见
 [权限](../3-reference/permissions.md)。
+
+`dom_access` 脚本也可以作为**受信任**脚本运行：此时 Astra 不会为页面的每个操作
+弹出系统对话框询问用户。只有从注册表安装、发布者为 `verified` 或 `astra_team`、
+并被版主标记为已审核的版本才能获得这一点，而且仅限于窗口加载的 `ui/` 文件与
+审核时逐字节一致。窗口一旦加载了被改动、不在清单中或无法读取的 `ui/` 文件，
+在页面重新加载之前，它会在执行特权操作前询问。页面从不请求的文件不会改变任何
+东西，缺失的文件只是 404。
 
 ## 插件的来源决定它的权限上限
 

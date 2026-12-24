@@ -126,7 +126,7 @@ Zugangsdaten zu speichern und keine, die durchsickern könnten.
 ## Was das Permission-Gate tut
 
 Der Daemon setzt `[permissions]` an genau einer Stelle durch:
-`require_permission`, bei sechs der zehn `PluginHostService`-RPCs. Die
+`require_permission`, bei zwölf der sechzehn `PluginHostService`-RPCs. Die
 anderen vier — `Register`, `GetPluginSelfConfig`, `PluginLog` und
 `GetDaemonInfo` — sind **immer erlaubt** und laufen ohne jede
 Berechtigungsprüfung; sie sind `(…, None)` in der Tabelle
@@ -163,11 +163,22 @@ Bearbeiten seiner eigenen `plugin.toml` zwischen Neustarts erweitern, bis hin
 zum gesamten Vokabular. Das ist ein weiterer Grund, warum der Entwicklermodus
 ein Entwicklerwerkzeug ist und kein Installationsweg.
 
-Fünf Permissions sind hochriskant und bekommen jeweils eine eigene
+Acht Permissions sind hochriskant und bekommen jeweils eine eigene
 Zustimmungs-Checkbox: `send_chat_message`, `push_to_ui`,
-`set_theme_contribution`, `dom_access`, `client`. `dom_access` bekommt einen
+`set_theme_contribution`, `dom_access`, `client`, `speak`, `receive_attachments`,
+`propose_commands`. `dom_access` bekommt einen
 zweiten Bildschirm. Details, einschließlich wie man einen `reason` schreibt,
 der sich zu lesen lohnt: [Permissions](../3-reference/permissions.md).
+
+Ein `dom_access`-Skript kann auch **vertrauenswürdig** laufen: Astra fragt die
+Person dann nicht in einem Systemdialog nach jeder Aktion der Seite. Das bekommt
+nur ein Release aus der Registry, von einem Herausgeber `verified` oder
+`astra_team`, das Moderatoren als geprüft markiert haben, und nur solange die
+`ui/`-Dateien, die das Fenster lädt, Byte für Byte den geprüften entsprechen.
+Lädt das Fenster eine geänderte, nicht gelistete oder unlesbare `ui/`-Datei,
+fragt es vor privilegierten Aktionen, bis die Seite neu geladen wird. Eine
+Datei, die die Seite nie anfordert, ändert nichts, und eine fehlende Datei ist
+nur ein 404.
 
 ## Die Herkunft eines Plugins bestimmt seine Obergrenze
 

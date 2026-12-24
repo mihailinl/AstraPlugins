@@ -9,10 +9,8 @@
 > explícita, y esa activación baja el listón para **cada** plugin de la
 > máquina, no solo el tuyo.
 >
-> Los usuarios instalan desde dentro de Astra. Los autores publican con
-> [`init-ci` y una etiqueta](release-with-ci.md) y luego
-> [consiguen el listado una vez](get-listed.md) —
-> [todo el recorrido en una página](../publishing.md).
+> Los usuarios instalan desde dentro de Astra. Para publicar, consulta
+> [Publicar un plugin](../publishing.md).
 >
 > Decirle a alguien que clone tu repositorio y lo cargue por sideload no
 > es publicar. Le pide que ejecute código sin firmar como él mismo, y
@@ -139,13 +137,8 @@ reemplazo es una línea: `astra-plugin dev`.
 
 ## Cuando termines de desarrollar
 
-Nada en esta vía produce algo que otra persona pueda instalar. Para
-distribuirlo:
-
-1. [`astra-plugin init-ci`](release-with-ci.md), luego una etiqueta — la
-   CI lo compila y lo certifica;
-2. [`astra-plugin publish`](get-listed.md) — una vez, para siempre;
-3. los usuarios lo instalan desde dentro de Astra, con el digest fijado.
+Nada de este camino produce algo que otra persona pueda instalar. Para
+distribuirlo, consulta [Publicar un plugin](../publishing.md).
 
 Volver a desactivar `allow_unsigned_plugins` cuando no estés
 desarrollando vale los dos clics.

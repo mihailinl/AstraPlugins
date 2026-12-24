@@ -363,6 +363,9 @@ def _load_content_checker():
     import importlib.util
     spec = importlib.util.spec_from_file_location("check_content_goldens", ROOT / "tools" / "check-content-goldens.py")
     mod = importlib.util.module_from_spec(spec)
+    # Registered before it runs: a dataclass in it looks its own module up in
+    # sys.modules while the class is being built.
+    sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -729,7 +732,7 @@ def bundle_verdict(path: str, raw: bytes, licence, budget: ReleaseBudget | None 
     # valid) declared licence string -- content's own mapping table decides the object (common-v1.md §3.1.1)
     declared = {r: "CC-BY-4.0" for r in roots} if licence else {}
     try:
-        got = _ingest_walked(raw, files, {"declared_licence": declared})
+        got = _ingest_walked(raw, files, {"declared_licence": declared, "embedded_in_gi": True})
     except CG.Refusal as r:
         return {"status": "bundle", "refusal": {"code": r.code, "detail": f"{path}!{r.detail}"}, "body": None}
     except Exception as e:  # noqa: BLE001 -- content's reader raised on a hostile shape: refuse, never crash
@@ -2049,7 +2052,132 @@ def judge_mods_hostile(v: dict, doc: dict, descriptor_schema: dict) -> list[tupl
     return out
 
 
+def _link_tools(manifest: dict) -> list:
+    return manifest.get("integration", {}).get("link", {}).get("tools", []) or []
+
+
+def rule_game_without_stop(manifest: dict) -> bool:
+    """link-v1.md §5 'Actions in the game': a GI with any danger = "game" tool declares a tool
+    with stops = true (which ends all of her game work)."""
+    tools = _link_tools(manifest)
+    if not any(t.get("danger") == "game" for t in tools):
+        return True
+    return any(t.get("stops") is True for t in tools)
+
+
+def rule_stops_not_low(manifest: dict) -> bool:
+    """link-v1.md §5 'Actions in the game': a stops tool is low; it changes nothing, so no
+    limit counts it and it stays offered whenever tools are."""
+    return all(t.get("danger") == "low" for t in _link_tools(manifest) if t.get("stops") is True)
+
+
+def rule_tools_over_16_without_game(manifest: dict) -> bool:
+    """manifest.md §2.6: at most 16 tools, unless the GI has a danger = "game" tool, which may have up
+    to 24 (the schema's maxItems holds the 24)."""
+    tools = _link_tools(manifest)
+    return len(tools) <= 16 or any(t.get("danger") == "game" for t in tools)
+
+
+def rule_work_ended_misdeclared(manifest: dict) -> bool:
+    """link-v1.md §5 'work_ended': only a GI with a danger = "game" tool declares work_ended, and never
+    with speaks = true (its turn is the daemon's own work-ended turn)."""
+    link = manifest.get("integration", {}).get("link", {}) or {}
+    ended = [e for e in link.get("events", []) or [] if e.get("name") == "work_ended"]
+    if not ended:
+        return True
+    if not any(t.get("danger") == "game" for t in _link_tools(manifest)):
+        return False
+    return not any(e.get("speaks") is True for e in ended)
+
+
+def rule_knowledge_digest_missing(index: dict) -> bool:
+    """link-v1.md §5 'Knowledge': an entry that declares a knowledge base (its licence) carries its
+    knowledge_digest, and an entry with a digest declares the licence: neither without the other."""
+    for e in index.get("entries", []):
+        link = e.get("link") or {}
+        if (link.get("knowledge_licence") is None) != (link.get("knowledge_digest") is None):
+            return False
+    return True
+
+
+def rule_wiki_row_duplicate(index: dict) -> bool:
+    """games-index-v1.md §2.6: at most one `wikis[]` row per game (`store` + `id`)."""
+    seen = set()
+    for row in index.get("wikis", []):
+        key = (row.get("store"), row.get("id"))
+        if key in seen:
+            return False
+        seen.add(key)
+    return True
+
+
+def knowledge_path_problem(rel: str):
+    """link-v1.md §5 'Knowledge': why a file at `rel` (relative to the knowledge folder) may not be
+    in a knowledge base, or None. At most 4 folders deep below the folder (`a/b/c/d/x.md` is the
+    deepest), a `.md` file, no `..` segment."""
+    parts = rel.split("/")
+    if ".." in parts:
+        return "dot-dot"
+    if len(parts) - 1 > 4:
+        return "too-deep"
+    if not rel.endswith(".md"):
+        return "not-markdown"
+    return None
+
+
+def knowledge_path_results(cases: list) -> list:
+    """(name, ok, detail) of each `link.knowledge_paths` case: ok when the rule's answer is the
+    case's verdict (and, refused, its rule)."""
+    out = []
+    for c in cases:
+        problem = knowledge_path_problem(c["path"])
+        want = None if c["verdict"] == "accept" else c["rule"]
+        out.append((c["name"], problem == want,
+                    f"{c['path']!r}: the rule gives {problem!r}, the vector says {want!r}"))
+    return out
+
+
+def rule_knowledge_without_licence(manifest: dict) -> bool:
+    """link-v1.md §5 'Knowledge', manifest.md §2.6: a knowledge base declares its licence."""
+    link = manifest.get("integration", {}).get("link", {}) or {}
+    return "knowledge" not in link or bool(link.get("knowledge_licence"))
+
+
+def _github_repo(url: str):
+    """(owner, repo) of https://github.com/<owner>/<repo>[/...], lower-cased; None otherwise."""
+    m = re.match(r"^https://github\.com/([^/]+)/([^/]+)", url)
+    return (m.group(1).lower(), m.group(2).lower()) if m else None
+
+
+def rule_third_party_source(manifest: dict) -> bool:
+    """manifest.md §2.11: each entry's page is a page of its url's repository (third-party-source)."""
+    for e in manifest.get("integration", {}).get("third_party", []) or []:
+        if _github_repo(e.get("page", "")) != _github_repo(e.get("url", "")):
+            return False
+    return True
+
+
+def rule_third_party_folder_overlap(manifest: dict) -> bool:
+    """manifest.md §2.11: no two entries' folders one inside the other, in any letter case."""
+    folders = [
+        [c.lower() for c in e.get("folder", "").split("/")]
+        for e in manifest.get("integration", {}).get("third_party", []) or []
+    ]
+    for i, a in enumerate(folders):
+        for b in folders[:i]:
+            if all(x == y for x, y in zip(a, b)):
+                return False
+    return True
+
+
 SEMANTIC_MANIFEST_RULES = {
+    "third-party-source": rule_third_party_source,
+    "third-party-folder-overlap": rule_third_party_folder_overlap,
+    "knowledge-without-licence": rule_knowledge_without_licence,
+    "game-without-stop": rule_game_without_stop,
+    "stops-not-low": rule_stops_not_low,
+    "tools-over-16-without-game": rule_tools_over_16_without_game,
+    "work-ended-misdeclared": rule_work_ended_misdeclared,
     "engine-undeclared": rule_engine_undeclared,
     "loader-policy-conflict": rule_loader_policy_conflict,
     "capability-undeclared": rule_capability_undeclared,
@@ -2177,6 +2305,7 @@ def main() -> int:
     for v in vectors["index"]["valid"]:
         doc = load_doc(v["file"])
         ok, detail = schema_ok(doc, index_schema)
+        ok = ok and rule_wiki_row_duplicate(doc)
         report(f"index/valid/{v['name']}", ok == (v["verdict"] == "accept"), detail)
     reference_now = load_doc(vectors["index"]["valid"][0]["file"])["issued_at"]
 
@@ -2190,6 +2319,10 @@ def main() -> int:
                 semantic_ok = rule_issued_at_too_far_ahead(doc, reference_now)
             elif v["rule"] == "expiry-span-too-long":
                 semantic_ok = rule_expiry_span_too_long(doc)
+            elif v["rule"] == "knowledge-digest-missing":
+                semantic_ok = rule_knowledge_digest_missing(doc)
+            elif v["rule"] == "wiki-row-duplicate":
+                semantic_ok = rule_wiki_row_duplicate(doc)
             else:
                 raise NotImplementedError(v["rule"])
             report(f"index/invalid/{v['name']}", sok is True and semantic_ok is False)
@@ -2302,14 +2435,67 @@ def main() -> int:
         got = link_digest(load_doc(v["manifest"]))
         report(f"link/digest/{v['name']}", got == v["digest"], f"{got} vs {v['digest']}")
     message_schema = load_schema(vectors["link"]["message_schema"])
-    transcript = load_doc(vectors["link"]["transcript"]["file"])
-    all_msgs_ok = True
-    for i, msg in enumerate(transcript["messages"]):
-        ok, detail = schema_ok(msg, message_schema)
-        if not ok:
-            all_msgs_ok = False
-            print(f"  transcript message {i} ({msg.get('t')}): {detail}")
-    report("link/transcript", all_msgs_ok == (vectors["link"]["transcript"]["verdict"] == "accept"))
+
+    def local_tool(exposed: str) -> str:
+        """The declared name behind `game_<entryhash8>_<name>` (link-v1.md §5 "Tools")."""
+        m = re.fullmatch(r"game_[0-9a-f]{8}_(.+)", exposed or "")
+        return m.group(1) if m else exposed
+
+    def transcript_ok(rel: str, quiet: bool, result_schemas: dict | None = None) -> bool:
+        """Every message of the transcript at `rel` validates against the message schema, and —
+        when `result_schemas` names each tool's result schema — every successful `result`'s data
+        against the schema of the tool its `call` named (link-v1.md §5 "A tool's result").
+        `quiet` keeps a refused golden's expected failures out of the output."""
+        all_ok = True
+        schemas = {tool: load_doc(path) for tool, path in (result_schemas or {}).items()}
+        called = {}
+        for i, msg in enumerate(load_doc(rel)["messages"]):
+            ok, detail = schema_ok(msg, message_schema)
+            if ok and result_schemas is not None:
+                if msg.get("t") == "call":
+                    called[msg.get("id")] = local_tool(msg.get("tool"))
+                elif msg.get("t") == "result" and msg.get("ok") is True:
+                    tool = called.get(msg.get("id"))
+                    if tool not in schemas:
+                        ok, detail = False, f"no result schema for the tool {tool!r}"
+                    else:
+                        ok, detail = schema_ok(msg.get("data", {}), schemas[tool])
+                        detail = f"result of {tool}: {detail}" if not ok else detail
+            if not ok:
+                all_ok = False
+                if not quiet:
+                    print(f"  {rel} message {i} ({msg.get('t')}): {detail}")
+        return all_ok
+
+    # link-v1.md §5 "Refusal codes": the closed list in the spec text is the vector's, and every
+    # case's model_gets follows the rule (a listed code as it is, anything else bad_result).
+    # link-v1.md §5 "Knowledge": where a file of a knowledge base may be.
+    for name, ok, detail in knowledge_path_results(vectors["link"].get("knowledge_paths", {}).get("cases", [])):
+        report(f"link/knowledge-path/{name}", ok, detail)
+
+    codes = vectors["link"].get("refusal_codes")
+    if codes:
+        spec_text = (ROOT / "spec" / "games" / "link-v1.md").read_text(encoding="utf-8")
+        section = spec_text.split("**Refusal codes.**", 1)[1].split("**The list is closed.**", 1)[0]
+        listed = []
+        for line in section.splitlines():
+            if line.startswith("- "):
+                listed += re.findall(r"`([a-z][a-z0-9_]*)`", line.split(":", 1)[0])
+        report("link/refusal-codes/spec-list", sorted(listed) == sorted(codes["game"]),
+               f"spec lists {sorted(listed)}, vector {sorted(codes['game'])}")
+        known = set(codes["game"]) | set(codes["daemon"])
+        for c in codes["cases"]:
+            fits = c.get("result_bytes", 0) <= 16 * 1024
+            want = c["from_game"] if (c["from_game"] in known and fits) else "bad_result"
+            report(f"link/refusal-codes/{c['from_game']}", c["model_gets"] == want,
+                   f"model_gets {c['model_gets']!r}, the rule gives {want!r}")
+
+    v = vectors["link"]["transcript"]
+    report("link/transcript", transcript_ok(v["file"], False, v.get("result_schemas")) == (v["verdict"] == "accept"))
+    # More sessions, each with its own verdict: a refused one must have a message the schema refuses.
+    for v in vectors["link"].get("transcripts", []):
+        accept = v["verdict"] == "accept"
+        report(f"link/transcript/{v['name']}", transcript_ok(v["file"], not accept, v.get("result_schemas")) == accept)
 
     profile_schema = load_schema(vectors["link"]["data_schema_profile"])
     for v in vectors["link"]["data_schemas"]["valid"]:
@@ -2320,6 +2506,57 @@ def main() -> int:
         doc = load_doc(v["file"])
         ok, detail = schema_ok(doc, profile_schema)
         report(f"link/data-schema/invalid/{v['name']}", ok is False, detail)
+    # link-v1.md §6 "The AI profile": a schema whose data reaches the AI (context, events) passes
+    # the general profile AND the stricter one. A refused golden passes the general profile, so it
+    # proves the stricter one is what refuses it.
+    if "data_schema_profile_ai" in vectors["link"]:
+        ai_schema = load_schema(vectors["link"]["data_schema_profile_ai"])
+        for v in vectors["link"]["data_schemas"].get("ai_valid", []):
+            doc = load_doc(v["file"])
+            ok, detail = schema_ok(doc, profile_schema)
+            ok_ai, detail_ai = schema_ok(doc, ai_schema)
+            report(f"link/data-schema/ai-valid/{v['name']}", ok and ok_ai, detail or detail_ai)
+        for v in vectors["link"]["data_schemas"].get("ai_invalid", []):
+            doc = load_doc(v["file"])
+            ok, detail = schema_ok(doc, profile_schema)
+            ok_ai, detail_ai = schema_ok(doc, ai_schema)
+            report(f"link/data-schema/ai-invalid/{v['name']}", ok and ok_ai is False,
+                   detail if not ok else detail_ai)
+    # link-v1.md §6 "The trigger profile": a trigger's data schema passes the general profile AND
+    # names its properties as ids, since each becomes a {game_<key>} variable. A refused golden
+    # passes the general profile, so it proves the trigger profile is what refuses it.
+    if "data_schema_profile_trigger" in vectors["link"]:
+        trigger_schema = load_schema(vectors["link"]["data_schema_profile_trigger"])
+        for v in vectors["link"]["data_schemas"].get("trigger_valid", []):
+            doc = load_doc(v["file"])
+            ok, detail = schema_ok(doc, profile_schema)
+            ok_t, detail_t = schema_ok(doc, trigger_schema)
+            report(f"link/data-schema/trigger-valid/{v['name']}", ok and ok_t, detail or detail_t)
+        for v in vectors["link"]["data_schemas"].get("trigger_invalid", []):
+            doc = load_doc(v["file"])
+            ok, detail = schema_ok(doc, profile_schema)
+            ok_t, detail_t = schema_ok(doc, trigger_schema)
+            report(f"link/data-schema/trigger-invalid/{v['name']}", ok and ok_t is False,
+                   detail if not ok else detail_t)
+
+    # link-v1.md §6 "The work-ended profile": a work_ended data schema passes the general and AI
+    # profiles AND names a reason of the closed list, an optional progress, nothing else. A refused
+    # golden passes the AI profile, so it proves the work-ended profile is what refuses it.
+    if "data_schema_profile_work_ended" in vectors["link"]:
+        ended_schema = load_schema(vectors["link"]["data_schema_profile_work_ended"])
+        for v in vectors["link"]["data_schemas"].get("work_ended_valid", []):
+            doc = load_doc(v["file"])
+            ok, detail = schema_ok(doc, profile_schema)
+            ok_ai, detail_ai = schema_ok(doc, ai_schema)
+            ok_w, detail_w = schema_ok(doc, ended_schema)
+            report(f"link/data-schema/work-ended-valid/{v['name']}", ok and ok_ai and ok_w, detail or detail_ai or detail_w)
+        for v in vectors["link"]["data_schemas"].get("work_ended_invalid", []):
+            doc = load_doc(v["file"])
+            ok, detail = schema_ok(doc, profile_schema)
+            ok_ai, detail_ai = schema_ok(doc, ai_schema)
+            ok_w, detail_w = schema_ok(doc, ended_schema)
+            report(f"link/data-schema/work-ended-invalid/{v['name']}", ok and ok_ai and ok_w is False,
+                   detail if not ok else detail_ai if not ok_ai else detail_w)
 
     print(f"\n{checked} goldens checked, {len(failures)} failed.")
     if failures:

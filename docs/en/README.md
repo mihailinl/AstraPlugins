@@ -13,35 +13,23 @@ There are two journeys here, and everything on this page belongs to one of them.
 
 | | |
 |---|---|
-| [What a plugin is](1-orientation/what-is-a-plugin.md) | The thirteen capabilities, and which one you want |
+| [What a plugin is](1-orientation/what-is-a-plugin.md) | The fourteen capabilities, and which one you want |
 | [Architecture](1-orientation/architecture.md) | Process model, the two services, the auth handshake |
 | [Security model](1-orientation/security.md) | What signatures prove, what they do not, and the privilege a plugin runs with |
-| [Platforms](1-orientation/platforms.md) | linux-x64 and windows-x64, per-OS paths, build prerequisites |
+| [Platforms](1-orientation/platforms.md) | linux-x64, windows-x64 and macos-arm64, per-OS paths, build prerequisites |
 | **[Getting started](2-tutorial/getting-started.md)** | **Zero to a running plugin. Start here.** |
 | **[Build with an AI assistant](../ai-authoring.md)** | Turn a plain-language idea into the right SDK, docs, checks and UI review |
 | [Rust SDK](4-sdk/rust.md) · [Python SDK](4-sdk/python.md) · [TypeScript SDK](4-sdk/typescript.md) | One page each, including what that SDK cannot do yet |
-| [Examples](7-examples/README.md) | Eleven plugins in this repository, each with its platform |
+| [Examples](7-examples/README.md) | Fourteen plugins in this repository, each with its platform |
 
 ## Publishing a plugin
 
-**Publishing is a tagged release that GitHub's CI builds and attests, plus one
-listing request, ever.** Pushing your source to GitHub is not publishing;
-sending someone a zip is not publishing; asking a maintainer to build your
-plugin is not publishing. The registry pins your plugin by the digest of the
-exact file a user downloads and reads GitHub's build attestation to learn which
-workflow, commit and repository produced those bytes — and a file built on your
-laptop carries neither.
+**Publishing is a tag in your public GitHub repository with the built bundles on its GitHub Release, plus one submission, once.** Pushing your source to GitHub is not publishing, and neither is sending someone a bundle.
 
 | | |
 |---|---|
 | **[Publishing a plugin](publishing.md)** | **The whole journey in one page: empty directory to listed plugin, every command with its output. Start here.** |
 | [Install the CLI](install-cli.md) | Download a prebuilt `astra-plugin` and verify it, or build from source. Not `cargo install` — that cannot work, and this says why |
-
-The three tiers of it, if you want one at a time:
-
-1. [Release with CI](5-publish/release-with-ci.md) — `astra-plugin init-ci`, then a tag. GitHub builds and attests the bundle.
-2. [Get listed](5-publish/get-listed.md) — one submission, once, ever. After that, releases are zero-touch.
-3. Users install from inside Astra, with the artifact pinned by digest.
 
 Two other ways to get a plugin onto a machine exist. **Neither is publishing.**
 Both are for developers, both cost something, and both say what:
@@ -72,11 +60,13 @@ and it is always the one that is wrong.
 | [CLI](reference/cli.md) | the `clap` definitions, by running `astra-plugin --help` |
 | [Protocol](reference/protocol.md) | `proto/plugin.proto` |
 | [Errors](reference/errors.md) | the error taxonomy in all three SDKs |
-| [Hook parity](reference/parity.md) | `spec/hooks.yaml` — all 41 hooks in all three SDKs |
+| [Hook parity](reference/parity.md) | `spec/hooks.yaml` — all 51 hooks in all three SDKs |
 | [Permissions](3-reference/permissions.md) | written: each permission, what it grants, how to write a reason |
 | [Config fields](3-reference/config-fields.md) | written: settings UI, `[config]`, and the TTS/STT field hooks |
 | [Wake word plugins](wakeword-plugins.md) | written: Voice integration, plugin settings and audio call contract |
 | [Web search plugins](web-search-plugins.md) | written: a search provider for the assistant's `web_search` tool — the `WebSearch` contract, refusal codes, where the key lives |
+| [Image provider plugins](image-provider-plugins.md) | written: pictures for the assistant's `generate_image` tool — the `ImageGenerate` contract, refusal codes, which models edit (in no Astra release yet) |
+| [Native widget plugins](native-widget-plugins.md) | written: widgets on Astra's taskbar and island — the `[[native_widgets]]` manifest, the vocabulary and its limits, clicks and the wheel |
 | [Localisation](3-reference/localisation.md) | written: `locales/<code>.json`, the `$key` marker, and where the English gate fires |
 
 Normative specifications, for someone implementing a verifier or a registry

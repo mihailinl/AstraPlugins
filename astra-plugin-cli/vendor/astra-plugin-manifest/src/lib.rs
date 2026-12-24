@@ -39,6 +39,7 @@
 //! differ. `README.md` records why that was chosen over crates.io.
 
 mod capabilities;
+pub mod game_key;
 mod manifest;
 mod permissions;
 mod platform;
@@ -48,7 +49,8 @@ pub use capabilities::{
     is_known_capability,
 };
 pub use manifest::{
-    BuildSection, ConfigSection, EntryConfig, PluginLocales, PluginManifest, PluginMeta,
+    BuildSection, ConfigSection, DECLARABLE_TOOL_DANGER, EntryConfig, NATIVE_WIDGET_FORMATS,
+    NativeWidgetDecl, PluginLocales, PluginManifest, PluginMeta, ToolDangerDeclarations,
     UiContributionDef, UiSection, check_reserved_keys, is_reserved_device_name,
 };
 pub use permissions::{

@@ -116,6 +116,20 @@
           "type": "object"
         },
         {
+          "$ref": "#/$defs/RandomAction",
+          "description": "Select one random number or weighted text value.",
+          "properties": {
+            "type": {
+              "const": "random",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "$ref": "#/$defs/WaitAction",
           "description": "Wait/delay",
           "properties": {
@@ -1662,9 +1676,39 @@
       ],
       "type": "object"
     },
+    "PluginProvenance": {
+      "description": "Where a command a PLUGIN offered came from (`PluginHostService.ProposeCommand`, kept by the\nperson from its sheet): the plugin, its own key for the command, and the content digest of\nwhat it offered under that key — so the same offer again is recognised (nobody is asked) and\na different one is an update of this command. Set only by the daemon's keep of such an offer,\nnever by a save request; the portable form clears it (`command::portable::portable_command`).",
+      "properties": {
+        "digest": {
+          "description": "The content digest of the command as the plugin offered it (local members aside).",
+          "type": "string"
+        },
+        "kept_content": {
+          "description": "The command as it was kept, in its portable form (`command::portable::portable_command`),\nso a later re-keep sheet can mark what changed since. DISPLAY data only — what the run may\ndo is decided by `digest` alone — written only by the daemon's keep (with the digest), left\nout when the command is too big to keep a copy of, and absent on a keep from before it\nexisted."
+        },
+        "key": {
+          "description": "The plugin's own name for the command.",
+          "type": "string"
+        },
+        "plugin_id": {
+          "description": "The plugin's id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plugin_id",
+        "key",
+        "digest"
+      ],
+      "type": "object"
+    },
     "PressKeysAction": {
       "description": "Press keyboard keys",
       "properties": {
+        "app": {
+          "description": "The installed application whose window must have the focus before any\nkey is sent (a name or an exact app-picker identity). Empty: the keys go\nto whatever window has the focus, as always.",
+          "type": "string"
+        },
         "combinations": {
           "description": "Additional chords, each with a delay after the preceding chord releases.",
           "items": {
@@ -1691,6 +1735,47 @@
         "keys"
       ],
       "type": "object"
+    },
+    "RandomAction": {
+      "properties": {
+        "choices": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WeightedChoice"
+          },
+          "type": "array"
+        },
+        "max": {
+          "default": 6,
+          "format": "int64",
+          "type": "integer"
+        },
+        "min": {
+          "default": 1,
+          "format": "int64",
+          "type": "integer"
+        },
+        "mode": {
+          "$ref": "#/$defs/RandomMode",
+          "default": "number"
+        },
+        "scope": {
+          "$ref": "#/$defs/VariableScope",
+          "default": "local"
+        },
+        "store_in": {
+          "default": "random_result",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RandomMode": {
+      "enum": [
+        "number",
+        "text"
+      ],
+      "type": "string"
     },
     "RunCommandAction": {
       "description": "Run another saved command inline.\n\nReferences the target by its `command` NAME (matched case-insensitively,\nlike the AI `execute_command` tool) so the picker and the graph node show\nthe human-readable name directly. `input` optionally seeds the sub-command's\n`original_input` / `{capture}` so a sub-command that reads `{input}` /\n`{capture}` receives a value; it supports `{variable}` substitution against\nthe parent context. Recursion / cycles are bounded centrally in\n`graph_executor::execute_graph` via the execution `command_stack`.",
@@ -1825,16 +1910,26 @@
       "type": "object"
     },
     "SetVolumeAction": {
-      "description": "Set system volume (absolute or relative)",
+      "description": "Set a volume (absolute or relative): the system's, the current player's own\napp's, or one app's.",
       "properties": {
+        "app": {
+          "default": "",
+          "description": "For target \"app\": the app's key or name (`discord`); supports variables.",
+          "type": "string"
+        },
         "mode": {
           "default": "set",
-          "description": "Mode: \"set\" (absolute 0-100) or \"add\" (relative, can be negative)",
+          "description": "Mode: \"set\" (absolute 0-100), \"add\" (relative, can be negative), or\n\"mute\" / \"unmute\" / \"toggle_mute\" (the level is kept).",
+          "type": "string"
+        },
+        "target": {
+          "default": "system",
+          "description": "Whose volume: \"system\" (the default — what every command saved before\nthis field meant), \"player\" (the app the current media session plays in)\nor \"app\" (the app named in `app`).",
           "type": "string"
         },
         "value": {
           "default": "",
-          "description": "Volume value as string (supports variables like {myVar}).\nParsed to f64 at runtime. Range: 0-100 for \"set\", any signed value for \"add\".",
+          "description": "Volume value as string (supports variables like {myVar}).\nParsed to f64 at runtime (digits, or a number said in words). Range: 0-100\nfor \"set\", any signed value for \"add\".",
           "type": "string"
         }
       },
@@ -1922,7 +2017,8 @@
         "sleep",
         "hibernate",
         "lock",
-        "logoff"
+        "logoff",
+        "cancel_shutdown"
       ],
       "type": "string"
     },
@@ -2137,6 +2233,21 @@
       ],
       "type": "object"
     },
+    "WeightedChoice": {
+      "properties": {
+        "value": {
+          "default": "",
+          "type": "string"
+        },
+        "weight": {
+          "default": 1,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "WorkTaskAction": {
       "description": "A routine: start a «Рабочий» task in the background, the way «Быстрый» hands\none over (`start_work`), and get its report in the conversation the command\nran in (Goose's recipes — phase 4 of `docs/arcs/ASSISTANT_MODES_PLAN.md`).\n\n`task` is the whole job — the goal, the form of the result, every file and\nfact it needs — and supports `{variable}` substitution, so a trigger phrase's\n`{slots}` are the routine's parameters. Starting it is all the node does: the\nwork runs in its own «Рабочий» thread, under the user's permission mode, and\nthe command moves on at once.",
       "properties": {
@@ -2211,7 +2322,7 @@
   },
   "$id": "https://astra.minice.ai/schemas/portable-command-v1.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A CommandDefinition as a .astra file or a Workshop catalogue command artefact carries it — the local fields (id, created_at, updated_at, group_id, enabled, marketplace_source, catalogue_source) are optional here; an installer stamps its own.",
+  "description": "A CommandDefinition as a .astra file or a Workshop catalogue command artefact carries it — the local fields (id, created_at, updated_at, group_id, enabled, marketplace_source, catalogue_source, plugin_source) are optional here; an installer stamps its own.",
   "properties": {
     "actions": {
       "description": "Actions to execute.\n\n`deserialize_actions` (`opening.rs`) migrates the legacy\n`{\"type\":\"execute\",\"shell\":\"open\",…}` shape to `open_application`\nBEFORE each element is decoded as an [`Action`] — but every field that\nshape sets (`shell`, `path`, `arguments`) already exists, unconstrained,\non [`ExecuteAction`], so the migration is invisible to this field's\nschema: that legacy shape, and today's `open_application` shape, both\nalready validate as themselves. The schema therefore needs no override\nhere, only this note.",
@@ -2282,6 +2393,17 @@
     "name": {
       "description": "Command name",
       "type": "string"
+    },
+    "plugin_source": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PluginProvenance"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The plugin that offered this command, when a person kept a plugin's offer."
     },
     "priority": {
       "default": 4,

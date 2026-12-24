@@ -29,7 +29,10 @@ withdrawn on its own. The base fields (common-v1.md §3), with
 | `parts` | only what the character itself carries: `character` (a 3D accessory), `art`, `audio`. Never `animations` or `command`. May be empty |
 | `content_confirmed` | non-empty whenever `parts` is |
 | `needs` | the bundle's closed `needs` tokens (astra-companion `config/bundle.rs` `Need`: `sprite-sheet`, `sprite-filter` today). A client that does not know a token does not offer the entry (`need-unknown`) |
-| `licence`, `credits` | common-v1.md §3 |
+| `licence` | **the item declaration** (common-v1.md §3.1.2), `BeginRequest.licence`, required at `begin` — for a character with no parts and for one with several. Her parts keep their own facts in the service's record, and she is listed only when every part would pass `licence-allowed` on its own |
+| `credits` | at most ONE row, from `astrachar.json`'s own `credits`: `{name: <author>, role: "author", url: <its url if https, else null>}`; otherwise `[]` (common-v1.md §3.2) |
+| `thumbnail` | the publisher's re-encoding (PNG or WebP, at most 256 px a side, at most 1 MiB) of, first, the preview her author uploaded with the version (`BeginRequest.preview`, outside the bundle: not a part), else the bundle's root `thumb.png`, when present and a PNG of at most 1 MiB; otherwise the member is absent, and no other picture stands in (common-v1.md §3.3 and §3.3.1). Astra's export uploads its card render as the preview and does not put it in the bundle, so a publish raises no licence hold for the picture. A `thumb.png` a bundle does carry is also an `art` part, like any other standalone image, with its own digest and declared licence |
+| `min_astra` | derived, §5 |
 
 ## 3. Client rules
 
@@ -47,6 +50,29 @@ withdrawn on its own. The base fields (common-v1.md §3), with
 
 ## 4. Goldens
 
-`testdata/content/index/characters/` — `valid`, `requires-stale-digest` (valid;
+`testdata/content/index/characters/` — `valid`, `no-thumbnail` (the entry a
+v1 publisher emits for `archives/valid/character-aiko.astrachar`: no root
+`thumb.png`, no uploaded preview, no manifest credits), `thumb-and-credit` (for
+`archives/valid/character-thumb-credits.astrachar`: the re-encoding of her
+`thumb.png` as the thumbnail, her `thumb.png` itself as an `art` part, one
+`author` credit, and the item's declared `CC0-1.0` beside a part declared
+`CC-BY-4.0`), `thumb-raw-bytes` (the same entry listing her `thumb.png`'s own
+bytes as the thumbnail: valid as a document, and the checker's derivation
+refuses it), `uploaded-preview` (for `archives/valid/character-aiko.astrachar`,
+which has no `thumb.png`: an entry that lists a thumbnail, the re-encoding of
+the preview her author uploaded, which the checker cannot see and so does not
+ask for), `requires-stale-digest` (valid;
 the client refuses it), `requires-no-model`, `requires-two-models`,
 `part-kind-animations`.
+
+## 5. `min_astra`
+
+The publisher derives the entry's `min_astra` from this table and from nothing
+else (common-v1.md §3.4):
+
+| format | format version | lowest Astra release |
+|---|---|---|
+| `astra.character` | 1 | `0.2.8` |
+
+The format and its version are `astrachar.json`'s `format` and
+`format_version` (ingest-v1.md §3 step 8).

@@ -32,6 +32,8 @@ Deliberately **not** `deny_unknown_fields`: sections are added over releases —
 | [`[platform]`](#platform) | no | Platform requirements — `[platform]` in `plugin.toml`. |
 | [`[build]`](#build) | no | Build metadata added by `astra-plugin build`. |
 | [`[ui]`](#ui) | no | UI contribution definitions declared in plugin.toml. |
+| [`[[native_widgets]]`](#native_widgets) | no | The widgets it draws on Astra's bar and the island (`[[native_widgets]]`), listed in Settings before the plugin runs; with `capabilities.native_widgets`. |
+| [`[tools]`](#tools) | no | **What the plugin declares about its own tools** (`[tools]`), read through [`PluginManifest::tool_danger`]. |
 
 A section this Astra does not know is **kept, not refused** — sections are added over releases and an older daemon has to be able to skip one. `[capabilities]` is the single exception and the reason is below. An unknown top-level key is kept too, except the two [reserved](#reserved-top-level-keys) ones.
 
@@ -74,6 +76,7 @@ Plugin identity and metadata.
 | `license` | string | no | `""` | — |
 | `homepage` | string | no | `""` | — |
 | `min_astra_version` [†](#what-is-refused) | string | no | `""` | The oldest Astra this plugin works on, as a semver version (`"0.9.0"`). |
+| `target` [†](#what-is-refused) | array of strings | no | empty | The games this plugin is for: at most [`MAX_TARGETS`] game keys, spelled as Astra spells a game's key (`target = ["3527290"]`; [`crate::game_key`]). |
 | `call_timeout_secs` | integer | no | absent | How long the daemon waits for `CallTool` / `ExecuteAction` before giving up, in seconds. |
 
 † has a rule that refuses the manifest outright — see [what is refused](#what-is-refused) for the condition and the message.
@@ -81,6 +84,10 @@ Plugin identity and metadata.
 **`plugin.min_astra_version`.** The oldest Astra this plugin works on, as a semver version (`"0.9.0"`). Empty = no requirement.
 
 Its *syntax* is validated by [`PluginManifest::validate`] everywhere. Its *value* is compared against the running Astra only in a build that knows one — see [`crate::host_astra_version`]. It existed for a whole release as a field that was parsed and never read, so a plugin needing a daemon feature the host did not have installed cleanly and then failed at the one call that needed it, which the user reads as "this plugin is broken".
+
+**`plugin.target`.** The games this plugin is for: at most [`MAX_TARGETS`] game keys, spelled as Astra spells a game's key (`target = ["3527290"]`; [`crate::game_key`]). The daemon's Link server reads it: a plugin learns WHICH game sent a Link event only when `target` names that game, and only for that game. A game the user added by hand (`local-…`) has a key that differs from machine to machine, so a plugin never names one. Empty = no game.
+
+Validated by [`PluginManifest::validate`] everywhere, CLI included.
 
 **`plugin.call_timeout_secs`.** How long the daemon waits for `CallTool` / `ExecuteAction` before giving up, in seconds. `None` → the daemon's `PLUGIN_CALL_TIMEOUT`.
 
@@ -115,7 +122,9 @@ Every key is a boolean and defaults to `false`. The right-hand column is the joi
 | `wakeword` | none |
 | `ai_provider` | `AiComplete` |
 | `web_search` | `WebSearch` |
+| `image_provider` | `ImageGenerate` |
 | `music_provider` | `MusicSubscribe`, `MusicControl` |
+| `native_widgets` | `NativeWidgetSubscribe` |
 | `client` | `SendChatMessage` |
 | `actions` | `ExecuteAction`, `GetPluginActionTypes` |
 | `triggers` | `GetPluginTriggerTypes`, `FireTrigger` |
@@ -147,8 +156,14 @@ An id this Astra does not know is kept and inert: forward compatibility, and `pe
 | `set_theme_contribution` | `SetThemeContribution` | **yes** | **yes** | Restyle the whole app. |
 | `dom_access` | — | **yes** | **yes** | Run the plugin's own code inside the Astra window, with access to the user's conversations and every other plugin's interface. |
 | `client` | — | **yes** | **yes** | Act as a client front-end (its own chat surface, its own session). |
+| `read_ai_settings` | `GetAiSettings` | no | no | Read the user's chat provider, model and endpoint (never a key). |
+| `speak` | `Speak`, `StopSpeaking` | **yes** | no | Say the plugin's own words aloud in Astra's voice. |
+| `read_user_identity` | `GetUserIdentity` | no | no | Pseudonyms for this installation and the signed-in account, made for this plugin alone (never the account's own id, a name or a hardware serial). |
+| `receive_attachments` | — | **yes** | no | The pictures the person attached to the message a turn answers, handed to this plugin's tools that declare `wants_attachments` (`PluginCallToolRequest.attachments`). |
+| `request_settings_change` | `RequestSettingsChange` | no | no | ASK the person to change some of Astra's settings (only the ones the assistant itself may change). |
+| `propose_commands` | `ProposeCommand` | **yes** | no | OFFER the person a command to keep (a portable command, read as a Workshop command is). |
 
-*Gates* is the host RPC the daemon refuses without the permission, from [`spec/hooks.yaml`](../../../spec/hooks.yaml); parity rule R6 checks that column against the daemon's own `HOST_RPC_PERMISSIONS`, the table `require_permission` reads. An empty cell is a **surface** permission that gates no RPC: `dom_access` decides how a UI contribution is rendered, and `client` is a capability ceiling.
+*Gates* is the host RPC the daemon refuses without the permission, from [`spec/hooks.yaml`](../../../spec/hooks.yaml); parity rule R6 checks that column against the daemon's own `HOST_RPC_PERMISSIONS`, the table `require_permission` reads. An empty cell is a permission that gates no RPC: `dom_access` decides how a UI contribution is rendered, `client` is a capability ceiling, and `receive_attachments` decides what the daemon sends a tool (`PluginCallToolRequest.attachments`).
 
 *Refused to a local import* is the ceiling on a `.astraplugin` file the user imported by hand rather than installed from the store: those ids are dropped outright, not warned about. A source directory loaded with Developer Mode on is deliberately not capped — it is the authoring loop for UI plugins.
 
@@ -186,6 +201,18 @@ Carries an argument: [`PermissionRequest::types`] is the **allowlist** of event 
 
 **`client`.** Act as a client front-end (its own chat surface, its own session). **High risk.**
 
+**`read_ai_settings`.** `PluginHostService.GetAiSettings` — read the user's chat provider, model and endpoint (never a key). Not high-risk and not refused at Tier 2: it is what lets a plugin that calls the user's model learn where it is WITHOUT reading Astra's files, so pricing it high would push an honest plugin back to `settings.json`.
+
+**`speak`.** `PluginHostService.Speak` / `StopSpeaking` — say the plugin's own words aloud in Astra's voice. **High risk:** they are heard as Astra's. Not refused at Tier 2: an announcement is an ordinary thing for a plugin to want, and the checkbox is the decision.
+
+**`read_user_identity`.** `PluginHostService.GetUserIdentity` — pseudonyms for this installation and the signed-in account, made for this plugin alone (never the account's own id, a name or a hardware serial). Not high-risk and not refused at Tier 2: it is the honest alternative to a machine serial, and pricing it high would push a plugin that limits use per person back to one.
+
+**`receive_attachments`.** The pictures the person attached to the message a turn answers, handed to this plugin's tools that declare `wants_attachments` (`PluginCallToolRequest.attachments`). Not a host RPC: the daemon sends them, and only on a call a conversation caused. **High risk:** a person's photos reach third-party code. Not refused at Tier 2: the checkbox is the decision, as for `speak`.
+
+**`request_settings_change`.** `PluginHostService.RequestSettingsChange` — ASK the person to change some of Astra's settings (only the ones the assistant itself may change). Every request is a card they answer, showing each setting, what it is and what it would become, and the plugin's reason; nothing changes without their Allow. Not high-risk and not refused at Tier 2: the card is the consent, each time, and a plugin that rewrote `settings.json` instead asked nobody.
+
+**`propose_commands`.** `PluginHostService.ProposeCommand` — OFFER the person a command to keep (a portable command, read as a Workshop command is). Every offer is a card, and the command is kept only from its sheet, which shows every trigger and every step. **High risk:** a kept command runs later, on its triggers, with Astra's authority — worth its own checkbox at install. Not refused at Tier 2: the sheet is the decision, each time.
+
 ## `[config]`
 
 JSON Schema for plugin configuration (auto-generates settings UI).
@@ -215,15 +242,15 @@ Wider than the set Astra ships a daemon for: declaring `os = ["macos"]` is a sta
 
 The `arch` values `[platform] arch = [...]` may name.
 
-**`RESERVED_PLATFORM_KEYS`** — `linux-x64`, `windows-x64`, `linux-arm64`, `windows-arm64`, `macos-x64`, `macos-arm64`, `noarch`
+**`RESERVED_PLATFORM_KEYS`** — `linux-x64`, `windows-x64`, `macos-arm64`, `linux-arm64`, `windows-arm64`, `macos-x64`, `noarch`
 
 Every artifact key the registry schema reserves, in the order a generator should emit them.
 
 Only [`platform_key_for`] decides which of these a *running daemon* accepts, and it accepts two. The rest are reserved so the index format never has to change if Astra later ships those hosts, and so a registry validator can reject a typo (`mac-arm64`, `linux-amd64`) instead of writing a key no daemon will ever look up.
 
-**Reserved is not supported.** Astra's release workflow builds neither a macOS nor an arm64 daemon, so a bundle published under `macos-x64`, `macos-arm64`, `linux-arm64` or `windows-arm64` has no host to run on. A generator that emits one is publishing a file nobody can install.
+**Reserved is not supported.** Astra ships a daemon for Linux and Windows on x86_64 and, since 0.2.8, for macOS on Apple Silicon (`macos-arm64`). It builds no Intel-Mac or arm64 Linux/Windows daemon, so a bundle published under `macos-x64`, `linux-arm64` or `windows-arm64` has no host to run on. A generator that emits one is publishing a file nobody can install.
 
-`noarch` is the interpreted-language case (TypeScript, Python). It is reserved here for validators, but the daemon does **not** look it up: per the bundle spec the index writes the same URL and digest under every *supported* platform key, so a `noarch` bundle is found under `linux-x64` / `windows-x64` like any other.
+`noarch` is the interpreted-language case (TypeScript, Python). It is reserved here for validators, but the daemon does **not** look it up: per the bundle spec the index writes the same URL and digest under every *supported* platform key, so a `noarch` bundle is found under `linux-x64` / `windows-x64` / `macos-arm64` like any other (an index generator that still expands only the first two leaves every noarch plugin uninstallable on a Mac).
 
 Nothing in the daemon's runtime path reads this list — its consumers are the index generator in the registry repo, the CLI's `check`, and the test below that keeps the halves honest. It lives next to the function that decides which of these keys is real, because that is the only place the two facts can be read together.
 
@@ -266,6 +293,35 @@ A static UI contribution definition from the manifest.
 | `z_index` | integer | no | `0` | — |
 | `props` | table of strings | no | empty | — |
 
+## `[[native_widgets]]`
+
+The widgets it draws on Astra's bar and the island (`[[native_widgets]]`), listed in Settings before the plugin runs; with `capabilities.native_widgets`.
+
+One widget a plugin draws (`[[native_widgets]]`).
+
+| Key | Type | Required | Default | What it is |
+|---|---|---|---|---|
+| `id` | string | **yes** | — | Lowercase letters, digits and hyphens; unique in the plugin. |
+| `name` | string | **yes** | — | What Settings calls it. |
+| `formats` | array of strings | **yes** | — | Of [`NATIVE_WIDGET_FORMATS`]; at least one that is not `flyout`. |
+
+## `[tools]`
+
+**What the plugin declares about its own tools** (`[tools]`), read through [`PluginManifest::tool_danger`]. Kept as raw TOML on purpose: a value this build does not understand is ignored entry by entry, and never makes the whole manifest unparseable — a typo in `[tools.danger]` must cost that one declaration, not the plugin.
+
+Today it holds one table, `[tools.danger]`: tool name → `"low"`. It is a CLAIM, and only half the rule: the daemon honours a declared `low` solely for a catalogue release the moderators reviewed (the manifest is inside the reviewed bundle, so a running plugin cannot raise its own claim afterwards). Everywhere else every plugin tool is `High`.
+
+### `[tools.danger]`
+
+A table of tool name → `"low"`, the one level a plugin may declare. The name is the tool as the plugin registers it, without the `plugin__<id>__` prefix.
+
+```toml
+[tools.danger]
+read_board = "low"
+```
+
+Lenient by design: any other value is ignored for that entry alone, with a line in the log, and the manifest still loads. Any other key under `[tools]` belongs to a newer Astra and is skipped. Astra honours a declared level only for a catalogue release that the moderators reviewed; otherwise every plugin tool asks for confirmation as before.
+
 ## What is refused
 
 Every refusal `PluginManifest::validate` can produce, with the condition that triggers it. Conditions are the Rust expressions themselves: `plugin.id` becomes a path component — `<plugins_dir>/<id>/`, created and later `remove_dir_all`'d — so paraphrasing the charset rule is not a thing this page is willing to do. The first three are the reserved keys, whose rule is a `match` and is stated in words; they are checked before every other row.
@@ -275,6 +331,14 @@ Every refusal `PluginManifest::validate` can produce, with the condition that tr
 | `kind` is a string other than `"plugin"` ([reserved](#reserved-top-level-keys)) | this item is a &lt;kind&gt;; this version of Astra installs plugins only. Update Astra to install it. |
 | `kind` is not a string ([reserved](#reserved-top-level-keys)) | `kind` must be a string such as "plugin", not &lt;type&gt; |
 | `requires` is not empty ([reserved](#reserved-top-level-keys)) | this item requires other items, and this version of Astra cannot install dependencies. Update Astra to install it. |
+| `target.len() > MAX_TARGETS` | plugin.target names {} games; at most {MAX_TARGETS} are allowed |
+| `target[..i].contains(key)` | plugin.target names '{key}' twice |
+| `matches!(spelling, Some(GameKeySpelling::Local))` | plugin.target '{key}' is a game added by hand; its key differs from machine to machine, so a plugin cannot name it |
+| `spelling.is_none() \|\| key.starts_with('0')` | plugin.target '{key}' is not a game key a plugin may name (expected {SPELLINGS}) |
+| `!id_ok` | native_widgets: id '{}' must be 1-32 lowercase letters, digits or hyphens |
+| `name.is_empty() \|\| name.chars().count() > 40` | native_widgets '{}': a name of 1-40 characters |
+| `let Some(bad) = self.formats.iter().find(\|f\| !NATIVE_WIDGET_FORMATS.contains(&f.as_str()))` | native_widgets '{}': unknown format '{bad}' (one of {}) |
+| `!self.formats.iter().any(\|f\| f != "flyout")` | native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.s, island.m, island.l) |
 | `self.plugin.id.is_empty()` | plugin.id is required |
 | `self.plugin.name.is_empty()` | plugin.name is required |
 | `self.plugin.version.is_empty()` | plugin.version is required |
@@ -282,6 +346,8 @@ Every refusal `PluginManifest::validate` can produce, with the condition that tr
 | `!self.plugin.id.chars().all(\|c\| c.is_ascii_lowercase() \|\| c.is_ascii_digit() \|\| c == '-')` | plugin.id must be lowercase alphanumeric with hyphens: '{}' |
 | `self.plugin.id.ends_with('.') \|\| self.plugin.id.ends_with(' ')` | plugin.id must not end with a dot or space: '{}' |
 | `is_reserved_device_name(&self.plugin.id)` | plugin.id '{}' is a reserved Windows device name |
+| `self.native_widgets.len() > 16` | at most 16 [[native_widgets]] |
+| `!seen.insert(widget.id.as_str())` | native_widgets: the id '{}' is declared twice |
 | `not (running >= required)` | Plugin '{}' requires Astra {} or newer, but this is Astra {}. Update Astra, or install a build of the plugin that supports {}. |
 | ``semver::Version::parse(required)` returns Err` | plugin.min_astra_version '{}' is not a semver version (expected e.g. "0.9.0") |
 

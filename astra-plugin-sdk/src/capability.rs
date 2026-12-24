@@ -23,12 +23,24 @@ use crate::proto;
 // ── Convenience types ──
 
 /// A tool definition exposed to the AI.
+///
+/// Build one with [`ToolDef::new`] and the `with_*` methods: a struct literal
+/// has to name every field, so it stops compiling whenever the protocol gives
+/// a tool one more.
 #[derive(Debug, Clone)]
 pub struct ToolDef {
     pub name: String,
     pub description: String,
     /// JSON Schema for parameters. Must have an object root.
     pub parameters_json: String,
+    /// This tool wants the pictures the person attached to the message a call
+    /// answers; the handler reads them with [`PluginContext::attachments`].
+    /// `false` by default. Honoured only for a plugin granted the
+    /// `receive_attachments` permission, and only by an Astra built with the
+    /// `plugin-provider-slots` build feature (in no release yet); ignored
+    /// otherwise. Set it with [`with_attachments`](Self::with_attachments), or
+    /// `#[tool(wants_attachments)]`.
+    pub wants_attachments: bool,
 }
 
 impl ToolDef {
@@ -38,12 +50,28 @@ impl ToolDef {
             name: name.into(),
             description: description.into(),
             parameters_json: r#"{"type":"object","properties":{}}"#.into(),
+            wants_attachments: false,
         }
     }
 
     /// Attach the JSON Schema for this tool's arguments.
     pub fn with_schema(mut self, schema_json: impl Into<String>) -> Self {
         self.parameters_json = schema_json.into();
+        self
+    }
+
+    /// Whether this tool wants the pictures the person attached to the
+    /// message a call answers (`PluginToolDef.wants_attachments`).
+    ///
+    /// ```
+    /// # use astra_plugin_sdk::ToolDef;
+    /// let tool = ToolDef::new("describe_photo", "Describe the attached picture.")
+    ///     .with_attachments(true);
+    /// assert!(tool.wants_attachments);
+    /// assert!(!ToolDef::new("roll", "Roll dice.").wants_attachments);
+    /// ```
+    pub fn with_attachments(mut self, wants_attachments: bool) -> Self {
+        self.wants_attachments = wants_attachments;
         self
     }
 }
@@ -54,6 +82,7 @@ impl From<ToolDef> for proto::PluginToolDef {
             name: t.name,
             description: t.description,
             parameters_json: t.parameters_json,
+            wants_attachments: t.wants_attachments,
         }
     }
 }
@@ -64,6 +93,7 @@ impl From<proto::PluginToolDef> for ToolDef {
             name: t.name,
             description: t.description,
             parameters_json: t.parameters_json,
+            wants_attachments: t.wants_attachments,
         }
     }
 }
@@ -326,11 +356,19 @@ impl From<SttLoadState> for proto::SttLoadStateResponse {
     }
 }
 
-/// An AI model provided by the plugin.
+/// An AI model provided by the plugin, as Astra's model picker lists it.
+///
+/// The model the person picks arrives on [`AiRequest::model`]; an empty
+/// `model` there means "your default" (the second half of
+/// [`PluginCapability::ai_models`]' answer).
 #[derive(Debug, Clone)]
 pub struct AiModelInfo {
     pub id: String,
     pub name: String,
+    /// How this model wants to be driven. `None` = the provider's
+    /// ([`PluginCapability::ai_provider_hints`]). Set it with
+    /// [`with_hints`](Self::with_hints).
+    pub hints: Option<AiModelHints>,
 }
 
 impl AiModelInfo {
@@ -338,7 +376,21 @@ impl AiModelInfo {
         Self {
             id: id.into(),
             name: name.into(),
+            hints: None,
         }
+    }
+
+    /// The same model, with how it wants to be driven.
+    ///
+    /// ```
+    /// # use astra_plugin_sdk::{AiModelHints, AiModelInfo};
+    /// let vision = AiModelInfo::new("vision-1", "Vision 1")
+    ///     .with_hints(AiModelHints::new().accepts_images().with_context_window(128_000));
+    /// assert!(vision.hints.unwrap().accepts_images);
+    /// ```
+    pub fn with_hints(mut self, hints: AiModelHints) -> Self {
+        self.hints = Some(hints);
+        self
     }
 }
 
@@ -347,6 +399,215 @@ impl From<AiModelInfo> for proto::PluginAiModelInfo {
         Self {
             id: m.id,
             name: m.name,
+            hints: m.hints.map(Into::into),
+        }
+    }
+}
+
+/// How the turn's tools reach a model ([`AiModelHints::tool_loading`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AiToolLoading {
+    /// Astra decides, as for any model: Tool Search as the person configured it.
+    #[default]
+    Auto,
+    /// This model does better with every tool in the request than with
+    /// discovering them through Tool Search. Astra then sends every tool
+    /// directly whenever they fit a larger budget (a quarter of the window, at
+    /// most 32k tokens); past it, Tool Search works as for any model. Never in
+    /// the Max mode, and never by changing the person's settings.
+    All,
+}
+
+impl AiToolLoading {
+    /// The wire spelling (`PluginAiModelHints.tool_loading`): `""` or `"all"`.
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Auto => "",
+            Self::All => "all",
+        }
+    }
+}
+
+/// A reasoning level a model can declare ([`AiModelHints::with_reasoning_efforts`]).
+///
+/// The rungs of the ladder [`AiRequest::reasoning_effort`] climbs, in its own
+/// words: a request that names a level names one of these (or `"auto"`, which
+/// is not a level but "let the model decide"). The spellings providers use map
+/// onto them: OpenAI's `"none"` is [`Off`](Self::Off), `"minimal"` is
+/// [`Low`](Self::Low) and `"xhigh"` is [`Max`](Self::Max).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AiReasoningEffort {
+    /// The model can be asked not to reason at all. A model that cannot reason
+    /// declares only this.
+    Off,
+    Low,
+    Medium,
+    High,
+    /// The deepest the model offers.
+    Max,
+}
+
+impl AiReasoningEffort {
+    const ALL: [Self; 5] = [Self::Off, Self::Low, Self::Medium, Self::High, Self::Max];
+
+    /// The wire spelling (`PluginAiModelHints.reasoning_efforts`), the same word
+    /// [`AiRequest::reasoning_effort`] carries: `"off"`, `"low"`, `"medium"`,
+    /// `"high"` or `"max"`.
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Max => "max",
+        }
+    }
+
+    fn bit(self) -> u8 {
+        1 << (self as u8)
+    }
+}
+
+/// The reasoning levels a model declares ([`AiModelHints::reasoning_efforts`]): a small `Copy`
+/// set, so [`AiModelHints`] stays `Copy`. Empty = not stated, and Astra decides from the
+/// model's name, as for any model.
+///
+/// ```
+/// # use astra_plugin_sdk::{AiReasoningEffort, AiReasoningEfforts};
+/// let set = AiReasoningEfforts::of(&[AiReasoningEffort::High, AiReasoningEffort::Low]);
+/// assert!(set.contains(AiReasoningEffort::Low) && !set.contains(AiReasoningEffort::Off));
+/// assert_eq!(set.iter().collect::<Vec<_>>(), [AiReasoningEffort::Low, AiReasoningEffort::High]);
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AiReasoningEfforts(u8);
+
+impl AiReasoningEfforts {
+    /// The levels in `efforts`.
+    pub fn of(efforts: &[AiReasoningEffort]) -> Self {
+        Self(efforts.iter().fold(0, |bits, e| bits | e.bit()))
+    }
+
+    pub fn contains(self, effort: AiReasoningEffort) -> bool {
+        self.0 & effort.bit() != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The levels, lowest first.
+    pub fn iter(self) -> impl Iterator<Item = AiReasoningEffort> {
+        AiReasoningEffort::ALL
+            .into_iter()
+            .filter(move |e| self.contains(*e))
+    }
+}
+
+/// What an AI-provider plugin says about driving one of its models
+/// (`PluginAiModelHints`), on a model ([`AiModelInfo::with_hints`]) or for the
+/// whole provider ([`PluginCapability::ai_provider_hints`]).
+///
+/// A hint changes only a turn Astra runs on that model, never the person's
+/// settings, and only in a daemon built with the `plugin-provider-slots`
+/// feature; any other daemon drives the model like every other one. Build one
+/// with the methods below — the type is `#[non_exhaustive]`, so a hint the
+/// protocol grows later is not a breaking change for your plugin.
+///
+/// ```
+/// # use astra_plugin_sdk::{AiModelHints, AiToolLoading};
+/// let hints = AiModelHints::new().all_tools().accepts_images().with_context_window(200_000);
+/// assert_eq!(hints.tool_loading, AiToolLoading::All);
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AiModelHints {
+    /// How the turn's tools reach this model. [`AiToolLoading::Auto`] by default.
+    pub tool_loading: AiToolLoading,
+    /// This model reads images: only then do the pictures in the conversation
+    /// reach it, on [`AiMessage::images`]. A request can then carry up to
+    /// [`PLUGIN_IMAGE_REQUEST_MAX_BYTES`](crate::limits::PLUGIN_IMAGE_REQUEST_MAX_BYTES)
+    /// of pictures; this SDK's capability server receives messages up to
+    /// [`PLUGIN_MAX_MESSAGE_BYTES`](crate::limits::PLUGIN_MAX_MESSAGE_BYTES).
+    pub accepts_images: bool,
+    /// The model's context window in tokens; 0 = unknown. Sizes how much
+    /// history Astra sends.
+    pub context_window: u32,
+    /// The most this model can generate in one reply, in tokens; 0 = unknown.
+    /// Astra never asks for more: [`AiRequest::max_tokens`] is lowered to it. It
+    /// is not sent as the default limit — a request asking for the model's whole
+    /// output on top of a long prompt can overflow the context window, which an
+    /// OpenAI-style API refuses.
+    pub max_output_tokens: u32,
+    /// The reasoning levels this model accepts: the levels the person can pick
+    /// for it, and the ones [`AiRequest::reasoning_effort`] is clamped to. A
+    /// model that cannot reason at all lists just [`AiReasoningEffort::Off`].
+    /// Empty (the default) = not stated: Astra decides from the model's name, as
+    /// for any model.
+    pub reasoning_efforts: AiReasoningEfforts,
+}
+
+impl AiModelHints {
+    /// No hint: Astra decides everything, as for any model.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// How the turn's tools reach this model.
+    pub fn with_tool_loading(mut self, tool_loading: AiToolLoading) -> Self {
+        self.tool_loading = tool_loading;
+        self
+    }
+
+    /// Shorthand for `with_tool_loading(AiToolLoading::All)`.
+    pub fn all_tools(self) -> Self {
+        self.with_tool_loading(AiToolLoading::All)
+    }
+
+    /// Whether this model reads images.
+    pub fn with_images(mut self, accepts_images: bool) -> Self {
+        self.accepts_images = accepts_images;
+        self
+    }
+
+    /// Shorthand for `with_images(true)`.
+    pub fn accepts_images(self) -> Self {
+        self.with_images(true)
+    }
+
+    /// The model's context window in tokens; 0 = unknown.
+    pub fn with_context_window(mut self, tokens: u32) -> Self {
+        self.context_window = tokens;
+        self
+    }
+
+    /// The most the model can generate in one reply, in tokens; 0 = unknown.
+    pub fn with_max_output_tokens(mut self, tokens: u32) -> Self {
+        self.max_output_tokens = tokens;
+        self
+    }
+
+    /// The reasoning levels the model accepts; none listed = not stated (Astra
+    /// decides from the model's name).
+    pub fn with_reasoning_efforts(mut self, efforts: &[AiReasoningEffort]) -> Self {
+        self.reasoning_efforts = AiReasoningEfforts::of(efforts);
+        self
+    }
+}
+
+impl From<AiModelHints> for proto::PluginAiModelHints {
+    fn from(h: AiModelHints) -> Self {
+        Self {
+            tool_loading: h.tool_loading.as_wire().to_string(),
+            accepts_images: h.accepts_images,
+            context_window: h.context_window,
+            max_output_tokens: h.max_output_tokens,
+            reasoning_efforts: h
+                .reasoning_efforts
+                .iter()
+                .map(|e| e.as_wire().to_string())
+                .collect(),
         }
     }
 }
@@ -358,11 +619,35 @@ impl From<AiModelInfo> for proto::PluginAiModelInfo {
 /// wants to see the thinking. Both were on the wire and reachable by no SDK
 /// before 0.6, which is why every plugin AI provider ignored the user's
 /// reasoning setting.
+///
+/// `model` is the model the person picked from your
+/// [`ai_models`](PluginCapability::ai_models) list (or typed); `""` means your
+/// default.
+///
+/// `max_tokens` is the most the reply may generate: the person's own limit when
+/// they set one, else 4096 — or `0` for a plugin that opted in with
+/// [`ai_max_tokens_zero_is_default`](PluginCapability::ai_max_tokens_zero_is_default).
+/// A number is never above the model's [`AiModelHints::max_output_tokens`].
+/// **`0` means "use your provider's default limit": leave the field out of the
+/// upstream request, never send `0`** (an OpenAI-style API answers
+/// `max_tokens: 0` with a 400; Anthropic's needs a positive number, so send the
+/// model's own maximum there). An Astra that predates the opt-in ignores it and
+/// sends 4096.
 pub use proto::PluginAiCompleteRequest as AiRequest;
 /// One message in an [`AiRequest`].
+///
+/// `images` carries the pictures on this message — what the person attached,
+/// or what a tool showed the model — as [`AiImage`]s, bytes as they are. They
+/// are sent only to a model whose hints say
+/// [`accepts_images`](AiModelHints::accepts_images), and only by a daemon built
+/// with `plugin-provider-slots`; for any other model the list is empty.
 pub use proto::PluginAiMessage as AiMessage;
 /// A tool call, in a request (as history) or in a response (as an answer).
 pub use proto::PluginAiToolCall as AiToolCall;
+/// One picture on an [`AiMessage`]: `mime_type` (`"image/png"`, `"image/jpeg"`,
+/// `"image/webp"`, `"image/gif"`), `data` (never re-encoded) and `filename`
+/// (the name it was attached under, or `""`).
+pub use proto::PluginImage as AiImage;
 
 /// One piece of a streamed completion.
 #[derive(Debug, Clone)]
@@ -651,6 +936,303 @@ impl WebSearchResponse {
 impl From<Vec<WebSearchHit>> for WebSearchResponse {
     fn from(hits: Vec<WebSearchHit>) -> Self {
         Self::Hits(hits)
+    }
+}
+
+// ── Image provider ──
+
+/// One picture to draw, as the daemon asks an `image_provider` for it
+/// (`PluginImageGenerateRequest`).
+///
+/// The daemon asks for ONE picture per call; a person who asked for four
+/// costs four calls. Build one in a test with [`ImageRequest::new`].
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct ImageRequest {
+    /// What to draw, as the model wrote it.
+    pub prompt: String,
+    /// One of [`ASPECT_RATIOS`](Self::ASPECT_RATIOS) (`"16:9"`), or `None` for
+    /// the model's own default. Passed on as the daemon sent it: map it onto
+    /// your API, and draw at your default when you cannot.
+    pub aspect_ratio: Option<String>,
+    /// The model the person chose — an id from your
+    /// [`image_models`](PluginCapability::image_models) list, or typed — and
+    /// `""` for your default.
+    pub model: String,
+    /// The pictures the person attached to edit or draw from
+    /// (`generate_image`'s `edit`), bytes as they are. Sent only for a model
+    /// your [`image_models`](PluginCapability::image_models) list marks
+    /// [`accepts_input_images`](ImageModelInfo::accepts_input_images); empty
+    /// for any other, so a provider that lists no models never receives one.
+    pub input_images: Vec<AiImage>,
+}
+
+impl ImageRequest {
+    /// Every aspect ratio the daemon sends today.
+    pub const ASPECT_RATIOS: [&'static str; 5] = ["1:1", "16:9", "9:16", "4:3", "3:4"];
+
+    /// A request for `prompt`, at the default ratio, on the default model.
+    pub fn new(prompt: impl Into<String>) -> Self {
+        Self {
+            prompt: prompt.into(),
+            ..Self::default()
+        }
+    }
+
+    /// The same request at `ratio` (`"16:9"`); `""` is the model's default.
+    pub fn with_aspect_ratio(mut self, ratio: impl Into<String>) -> Self {
+        let ratio: String = ratio.into();
+        let ratio = ratio.trim().to_string();
+        self.aspect_ratio = (!ratio.is_empty()).then_some(ratio);
+        self
+    }
+
+    /// The same request on `model`.
+    pub fn with_model(mut self, model: impl Into<String>) -> Self {
+        self.model = model.into();
+        self
+    }
+
+    /// The same request with one more picture to edit.
+    pub fn with_input_image(mut self, image: AiImage) -> Self {
+        self.input_images.push(image);
+        self
+    }
+}
+
+impl From<proto::PluginImageGenerateRequest> for ImageRequest {
+    fn from(r: proto::PluginImageGenerateRequest) -> Self {
+        let ratio = r.aspect_ratio.trim().to_string();
+        Self {
+            prompt: r.prompt,
+            aspect_ratio: (!ratio.is_empty()).then_some(ratio),
+            model: r.model.trim().to_string(),
+            input_images: r.input_images,
+        }
+    }
+}
+
+/// Why a provider did not draw. Each code changes what the daemon does next,
+/// which is why they are a closed set rather than a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageErrorCode {
+    /// The account's allowance is spent. The daemon tries the person's own
+    /// image provider, when there is another.
+    Quota,
+    /// Too many pictures right now. Pair it with
+    /// [`ImageResponse::with_retry_after`] when the API says how long.
+    RateLimited,
+    /// Something the person has to set (usually the key) is missing.
+    NotConfigured,
+    /// Anything else: the service is down, the network failed, the answer was
+    /// unreadable. The daemon may try the person's own image provider.
+    Unavailable,
+    /// The prompt itself was declined (a safety filter, a soft refusal). The
+    /// daemon tries nothing else: another provider would be asked the same
+    /// prompt.
+    Refused,
+}
+
+impl ImageErrorCode {
+    /// The wire string the daemon reads.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Quota => "quota",
+            Self::RateLimited => "rate_limited",
+            Self::NotConfigured => "not_configured",
+            Self::Unavailable => "unavailable",
+            Self::Refused => "refused",
+        }
+    }
+}
+
+impl std::fmt::Display for ImageErrorCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A provider's answer: the picture, or the refusal it means.
+///
+/// A refusal is an ANSWER, not an error. Returning
+/// `Ok(ImageResponse::refuse(ImageErrorCode::Quota, …))` is how the daemon
+/// learns to try another provider; returning `Err` tells it this plugin is
+/// broken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageResponse {
+    /// The picture was drawn.
+    Drawn {
+        /// PNG, JPEG or WEBP bytes. The daemon checks them by their own
+        /// signature, so anything else is refused however it is labelled.
+        data: Vec<u8>,
+        /// `"image/png"`, `"image/jpeg"` or `"image/webp"`. Read from the
+        /// bytes by [`drawn`](Self::drawn); informational, the bytes decide.
+        mime_type: String,
+        /// Any text the model wrote beside the picture, or `""`.
+        caption: String,
+    },
+    /// The provider did not draw, and says why.
+    Refused {
+        code: ImageErrorCode,
+        /// Short, in English: the model reads it.
+        message: String,
+        /// With [`ImageErrorCode::RateLimited`]: seconds to wait, `0` when
+        /// unknown.
+        retry_after_secs: u32,
+    },
+}
+
+impl ImageResponse {
+    /// The picture was drawn. Its type is read from its bytes
+    /// ([`mime_type_of`](Self::mime_type_of));
+    /// [`with_mime_type`](Self::with_mime_type) names it yourself.
+    pub fn drawn(data: impl Into<Vec<u8>>) -> Self {
+        let data = data.into();
+        Self::Drawn {
+            mime_type: Self::mime_type_of(&data).unwrap_or_default().to_string(),
+            data,
+            caption: String::new(),
+        }
+    }
+
+    /// A picture's type, read from its own first bytes: `"image/png"`,
+    /// `"image/jpeg"` or `"image/webp"` — the three the daemon accepts — else
+    /// `None`.
+    ///
+    /// ```
+    /// # use astra_plugin_sdk::ImageResponse;
+    /// let png = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    /// assert_eq!(ImageResponse::mime_type_of(&png), Some("image/png"));
+    /// assert_eq!(ImageResponse::mime_type_of(b"GIF89a"), None);
+    /// ```
+    pub fn mime_type_of(data: &[u8]) -> Option<&'static str> {
+        if data.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+            Some("image/png")
+        } else if data.starts_with(&[0xff, 0xd8, 0xff]) {
+            Some("image/jpeg")
+        } else if data.len() >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+            Some("image/webp")
+        } else {
+            None
+        }
+    }
+
+    /// The picture's type, as your API labelled it. A no-op on a refusal.
+    pub fn with_mime_type(mut self, mime: impl Into<String>) -> Self {
+        if let Self::Drawn { mime_type, .. } = &mut self {
+            *mime_type = mime.into();
+        }
+        self
+    }
+
+    /// Text the model wrote beside the picture. A no-op on a refusal.
+    pub fn with_caption(mut self, text: impl Into<String>) -> Self {
+        if let Self::Drawn { caption, .. } = &mut self {
+            *caption = text.into();
+        }
+        self
+    }
+
+    /// No picture, for `code`'s reason. `message` is short English the model
+    /// reads.
+    pub fn refuse(code: ImageErrorCode, message: impl Into<String>) -> Self {
+        Self::Refused {
+            code,
+            message: message.into(),
+            retry_after_secs: 0,
+        }
+    }
+
+    /// How long to wait before asking again. Meaningful with
+    /// [`ImageErrorCode::RateLimited`]; a no-op on [`Drawn`](Self::Drawn).
+    pub fn with_retry_after(mut self, secs: u32) -> Self {
+        if let Self::Refused {
+            retry_after_secs, ..
+        } = &mut self
+        {
+            *retry_after_secs = secs;
+        }
+        self
+    }
+
+    /// The wire message: one picture, or the refusal.
+    pub(crate) fn into_proto(self) -> proto::PluginImageGenerateResponse {
+        match self {
+            Self::Drawn {
+                data,
+                mime_type,
+                caption,
+            } => proto::PluginImageGenerateResponse {
+                images: vec![proto::PluginImage {
+                    mime_type,
+                    data,
+                    filename: String::new(),
+                }],
+                caption,
+                ..Default::default()
+            },
+            Self::Refused {
+                code,
+                message,
+                retry_after_secs,
+            } => proto::PluginImageGenerateResponse {
+                images: Vec::new(),
+                caption: String::new(),
+                error_code: code.as_str().to_string(),
+                error_message: message,
+                retry_after_secs,
+            },
+        }
+    }
+}
+
+/// An image model the plugin offers, as Astra's image-model picker lists it
+/// (`PluginImageModelInfo`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ImageModelInfo {
+    pub id: String,
+    pub name: String,
+    /// The model takes pictures to edit or draw from: only then does the
+    /// daemon send [`ImageRequest::input_images`]. Set it with
+    /// [`accepts_input_images`](Self::accepts_input_images).
+    pub accepts_input_images: bool,
+}
+
+impl ImageModelInfo {
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            accepts_input_images: false,
+        }
+    }
+
+    /// The same model, saying whether it takes pictures to edit.
+    pub fn with_input_images(mut self, accepts: bool) -> Self {
+        self.accepts_input_images = accepts;
+        self
+    }
+
+    /// Shorthand for `with_input_images(true)`.
+    ///
+    /// ```
+    /// # use astra_plugin_sdk::ImageModelInfo;
+    /// let editor = ImageModelInfo::new("edit-1", "Edit 1").accepts_input_images();
+    /// assert!(editor.accepts_input_images);
+    /// ```
+    pub fn accepts_input_images(self) -> Self {
+        self.with_input_images(true)
+    }
+}
+
+impl From<ImageModelInfo> for proto::PluginImageModelInfo {
+    fn from(m: ImageModelInfo) -> Self {
+        Self {
+            id: m.id,
+            name: m.name,
+            accepts_input_images: m.accepts_input_images,
+        }
     }
 }
 
@@ -1323,9 +1905,50 @@ pub trait PluginCapability: Send + Sync + 'static {
         Err(unimplemented("ai_complete"))
     }
 
-    /// The models this provider can run, and the default one.
+    /// The models this provider can run, and the default one (`""` = the first).
+    ///
+    /// Astra asks when the plugin starts, with its other definitions, and again
+    /// whenever the AI page refreshes its lists; the list is what its model
+    /// picker offers. The model the person picks arrives on
+    /// [`AiRequest::model`], and an empty `model` there means this default. An
+    /// empty list is "no list": the picker then takes a typed model id.
+    ///
+    /// A model can say how it wants to be driven with
+    /// [`AiModelInfo::with_hints`]; one without hints takes
+    /// [`ai_provider_hints`](Self::ai_provider_hints).
     async fn ai_models(&self) -> (Vec<AiModelInfo>, String) {
         (vec![], String::new())
+    }
+
+    /// How every model of this provider wants to be driven, for a model in
+    /// [`ai_models`](Self::ai_models) that carries no hints of its own — whole:
+    /// a model's own hints replace these, nothing is merged field by field. Its
+    /// `tool_loading` and `accepts_images` also apply to a model id the person
+    /// typed; its `context_window` does not (Astra sizes a typed id as it sizes
+    /// any model it has no window for). `None`, the default, is "Astra decides".
+    ///
+    /// Hints change only Astra's turns on that model, and only in a daemon built
+    /// with the `plugin-provider-slots` feature. Saying
+    /// [`accepts_images`](AiModelHints::accepts_images) means the daemon sends
+    /// pictures — up to 20 MiB in a request, which this SDK accepts.
+    async fn ai_provider_hints(&self) -> Option<AiModelHints> {
+        None
+    }
+
+    /// Whether this plugin reads [`AiRequest::max_tokens`] `== 0` as "use my
+    /// provider's default limit" and leaves the field out of the upstream
+    /// request. Answer `true` only once [`ai_complete`](Self::ai_complete)
+    /// does that.
+    ///
+    /// Sent once, at registration (`max_tokens_zero_is_default`). With it, a
+    /// request for which the person set no limit arrives with `max_tokens` `0`
+    /// and the reply can be as long as the model allows — a whole file written
+    /// through a tool call is not cut at 4096 tokens. Without it (`false`, the
+    /// default) such a request arrives with 4096, as before. The SDK never
+    /// answers `true` for you: a plugin that forwards `max_tokens` as it is
+    /// would send `0` upstream, and an OpenAI-style API answers that with a 400.
+    fn ai_max_tokens_zero_is_default(&self) -> bool {
+        false
     }
 
     // ── Web search ──
@@ -1348,6 +1971,46 @@ pub trait PluginCapability: Send + Sync + 'static {
         _req: WebSearchRequest,
     ) -> anyhow::Result<WebSearchResponse> {
         Err(unimplemented("web_search"))
+    }
+
+    // ── Image provider ──
+
+    /// Draw ONE picture. The whole of the `image_provider` capability.
+    ///
+    /// Astra asks when the person chose this plugin as the image provider for
+    /// the assistant's `generate_image` tool, and first — before the person's
+    /// own image provider — while this plugin is the chat's AI provider; only
+    /// in a daemon built with the `plugin-provider-slots` feature. The daemon
+    /// saves and shows the picture, and checks it by its bytes: PNG, JPEG or
+    /// WEBP.
+    ///
+    /// A refusal you mean is an answer:
+    /// `Ok(ImageResponse::refuse(ImageErrorCode::NotConfigured, "no API key set"))`.
+    /// [`ImageErrorCode::Refused`] (the prompt was declined) ends the call; the
+    /// other codes let the daemon try the person's own image provider. `Err`
+    /// reports the plugin as failing.
+    async fn image_generate(
+        &self,
+        _ctx: &PluginContext,
+        _req: ImageRequest,
+    ) -> anyhow::Result<ImageResponse> {
+        Err(unimplemented("image_generate"))
+    }
+
+    /// The image models this provider offers, and the default one (`""` = the
+    /// first), for Astra's image-model picker. Optional.
+    ///
+    /// The model the person picks arrives on [`ImageRequest::model`]. A model
+    /// marked [`accepts_input_images`](ImageModelInfo::accepts_input_images)
+    /// is the only kind the daemon sends pictures to edit; a provider that
+    /// does not implement this hook (the default answers `UNIMPLEMENTED`, "no
+    /// list") is never sent one, and the person types a model id or leaves it
+    /// to your default.
+    async fn image_models(
+        &self,
+        _ctx: &PluginContext,
+    ) -> anyhow::Result<(Vec<ImageModelInfo>, String)> {
+        Err(unimplemented("image_models"))
     }
 
     // ── Music provider ──
@@ -1394,6 +2057,26 @@ pub trait PluginCapability: Send + Sync + 'static {
         _req: crate::music::MusicPlayRequest,
     ) -> anyhow::Result<crate::music::MusicPlayed> {
         Err(unimplemented("music_play"))
+    }
+
+    // ── Native widgets ──
+
+    /// The publisher this plugin draws its widgets on Astra's taskbar and island
+    /// through ([`crate::native_widget`]). `None`, the default, is "draws no
+    /// widgets": the SDK answers `NativeWidgetSubscribe` UNIMPLEMENTED.
+    fn native_widgets(&self) -> Option<crate::native_widget::NativeWidgetPublisher> {
+        None
+    }
+
+    /// A click (`value` is `None`) or a wheel turn on one of your widgets: the
+    /// `on_click` / `on_wheel` name you gave. Usually: change your state and
+    /// publish the widgets again.
+    async fn native_widget_action(
+        &self,
+        _ctx: &PluginContext,
+        _action: crate::native_widget::WidgetAction,
+    ) -> anyhow::Result<()> {
+        Err(unimplemented("native_widget_action"))
     }
 
     // ── Actions ──
@@ -1490,7 +2173,17 @@ pub trait PluginCapability: Send + Sync + 'static {
     ) {
     }
 
-    /// Daemon state changed (e.g. Ready → Listening).
+    /// The voice core changed state (e.g. Ready → Listening).
+    ///
+    /// **The first call is not a transition.** A subscription opens with a
+    /// snapshot — a `state_changed` whose `previous` equals `current`, the
+    /// state the core is in now — and again after every reconnect; check
+    /// `previous != current` before treating a call as a change. The core is in
+    /// `listening`, not `ready`, while the microphone is on and waiting.
+    /// Needs `state_changed` in the `subscribe_events` types.
+    ///
+    /// **The snapshot is from Astra 0.2.9.** On 0.2.8 the stream starts silent —
+    /// wait for events.
     async fn on_state_changed(
         &self,
         _ctx: &PluginContext,
@@ -2311,6 +3004,7 @@ pub mod compat {
                     name: "roll_dice".into(),
                     description: "Roll dice.".into(),
                     parameters_json: r#"{"type":"object","properties":{}}"#.into(),
+                    wants_attachments: false,
                 }]
             }
 
@@ -2705,7 +3399,10 @@ mod tests {
         let field = FieldDef::number("ttl", "Cache lifetime").with_advanced();
         let decoded = FieldDef::decode(field.encode_to_vec().as_slice()).unwrap();
         assert!(decoded.advanced);
-        assert!(!FieldDef::number("ttl", "Cache lifetime").advanced, "ordinary unless marked");
+        assert!(
+            !FieldDef::number("ttl", "Cache lifetime").advanced,
+            "ordinary unless marked"
+        );
     }
 
     #[test]
@@ -2756,6 +3453,9 @@ mod tests {
             Ok("{}".into())
         }
         async fn get_daemon_info(&self) -> anyhow::Result<proto::PluginDaemonInfoResponse> {
+            Ok(Default::default())
+        }
+        async fn get_ai_settings(&self) -> anyhow::Result<proto::PluginAiSettings> {
             Ok(Default::default())
         }
         async fn set_variable(&self, _: &str, _: &str, _: &str) -> anyhow::Result<()> {
@@ -2853,7 +3553,10 @@ mod tests {
         ] {
             assert_eq!(WebSearchFreshness::from_wire(f.as_str()), f);
         }
-        assert_eq!(WebSearchFreshness::from_wire("hour"), WebSearchFreshness::Any);
+        assert_eq!(
+            WebSearchFreshness::from_wire("hour"),
+            WebSearchFreshness::Any
+        );
 
         let codes = [
             (WebSearchErrorCode::Quota, "quota"),

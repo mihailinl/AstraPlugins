@@ -27,13 +27,17 @@
 | `SttUnload` | `stt` | optional | unary | stable | 認識器モデルを解放し、アイドル時アンロードが実際に VRAM を解放するようにします。 |
 | `SttGetLoadState` | `stt` | optional | unary | stable | デーモンがアイドル時アンロードを駆動できるよう、Loaded / NotLoaded / NotNeeded を報告します。 |
 | `AiComplete` | `ai_provider` | required | server | stable | モデルの補完をストリームします。プラグインが AI プロバイダになれる唯一の方法です。 |
-| `AiGetModels` | `ai_provider` | optional | unary | stable | このプロバイダが動かせるモデルを一覧します。 |
+| `AiGetModels` | `ai_provider` | optional | unary | stable | このプロバイダが動かせるモデルと、それぞれをどう動かしてほしいか(ヒント)を、Astra のモデル選択のために一覧します。 |
 | `WebSearch` | `web_search` | required | unary | stable | Answer one web search for the assistant's web_search tool, as a provider the user picks. |
+| `ImageGenerate` | `image_provider` | required | unary | stable | アシスタントの generate_image ツールのために画像を 1 枚描きます。ユーザーが選んだ画像プロバイダとして、またはプラグインがチャットの AI プロバイダである間は最初に呼ばれます。 |
+| `ImageGetModels` | `image_provider` | optional | unary | stable | このプロバイダが提供する画像モデルを選択画面のために一覧し、そのうちどれが編集用の画像を受け取るかを示します。 |
 | `MusicSubscribe` | `music_provider` | required | server | stable | Report what the music services the plugin reaches are playing, as a stream of WHOLE snapshots the media hub merges into the player widget, the island and the AI media tools. |
 | `MusicControl` | `music_provider` | required | unary | stable | Carry out one verb on one session: play, pause, next, previous, seek, like, unlike, shuffle, repeat, volume. |
 | `MusicGetQueue` | `music_provider` | optional | unary | stable | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | optional | unary | stable | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | optional | unary | stable | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | stable | プラグインが Astra のタスクバーとアイランドに描くウィジェットのツリー(データとしての GPUI の部品)を、セット全体のストリームとして、変更のたびに 1 つずつ送ります。 |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | stable | プラグインのウィジェットのどれかへのクリック(値なし)またはホイールの回転(値: ノッチ数、上が +)。ツリーが付けた on_click / on_wheel の名前が付きます。 |
 | `ExecuteAction` | `actions` | required | unary | stable | このプラグインが提供したコマンドステップアクションを 1 回実行します。 |
 | `GetPluginActionTypes` | `actions` | required | unary | stable | このプラグインがコマンドエディタに追加するアクション種別。起動時に読まれます。 |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | stable | このプラグインがコマンドエディタに追加するトリガー種別。起動時に読まれます。 |
@@ -69,6 +73,12 @@
 | `FireTrigger` | `triggers` | `fire_trigger` | required | unary | stable | このプラグインのトリガー種別の 1 つを発火し、listenしているコマンドを実行します。 |
 | `SendChatMessage` | `client` | `send_chat_message` | required | server | stable | このプラグインとしてチャットメッセージを送信し、アシスタントの返信をストリームで受け取ります。 |
 | `PushToUi` | `ui_contributions` | `push_to_ui` | optional | unary | stable | このプラグイン自身の iframe にイベントを push します — CallFromUi の戻り経路です。 |
+| `GetAiSettings` | `core` | `read_ai_settings` | optional | unary | stable | ユーザーのチャットのプロバイダー、モデル、エンドポイント(キーは含まない)。プラグインが Astra のファイルを読まずに済む。 |
+| `Speak` | `core` | `speak` | optional | unary | stable | プラグイン自身の言葉を Astra の声で読み上げます。言い終えた、止められた、または拒否された時点で応答します。 |
+| `StopSpeaking` | `core` | `speak` | optional | unary | stable | このプラグインが言わせようとしたもの — 鳴っているものもキューにあるものも — をすべて止め、Astra が話している他のものは何も止めません。 |
+| `GetUserIdentity` | `core` | `read_user_identity` | optional | unary | stable | このインストールとサインイン中のアカウントの、このプラグイン専用に作られた仮名 ID。アカウント自身の id、名前、メールアドレス、ハードウェアのシリアル番号であることは決してありません。 |
+| `RequestSettingsChange` | `core` | `request_settings_change` | optional | unary | stable | Astra の設定の一部を変えるよう、本人が応答するカードで頼みます — 頼めるのはアシスタント自身が変更できる設定だけ。本人が許可しない限り何も変わりません。 |
+| `ProposeCommand` | `core` | `propose_commands` | optional | unary | stable | 持ち運べるコマンドを 1 つ、このプラグイン自身のキーで本人に「提案」します。本人がそれを残せるのは Astra の Workshop のシートからだけで、そこにはすべてのトリガーと手順が表示されます。 |
 | `SetThemeContribution` | `ui_contributions` | `set_theme_contribution` | optional | unary | stable | アクティブな Astra テーマに色、壁紙、シェーダーを提供します。 |
 
 ## ギャップ

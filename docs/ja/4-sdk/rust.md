@@ -160,6 +160,14 @@ public であり、すべてのメソッドにデフォルト実装があり、�
 イベント購読は `Host` にはありません: `subscribed_events()` を宣言する
 と、ランナーがストリームを所有します(下記)。
 
+`get_daemon_info` はデーモンの `PluginDaemonInfoResponse` を返します: `version`、`state`、
+`grpc_port`、`language`、`core_state`。**`state` はデーモンのプロセスで、常に `"running"` です。
+音声コアの状態は `core_state` です** — マイクがオンで待機している間は `"ready"` ではなく
+`"listening"` です。プラグインが `subscribe_events` の `types` に `state_changed` を付与されて
+いない場合や、Astra がロックされている間は空なので、`""` は「伝えられていない」を意味し、
+「stopped」ではありません。使われる語は[パーミッション](../3-reference/permissions.md#引数)に
+あります。`core_state` は Astra 0.2.9 以降にあります; 0.2.8 ではこのフィールドは存在せず、`""` として読めます。
+
 `Host` はトレイトなので、テストでは `RecordingHost` に差し替えて、
 あなたのプラグインが Astra に何を伝えたかをアサートできます。
 
@@ -297,6 +305,16 @@ astra::main!(Watcher::default());
 別のストリームです — `on_conversation_event` で、デーモンのファイア
 ホースから供給され、`client` プラグイン向けです。
 
+**ストリームは、沈黙ではなくスナップショットで始まります。** **Astra 0.2.9 以降; 0.2.8 ではストリームは無音で始まります — イベントを待ってください。** どのサブスクリプションも — 最初の
+ものも、ランナーがあなたの代わりに行う再接続のたびのものも — `lock_state_changed`(`locked`、
+`passcode_set`)で始まり、続いて `previous` が `current` と**等しい** `state_changed`、つまり今の
+音声コアの状態が届きます。どちらもライブのイベントと同じフィルターを通るので、それぞれ `types` に
+名前が必要で、Astra がロックされている間はロックのイベントだけが届きます。そのため
+`on_state_changed` は起動時に一度、*遷移ではない*状態で呼ばれます — 遷移として扱う前に
+`e.previous != e.current` を確認してください — そして型付きフックを持たない
+`lock_state_changed` は `on_event` に届きます。マイクがオンで待機している間、コアは `ready` では
+なく `listening` にあります。残りは[パーミッション](../3-reference/permissions.md#引数)にあります。
+
 `on_chat_sync` / `ChatSyncEvent` は存在しません。このイベントは廃止され、
 どの SDK にもそのメソッドはありません; それを使っていたコードを移植して
 いる場合は、`is_client()` と `on_conversation_event` を使ってください。
@@ -334,10 +352,6 @@ astra::main!(Watcher::default());
   SDK はこれを提供しますが、デーモン側の呼び出し箇所は存在しません。
   好きなら実装してもかまいません — [パリティ表](../reference/parity.md)
   が `live` と言うまで、誰もそれを呼び出しません。
-- **`AiGetModels` は非推奨で**(0.6、0.8 で削除)、誰も呼び出していません:
-  モデルピッカーは `supports_model_discovery = false` をハードコード
-  しています。代替はありません; `AiComplete` はリクエストに選択済みの
-  モデルを載せます。
 - **0.5 のトレイト表面は `astra_plugin_sdk::compat` として存続して
   います**。0.6 で非推奨、0.8 で削除です。
   [0.6 への移行](../migration-0.6.md) を参照してください。

@@ -448,10 +448,32 @@ def vrm_both(meta0: dict, meta1: dict) -> bytes:
                 "extensionsUsed": ["VRM", "VRMC_vrm"]})
 
 
+def glb_bin(gltf: dict, binary: bytes) -> bytes:
+    """A GLB with a binary chunk (`buffers[0]` carries no `uri`): where a VRM keeps its picture."""
+    j = json.dumps(gltf, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    j += b" " * (-len(j) % 4)
+    b = binary + b"\0" * (-len(binary) % 4)
+    body = struct.pack("<I4s", len(j), b"JSON") + j + struct.pack("<I4s", len(b), b"BIN\0") + b
+    return struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body
+
+
+def vrm1_with_picture(meta: dict, picture: bytes) -> bytes:
+    """A VRM 1.0 whose meta names `picture` as its `thumbnailImage`, stored through a `bufferView`
+    (common-v1.md §3.3.1)."""
+    return glb_bin({
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": len(picture) + (-len(picture) % 4)}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(picture)}],
+        "images": [{"bufferView": 0, "mimeType": "image/png"}],
+        "extensions": {"VRMC_vrm": {"specVersion": "1.0", "meta": dict(meta, thumbnailImage=0)}},
+        "extensionsUsed": ["VRMC_vrm"],
+    }, picture)
+
+
 # ── character / animset bundles (astra-companion docs/character-files.md) ─
 
 def manifest(fmt: str, kind: str, files: dict[str, bytes], body: str | None,
-             packs: list[dict] | None = None) -> bytes:
+             packs: list[dict] | None = None, credits: dict | None = None) -> bytes:
     m = {
         "format": fmt, "format_version": 1, "needs": [], "schema": 5,
         "generator": "testdata/content/gen.py", "kind": kind,
@@ -463,18 +485,21 @@ def manifest(fmt: str, kind: str, files: dict[str, bytes], body: str | None,
         "files": {p: {"sha256": "sha256:" + sha(b), "size": len(b)} for p, b in sorted(files.items())},
         "excluded": [],
     }
+    if credits is not None:  # optional `{author, license, url, notes}` (character-files.md §2); absent by default
+        m["credits"] = credits
     return C._escape_hidden_controls(
         json.dumps(m, ensure_ascii=False, indent=1, sort_keys=True)).encode("utf-8") + b"\n"
 
 
 def bundle_entries(fmt: str, files: dict[str, bytes], body: str | None = None, kind: str = "vrm",
                    methods: dict[str, int] | None = None, listed: dict[str, bytes] | None = None,
-                   tweak=None, manifest_last: bool = True, packs: list[dict] | None = None) -> list[dict]:
+                   tweak=None, manifest_last: bool = True, packs: list[dict] | None = None,
+                   credits: dict | None = None) -> list[dict]:
     methods = methods or {}
     entries = [{"name": p, "data": b, "method": methods.get(p, 0 if p.endswith((".vrm", ".glb", ".png")) else 8)}
                for p, b in sorted(files.items())]
     man = {"name": "astrachar.json",
-           "data": manifest(fmt, kind, listed if listed is not None else files, body, packs=packs),
+           "data": manifest(fmt, kind, listed if listed is not None else files, body, packs=packs, credits=credits),
            "method": 8}
     if manifest_last:
         entries.append(man)
@@ -524,10 +549,28 @@ MODEL_PART = C.part_digest(MODEL_FILES, root=None)  # a lone .vrm body: one pair
 ANIMSET_PART = C.part_digest(ASCII_PART, root="")  # == 5cbec44c…f255, the §4 ASCII golden
 CHAR_FILES = {"characters/aiko/character.toml": b'name = "Aiko"\nmodel = "aiko-body"\n'}
 
+# a model whose body names its own preview (common-v1.md §3.3.1). The picture is inside the body; the
+# entry lists the publisher's RE-ENCODING of it (a different, smaller picture), never these bytes
+VRM_PICTURE = b"\x89PNG\r\n\x1a\n" + b"TEST-EMBEDDED-VRM-PICTURE"
+VRM_THUMB = b"\x89PNG\r\n\x1a\n" + b"TEST-REENCODED-256PX"  # stands for that re-encoding; only its digest is pinned
+VRM_THUMBNAIL = {"sha256": sha(VRM_THUMB), "size": len(VRM_THUMB)}
+# a model or a character whose artefact holds no readable picture but whose author uploaded a preview with
+# the version (common-v1.md §3.3.1): the entry lists the publisher's re-encoding of that upload. The upload lies outside
+# the artefact, so no golden holds its bytes; only the re-encoding's digest is pinned, as a stand-in
+PREVIEW_THUMB = b"\x89PNG\r\n\x1a\n" + b"TEST-REENCODED-UPLOADED-PREVIEW"
+PREVIEW_THUMBNAIL = {"sha256": sha(PREVIEW_THUMB), "size": len(PREVIEW_THUMB)}
+PICTURE_BODY = vrm1_with_picture(VRM1_ALLOWED, VRM_PICTURE)
+PICTURE_FILES = {BODY_PATH: PICTURE_BODY}
+PICTURE_PART = C.part_digest(PICTURE_FILES, root=None)
+
 LISTING = {"en": {"title": "Aiko", "description": "A test character."},
            "ru": {"title": "Айко", "description": "Тестовый персонаж."}}
 THUMB = b"\x89PNG\r\n\x1a\n" + b"TEST-THUMBNAIL"
 THUMBNAIL = {"sha256": sha(THUMB), "size": len(THUMB)}
+# a character's thumbnail is the publisher's re-encoding of her root thumb.png (common-v1.md §3.3.1), never
+# the file's own bytes (THUMBNAIL above is those); this stands for that re-encoding, only its digest is pinned
+CHAR_THUMB = b"\x89PNG\r\n\x1a\n" + b"TEST-REENCODED-CHARACTER-THUMB"
+CHAR_THUMBNAIL = {"sha256": sha(CHAR_THUMB), "size": len(CHAR_THUMB)}
 UNKNOWN_USAGE = {"violent": "unknown", "sexual": "unknown", "political": "unknown", "antisocial": "unknown"}
 DECLARED_CC_BY = {
     "source": "declared", "spec": "none", "commercial_detail": None, "redistribution": "allowed",
@@ -572,16 +615,27 @@ VRM1_LICENCE = {
     "usage": {"violent": "prohibited", "sexual": "prohibited", "political": "prohibited", "antisocial": "prohibited"},
 }
 CREDITS = [{"name": "test-author", "role": "model", "url": "https://example.invalid/test-author"}]
+# a character whose file carries her picture and the author's own credits (common-v1.md §3.2, §3.3).
+# Only `author` and the https `url` reach the index; `license` and `notes` never do.
+THUMB_CHAR_FILES = {**CHAR_FILES, "thumb.png": THUMB}
+MANIFEST_CREDITS = {"author": "Test Author", "license": "CC-BY-4.0", "url": "https://example.invalid/test-author",
+                    "notes": "not copied into an index"}
+AUTHOR_CREDIT = [{"name": "Test Author", "role": "author", "url": "https://example.invalid/test-author"}]
+THUMB_PART = C.part_digest({"thumb.png": THUMB}, root=None)  # a standalone image: a single-file `art` part
 
 
 def gen_bundles() -> dict[str, bytes]:
     b = {}
     b["model"] = bundle("astra.character", MODEL_FILES, body=BODY_PATH)
+    b["model-picture"] = bundle("astra.character", PICTURE_FILES, body=BODY_PATH)
+    put("archives/valid/model-vrm-thumbnail.astrachar", b["model-picture"])
     b["animset"] = bundle("astra.animpack", ASCII_PART, body=None, kind="vrm")
     b["character"] = bundle("astra.character", CHAR_FILES, body=None)
     put("archives/valid/model-aiko.astrachar", b["model"])
     put("archives/valid/animset-wave.astrapack", b["animset"])
     put("archives/valid/character-aiko.astrachar", b["character"])
+    b["character-thumb"] = bundle("astra.character", THUMB_CHAR_FILES, body=None, credits=MANIFEST_CREDITS)
+    put("archives/valid/character-thumb-credits.astrachar", b["character-thumb"])
     # the SAME pack inside a .astrachar, under an id that varies per machine: one digest (§4)
     put("archives/valid/character-with-pack.astrachar",
         bundle("astra.character", {**CHAR_FILES, **in_pack("moves (2)", ASCII_PART)}, body=None))
@@ -774,7 +828,9 @@ def gen_index(cmds: dict[str, bytes], bundles: dict[str, bytes]) -> dict[str, di
     anim.update({"format": "astra.animpack", "dimension": "3d",
                  "parts": [{"part_kind": "animations", "digest": ANIMSET_PART,
                             "size": sum(len(x) for x in ASCII_PART.values())}],
-                 "clips": 2, "states": ["idle", "wave"], "content_confirmed": {"animations-rights-v1": 1},
+                 # animpack.toml declares no state rows, so `states` is the clip files' stems
+                 # (animsets-index-v1.md §2.1): clips/a.fbx, clips/b.fbx
+                 "clips": 2, "states": ["a", "b"], "content_confirmed": {"animations-rights-v1": 1},
                  "licence": DECLARED_CC_BY, "credits": CREDITS})
     valid["animsets"] = index_signed("animsets", [anim])
 
@@ -794,6 +850,53 @@ def gen_index(cmds: dict[str, bytes], bundles: dict[str, bytes]) -> dict[str, di
 
     for k in KINDS:
         put_doc(f"index/{k}/valid.json", k, "index", valid[k])
+
+    # ── what a v1 publisher emits (common-v1.md §3.2-§3.4): every member below is derived from the
+    # artefact's bytes, and the checker re-derives it (`derive` in vectors.json). `valid.json` above
+    # keeps a thumbnail and free-form credits on every kind, so a client is still held to accepting them.
+    def as_published(e: dict, **over) -> dict:
+        e = copy.deepcopy(e)
+        e.pop("thumbnail", None)
+        e["credits"] = []
+        e.update(over)
+        return e
+
+    put_doc("index/commands/no-thumbnail.json", "commands", "index", index_signed("commands", [
+        as_published(e, licence=DECLARED_CC_BY) for e in c_entries]))
+    put_doc("index/models/no-thumbnail.json", "models", "index", index_signed("models", [as_published(model)]))
+    # a body that names its preview through a bufferView: the entry lists the publisher's re-encoding of it
+    # (common-v1.md §3.3.1). The checker cannot reproduce a re-encoding; it holds that the member is not
+    # the picture's own bytes, and that a body naming no readable picture has no member
+    model_pic = copy.deepcopy(model)
+    model_pic["artefact"] = {"sha256": sha(bundles["model-picture"]), "size": len(bundles["model-picture"]),
+                             "media_type": "application/vnd.astra.character+zip"}
+    model_pic["parts"] = [{"part_kind": "character", "digest": PICTURE_PART, "size": len(PICTURE_BODY)}]
+    put_doc("index/models/vrm-thumbnail.json", "models", "index", index_signed("models", [
+        as_published(model_pic, thumbnail=VRM_THUMBNAIL)]))
+    # a body whose VRM names no readable picture (model-aiko's) and an upload the checker cannot see: the entry
+    # may list the re-encoding of that preview, which a v1 publisher does for a model with an uploaded one
+    put_doc("index/models/uploaded-preview.json", "models", "index", index_signed("models", [
+        as_published(model, thumbnail=PREVIEW_THUMBNAIL)]))
+    # character-aiko has no root thumb.png: her picture is the preview her author uploaded (Astra's export uploads
+    # its card render rather than put it in the bundle, where it would be an `art` part and raise a licence hold)
+    put_doc("index/characters/uploaded-preview.json", "characters", "index", index_signed("characters", [
+        as_published(char, thumbnail=PREVIEW_THUMBNAIL)]))
+    put_doc("index/animsets/no-thumbnail.json", "animsets", "index", index_signed("animsets", [as_published(anim)]))
+    put_doc("index/characters/no-thumbnail.json", "characters", "index", index_signed("characters", [as_published(char)]))
+    # her root thumb.png and her file's own credits: ONE `author` row. Her `licence` is the one declared
+    # for the ITEM (CC0-1.0 here), not her picture's part licence (CC-BY-4.0 in vectors.json)
+    thumb_char = base_entry("aiko", bundles["character-thumb"], "application/vnd.astra.character+zip")
+    thumb_char.update({"format": "astra.character", "requires": copy.deepcopy(char["requires"]),
+                       "parts": [{"part_kind": "art", "digest": THUMB_PART, "size": len(THUMB)}],
+                       "content_confirmed": {"art-rights-v1": 1}, "needs": [],
+                       "licence": DECLARED_LICENCES["CC0-1.0"], "credits": AUTHOR_CREDIT,
+                       "thumbnail": CHAR_THUMBNAIL})  # her thumbnail is the re-encoding of her thumb.png (§3.3.1)
+    put_doc("index/characters/thumb-and-credit.json", "characters", "index", index_signed("characters", [thumb_char]))
+    # the same entry listing her thumb.png's OWN bytes: valid as a document, and no publisher writes it
+    put_doc("index/characters/thumb-raw-bytes.json", "characters", "index", index_signed("characters", [
+        dict(thumb_char, thumbnail=THUMBNAIL)]))
+    # nothing listed: what a served index is while a kind has no item (scenario `pins-character-unlisted`)
+    put_doc("index/models/none-listed.json", "models", "index", index_signed("models", []))
 
     # signatures and scoping (trust-kind-keys-v1.md §5)
     v = valid["commands"]
@@ -862,6 +965,10 @@ def gen_index(cmds: dict[str, bytes], bundles: dict[str, bytes]) -> dict[str, di
     bad("models", "avatar-author-only", lambda s: e0(s)["licence"].update(avatar_permission="author_only"))
     bad("models", "vrm0-political-known", lambda s: e0(s)["licence"].update(
         spec="vrm0", commercial_detail="Allow", usage=dict(VRM1_LICENCE["usage"])))
+    bad("models", "licence-vrm-spdx", lambda s: e0(s)["licence"].update(spdx="CC-BY-4.0"))
+    # absent, never null (common-v1.md §3.3); and a pack's upload IS its thumbnail, so there it stays required
+    bad("commands", "thumbnail-null", lambda s: e0(s).update(thumbnail=None))
+    bad("packs", "no-thumbnail", lambda s: e0(s).pop("thumbnail"))
     bad("animsets", "dimension-2d-animations-part", lambda s: e0(s).update(dimension="2d"))
     bad("animsets", "clips-zero", lambda s: e0(s).update(clips=0))
     bad("packs", "member-pack", lambda s: e0(s)["members"].append({"kind": "pack", "id": "x", "version": "1.0.0", "digest": MODEL_PART}))
@@ -1392,6 +1499,29 @@ def gen_archives() -> None:
         "clips/a.fbx": b"FBX-PIXEL-A",
         "clips/b.fbx": b"FBX-PIXEL-B",
     }
+    # ── an animset's clips and states (animsets-index-v1.md §2.1) ──
+    # declared state rows win over the clip stems; `Climb-2` is not a name the index can carry and is left out
+    states_toml = (b'name = "wave"\n\n[states]\ndefault = "idle"\n\n[states.idle]\n\n[states.wave]\n\n'
+                   b'[states.Climb-2]\n')
+    put("archives/valid/animset-states-declared.astrapack", bundle(
+        "astra.animpack", {**ASCII_PART, "animpack.toml": states_toml}, body=None))
+    # a 2D pack: its sheet is its clip
+    put("archives/valid/animset-pixel-sheet.astrapack", bundle(
+        "astra.animpack", {"animpack.toml": pixel_part["animpack.toml"], "clips/walk.png": THUMB}, body=None, kind="pixel"))
+    # the same picture in a 3D pack is a texture, not a clip: nothing to play, so nothing to list
+    put("archives/hostile/animset-no-clips.astrapack", bundle(
+        "astra.animpack", {"animpack.toml": ASCII_PART["animpack.toml"], "clips/sheet.png": THUMB}, body=None))
+    # step 10's GI exemption: every `[[clips]]` row is `builtin:` (no bytes to ship). Accepted only when
+    # the caller says the bundle is embedded in a game-integration release (`embedded_in_gi`)
+    builtin_rows = b'name = "act"\n\n[[clips]]\nname = "idle"\nfile = "builtin:nayu-anims/idle.fbx"\n\n' \
+                   b'[[clips]]\nname = "wave"\nfile = "builtin:nayu-anims/wave.fbx"\n\n[states.idle]\n\n[states.wave]\n'
+    put("archives/valid/animset-builtin-only-in-gi.astrapack", bundle(
+        "astra.animpack", {"animpack.toml": builtin_rows}, body=None))
+    put("archives/hostile/animset-builtin-and-missing-file-in-gi.astrapack", bundle(
+        "astra.animpack", {"animpack.toml": builtin_rows + b'\n[[clips]]\nname = "walk"\nfile = "clips/walk.fbx"\n'},
+        body=None))
+    put("archives/hostile/animset-no-clip-rows-in-gi.astrapack", bundle(
+        "astra.animpack", {"animpack.toml": b'name = "act"\n\n[states.idle]\n'}, body=None))
     # the manifest's own top-level `kind` is passed to agree with the derived one (`art`),
     # the same way ASCII_PART's goldens pass `kind="vrm"` to agree with `animations`
     put("archives/valid/animset-pixel.astrapack", bundle("astra.animpack", pixel_part, body=None, kind="pixel"))

@@ -14,33 +14,22 @@ UI，或者作为一个独立的聊天客户端运行。
 
 | | |
 |---|---|
-| [什么是插件](1-orientation/what-is-a-plugin.md) | 十三种能力(capability),以及你需要哪一种 |
+| [什么是插件](1-orientation/what-is-a-plugin.md) | 十四种能力(capability),以及你需要哪一种 |
 | [架构](1-orientation/architecture.md) | 进程模型、两个服务、认证握手 |
 | [安全模型](1-orientation/security.md) | 签名能证明什么、不能证明什么，以及插件运行所拥有的权限 |
-| [平台](1-orientation/platforms.md) | linux-x64 和 windows-x64，各操作系统的路径，构建前置条件 |
+| [平台](1-orientation/platforms.md) | linux-x64、windows-x64 和 macos-arm64，各操作系统的路径，构建前置条件 |
 | **[快速上手](2-tutorial/getting-started.md)** | **从零到一个可运行的插件。从这里开始。** |
 | [Rust SDK](4-sdk/rust.md) · [Python SDK](4-sdk/python.md) · [TypeScript SDK](4-sdk/typescript.md) | 每个各一页，包括该 SDK 目前还做不到的事 |
-| [示例](7-examples/README.md) | 本仓库中的十一个插件，各自标明所支持的平台 |
+| [示例](7-examples/README.md) | 本仓库中的十四个插件，各自标明所支持的平台 |
 
 ## 发布插件
 
-**发布 = 一次由 GitHub CI 构建并出具证明(attest)的带标签发布(tagged release)，
-再加上一次性的一次上架申请，仅此而已。** 把源码推送到 GitHub 不是发布；把一个 zip
-发给别人不是发布；请维护者帮你构建也不是发布。注册表(registry)以用户下载并读取的
-那份文件的确切摘要(digest)来固定你的插件，并读取 GitHub 的构建证明来确认是哪个
-工作流、哪个提交(commit)、哪个仓库产生了这些字节 —— 而在你自己笔记本上构建出的文件，
-这两样都没有。
+**发布就是：你公开的 GitHub 仓库中的一个标签、其 GitHub Release 上附带的构建好的包，再加上唯一的一次提交。** 把源代码推到 GitHub，或把包发给别人，都不算发布。
 
 | | |
 |---|---|
 | **[发布插件](publishing.md)** | **一页讲完整个流程：从空目录到上架插件，每条命令附带其输出。从这里开始。** |
 | [安装 CLI](install-cli.md) | 下载预编译的 `astra-plugin` 并验证它，或者从源码构建。不要用 `cargo install` —— 那行不通，这里说明了原因 |
-
-如果你想分阶段了解，有以下三个层级：
-
-1. [用 CI 发布](5-publish/release-with-ci.md) —— 先 `astra-plugin init-ci`，再打标签(tag)。GitHub 会构建并出具证明。
-2. [申请上架](5-publish/get-listed.md) —— 一次性提交，仅此一次。此后的发布是零接触的。
-3. 用户从 Astra 内部安装，构件(artifact)以摘要固定。
 
 还有另外两种把插件放到机器上的方式。**两者都不是发布。**
 两者都面向开发者，两者都有代价，且各自都说明了自己是什么：
@@ -70,10 +59,11 @@ UI，或者作为一个独立的聊天客户端运行。
 | [CLI](reference/cli.md) | `clap` 的定义，通过运行 `astra-plugin --help` 生成 |
 | [协议](reference/protocol.md) | `proto/plugin.proto` |
 | [错误](reference/errors.md) | 三个 SDK 中共有的错误分类 |
-| [钩子对照表](reference/parity.md) | `spec/hooks.yaml` —— 三个 SDK 中全部 41 个钩子 |
+| [钩子对照表](reference/parity.md) | `spec/hooks.yaml` —— 三个 SDK 中全部 51 个钩子 |
 | [权限](3-reference/permissions.md) | 手写: 每个权限授予什么、如何写理由说明 |
 | [配置字段](3-reference/config-fields.md) | 手写: 设置界面、`[config]`，以及 TTS/STT 字段钩子 |
 | [唤醒词插件](wakeword-plugins.md) | 手写: 语音页面集成、插件设置以及音频调用约定 |
+| [原生小组件插件](native-widget-plugins.md) | 手写: Astra 任务栏和灵动岛上的小组件 —— `[[native_widgets]]` 清单、词汇表及其限制、点击和滚轮 |
 | [本地化](3-reference/localisation.md) | 手写: `locales/<code>.json`、`$key` 标记，以及英文校验在哪里生效 — **仅有英文版** |
 
 面向要实现校验器(verifier)或注册表(registry)的人，而非插件作者的规范性规格说明：

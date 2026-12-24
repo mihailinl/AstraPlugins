@@ -44,6 +44,15 @@
         "foundation": { "$ref": "#/$defs/integrationFoundation" },
         "link": { "$ref": "#/$defs/integrationLink" },
         "content": { "$ref": "#/$defs/integrationContent" },
+        "third_party": { "$ref": "#/$defs/integrationThirdParty" },
+        "description": {
+          "type": "object",
+          "description": "manifest.md §2.10: locale -> plain text of what the integration gives the player in this game. en is required once the table exists. maxLength counts code points. Old clients ignore it (this table has no key check).",
+          "required": ["en"],
+          "propertyNames": { "pattern": "^[a-z]{2}(-[A-Z]{2})?$" },
+          "maxProperties": 32,
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 600, "pattern": "^[^\\u0000-\\u0009\\u000B-\\u001F\\u007F\\u202A-\\u202E\\u2066-\\u2069]*$" }
+        },
         "uses": false
       }
     },
@@ -102,20 +111,28 @@
       "description": "manifest.md §2.6. Structural shape only; the message protocol and the restricted data-schema profile are normative in link-v1.md and its own schemas/ files.",
       "additionalProperties": false,
       "properties": {
-        "context": { "type": "boolean" },
+        "context": { "type": "string", "description": "manifest.md §2.6: the path of the context schema, held to link-v1.md §6's AI profile. Absent = the GI sends no context." },
         "shares_other_players": { "type": "boolean" },
         "skill": { "type": "string" },
+        "knowledge": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*){0,3}$", "description": "manifest.md §2.6, link-v1.md §5 'Knowledge': the path of the knowledge folder in the zip. Requires knowledge_licence (semantic rule knowledge-without-licence)." },
+        "knowledge_licence": { "type": "string", "minLength": 1, "maxLength": 128, "description": "manifest.md §2.6: the knowledge base's licence, an SPDX id or text; shown on the consent sheet." },
+        "talk": { "type": "boolean", "description": "manifest.md §2.6, link-v1.md §5 'Voice key'. Absent = false." },
         "tools": {
           "type": "array",
-          "maxItems": 16,
+          "maxItems": 24,
+          "description": "manifest.md §2.6: at most 16 tools, or 24 for a GI with a danger = \"game\" tool (semantic rule tools-over-16-without-game).",
           "items": {
             "type": "object",
-            "required": ["name", "description", "params"],
+            "required": ["name", "description", "params", "result"],
             "additionalProperties": false,
             "properties": {
-              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "At most 32 characters, so game_<entryhash8>_<name> stays within 46 (link-v1.md §5 'Tools')." },
               "description": { "type": "string", "maxLength": 200 },
-              "params": { "type": "string" }
+              "params": { "type": "string" },
+              "result": { "type": "string", "description": "link-v1.md §5 'A tool's result': the path of the result schema, held to §6's AI profile. Required." },
+              "danger": { "enum": ["low", "game", "high"], "description": "link-v1.md §5 'Tool danger'. Absent = high; low and game are honoured only from a signed catalogue entry. game: an action in the player's own game, when they ask, in a world where they are alone (§5 'Actions in the game')." },
+              "companion": { "type": "boolean", "description": "link-v1.md §5 'Tools that act on her'. Absent = false." },
+              "stops": { "type": "boolean", "description": "link-v1.md §5 'Actions in the game': the tool ends all of her game work. A GI with a game tool needs one, and it is low (semantic rules game-without-stop, stops-not-low). Absent = false." }
             }
           }
         },
@@ -141,8 +158,9 @@
             "required": ["name", "data"],
             "additionalProperties": false,
             "properties": {
-              "name": { "type": "string" },
-              "data": { "type": "string" }
+              "name": { "enum": ["session_started", "session_ended", "player_hurt", "player_fell", "player_died", "player_revived", "goal_reached", "work_ended"], "description": "link-v1.md §5 'Event words': the closed v1 list. work_ended only with a game tool and never speaks (semantic rule work-ended-misdeclared)." },
+              "data": { "type": "string" },
+              "speaks": { "type": "boolean", "description": "link-v1.md §5 'Speaking on her own'. Absent = false." }
             }
           }
         }
@@ -173,6 +191,52 @@
         "credit": { "type": "string", "minLength": 1 },
         "licence": { "type": "string", "minLength": 1 }
       }
+    },
+
+    "integrationThirdParty": {
+      "type": "array",
+      "description": "manifest.md §2.11. A free mod by someone else that one feature of the integration needs, downloaded by the launcher from its author's own GitHub release asset; never in the release zip. Cross-entry and cross-field rules a JSON Schema cannot express -- an id named twice, page in another repository than url (third-party-source), two folders one inside the other, a [[game_files]] destination inside a folder, a community release carrying the table (community-limit{rule=third-party}) -- are the launcher's and gi-probe check's.",
+      "items": { "$ref": "#/$defs/integrationThirdPartyEntry" }
+    },
+
+    "integrationThirdPartyEntry": {
+      "type": "object",
+      "description": "manifest.md §2.11. Every key is required; the table acts, so an unknown key is unknown-key.",
+      "required": ["id", "name", "author", "license", "page", "url", "version", "sha256", "size", "folder", "keep_if_others_in", "why"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^(?!\\.)[a-z0-9._-]{1,64}$" },
+        "name": { "type": "string", "pattern": "\\S" },
+        "author": { "type": "string", "pattern": "\\S" },
+        "license": { "type": "string", "pattern": "\\S", "description": "the mod's licence, shown on the consent sheet; not allowlist-checked" },
+        "version": { "type": "string", "pattern": "\\S" },
+        "url": {
+          "type": "string",
+          "pattern": "^https://github\\.com/(?!(.*/)?\\.{1,2}(/|$))[A-Za-z0-9._+-]{1,255}/[A-Za-z0-9._+-]{1,255}/releases/download/[A-Za-z0-9._+-]{1,255}/[A-Za-z0-9._+-]{1,255}$",
+          "description": "the author's release asset; no %, ?, #, @ or : anywhere after the host, no . or .. segment (third-party-source{reason=not-https|host|path})"
+        },
+        "page": {
+          "type": "string",
+          "pattern": "^https://github\\.com/(?!(.*/)?\\.{1,2}(/|$))[A-Za-z0-9._+-]{1,255}/[A-Za-z0-9._+-]{1,255}(/[A-Za-z0-9._+-]{1,255})*$",
+          "description": "a page of the same repository as url, owner and repo in any letter case (a cross-field rule: third-party-source{reason=other-repo})"
+        },
+        "sha256": { "type": "string", "pattern": "^[0-9A-Fa-f]{64}$" },
+        "size": { "type": "integer", "minimum": 1, "maximum": 268435456 },
+        "folder": { "$ref": "#/$defs/gameRootFolder" },
+        "keep_if_others_in": { "type": "array", "items": { "$ref": "#/$defs/gameRootFolder" } },
+        "why": {
+          "type": "object",
+          "required": ["en"],
+          "propertyNames": { "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$" },
+          "additionalProperties": { "type": "string", "pattern": "\\S" }
+        }
+      }
+    },
+
+    "gameRootFolder": {
+      "type": "string",
+      "description": "manifest.md §2.11: a folder relative to ${game_root}, written without the placeholder. No root, drive, backslash, '..' or '.' segment, empty segment or placeholder (path-escapes).",
+      "pattern": "^(?!/)(?!.*//)(?!.*/$)(?!(.*/)?\\.{1,2}(/|$))(?!.*\\$\\{)[^\\\\:\\u0000-\\u001F\\u007F]+$"
     },
 
     "target": {

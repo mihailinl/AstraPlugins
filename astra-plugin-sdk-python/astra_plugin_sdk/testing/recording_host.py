@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from astra_plugin_sdk.causality import current_cause
+from astra_plugin_sdk.host_client import propose_command_request, settings_change_request
 from astra_plugin_sdk.proto import plugin_pb2
 from astra_plugin_sdk.types import ThemeContribution
 
@@ -100,6 +101,57 @@ class RecordingHost:
     config_json: str = "{}"
     daemon_version: str = "test-daemon"
     daemon_port: int = 0
+    #: What `get_ai_settings()` answers, as keyword arguments of
+    #: `PluginAiSettings` (`provider`, `model`, `api_base_url`, `is_loopback`).
+    ai_settings: dict[str, Any] = field(default_factory=dict)
+    #: What `speak()` answers, as keyword arguments of `PluginSpeakResponse`
+    #: (`outcome`, `error`). Heard (`PLUGIN_SPEECH_OUTCOME_SPOKEN`) until told
+    #: otherwise; stage a refusal to test the branch a rate-limited plugin
+    #: takes — `error` may be a `PluginError` or a dict of its fields::
+    #:
+    #:     host.speak_response = {
+    #:         "outcome": plugin_pb2.PLUGIN_SPEECH_OUTCOME_NOT_SPOKEN,
+    #:         "error": {"code": plugin_pb2.PLUGIN_ERROR_RATE_LIMITED,
+    #:                   "retry_after_ms": 2000},
+    #:     }
+    speak_response: dict[str, Any] = field(
+        default_factory=lambda: {"outcome": plugin_pb2.PLUGIN_SPEECH_OUTCOME_SPOKEN}
+    )
+    #: What `get_user_identity()` answers, as keyword arguments of
+    #: `PluginUserIdentity` (`install_id`, `signed_in`, `authorized`,
+    #: `account_id`). Empty — nobody signed in — until told otherwise.
+    user_identity: dict[str, Any] = field(default_factory=dict)
+    #: What `request_settings_change()` answers, as keyword arguments of
+    #: `PluginSettingsChangeResponse` (`outcome`, `refused_path`, `code`,
+    #: `error`). Applied — the person allowed it — until told otherwise; stage
+    #: another outcome to test the branch a declined or refused plugin takes::
+    #:
+    #:     host.settings_change_response = {
+    #:         "outcome": plugin_pb2.PLUGIN_SETTINGS_CHANGE_OUTCOME_REFUSED,
+    #:         "code": "rate_limited",
+    #:         "error": {"code": plugin_pb2.PLUGIN_ERROR_RATE_LIMITED,
+    #:                   "retry_after_ms": 90000},
+    #:     }
+    settings_change_response: dict[str, Any] = field(
+        default_factory=lambda: {
+            "outcome": plugin_pb2.PLUGIN_SETTINGS_CHANGE_OUTCOME_APPLIED
+        }
+    )
+    #: What `propose_command()` answers, as keyword arguments of
+    #: `PluginProposeCommandResponse` (`outcome`, `enabled`, `code`, `error`).
+    #: Saved and switched on — the person kept it with Enable on — until told
+    #: otherwise; stage another outcome to test the branch an unchanged,
+    #: declined or refused offer takes::
+    #:
+    #:     host.command_offer_response = {
+    #:         "outcome": plugin_pb2.PLUGIN_PROPOSE_COMMAND_OUTCOME_DECLINED,
+    #:     }
+    command_offer_response: dict[str, Any] = field(
+        default_factory=lambda: {
+            "outcome": plugin_pb2.PLUGIN_PROPOSE_COMMAND_OUTCOME_SAVED,
+            "enabled": True,
+        }
+    )
 
     _logs: list[LogLine] = field(default_factory=list)
     _triggers: list[FiredTrigger] = field(default_factory=list)
@@ -108,6 +160,10 @@ class RecordingHost:
     _chat: list[ChatMessage] = field(default_factory=list)
     _themes: list[Any] = field(default_factory=list)
     _subscriptions: list[list[str]] = field(default_factory=list)
+    _spoken: list[str] = field(default_factory=list)
+    _stops: int = 0
+    _settings_requests: list[Any] = field(default_factory=list)
+    _command_offers: list[Any] = field(default_factory=list)
 
     _fail_next: dict[str, BaseException] = field(default_factory=dict)
     _fail_always: dict[str, BaseException] = field(default_factory=dict)
@@ -173,8 +229,41 @@ class RecordingHost:
     async def get_daemon_info(self):
         self._maybe_fail("get_daemon_info")
         return plugin_pb2.PluginDaemonInfoResponse(
-            version=self.daemon_version, port=self.daemon_port
+            version=self.daemon_version, grpc_port=self.daemon_port, state="running"
         )
+
+    async def get_ai_settings(self):
+        self._maybe_fail("get_ai_settings")
+        return plugin_pb2.PluginAiSettings(**self.ai_settings)
+
+    async def speak(self, text: str):
+        self._maybe_fail("speak")
+        # Recorded before the answer is chosen: what the plugin ASKED to say is
+        # the assertion, whether or not the staged answer then refuses it.
+        self._spoken.append(text)
+        return plugin_pb2.PluginSpeakResponse(**self.speak_response)
+
+    async def stop_speaking(self) -> None:
+        self._maybe_fail("stop_speaking")
+        self._stops += 1
+
+    async def get_user_identity(self):
+        self._maybe_fail("get_user_identity")
+        return plugin_pb2.PluginUserIdentity(**self.user_identity)
+
+    async def request_settings_change(self, changes, reason: str):
+        self._maybe_fail("request_settings_change")
+        # Built the way the real client builds it, so a value JSON cannot hold
+        # raises here too, and what is recorded is what would go on the wire.
+        self._settings_requests.append(settings_change_request(changes, reason))
+        return plugin_pb2.PluginSettingsChangeResponse(**self.settings_change_response)
+
+    async def propose_command(self, key: str, command, reason: str):
+        self._maybe_fail("propose_command")
+        # Built the way the real client builds it, so a value JSON cannot hold
+        # raises here too, and what is recorded is what would go on the wire.
+        self._command_offers.append(propose_command_request(key, command, reason))
+        return plugin_pb2.PluginProposeCommandResponse(**self.command_offer_response)
 
     async def subscribe_events(self, event_types: list[str] | None = None, exclude_source_id: str = ""):
         self._maybe_fail("subscribe_events")
@@ -232,6 +321,27 @@ class RecordingHost:
     def subscriptions(self) -> list[list[str]]:
         return list(self._subscriptions)
 
+    def spoken(self) -> list[str]:
+        """The text of every `speak()`, in order."""
+        return list(self._spoken)
+
+    def stop_count(self) -> int:
+        """How many times the plugin called `stop_speaking()`."""
+        return self._stops
+
+    def settings_change_requests(self) -> list[Any]:
+        """Every `request_settings_change()`, in order, as the
+        `PluginSettingsChangeRequest` the real client would send — each value
+        as its `value_json` — including one the staged answer then refused."""
+        return list(self._settings_requests)
+
+    def command_offers(self) -> list[Any]:
+        """Every `propose_command()`, in order, as the
+        `PluginProposeCommandRequest` the real client would send — the key, the
+        command as its `command_json`, the reason — including one the staged
+        answer then refused."""
+        return list(self._command_offers)
+
 
 class _EmptyStream:
     """A stream that ends immediately. `async for` over it does nothing."""
@@ -250,6 +360,12 @@ _HOST_METHODS = frozenset(
         "log",
         "get_config",
         "get_daemon_info",
+        "get_ai_settings",
+        "speak",
+        "stop_speaking",
+        "get_user_identity",
+        "request_settings_change",
+        "propose_command",
         "subscribe_events",
         "push_to_ui",
         "send_chat_message",

@@ -16,19 +16,19 @@ Ausgabe einer Version:
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
-./astra-plugin-0.2.1-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
+./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
 ```
 
 Lege das entpackte `astra-plugin` irgendwo in deinen `PATH`, etwa
 `~/.local/bin`. Nimm das **musl**-Archiv auf jedem Linux — das gnu-Archiv
 braucht glibc 2.39 oder neuer, das Ubuntu 22.04, Debian 12 und RHEL 9
-nicht haben. Unter Windows nimm `astra-plugin-0.2.1-windows-x64.zip`.
-`--ignore-missing` ist wichtig: `SHA256SUMS.txt` listet alle drei Archive
-auf, und ohne es beendet sich `sha256sum` mit 1 wegen der zwei, die du
+nicht haben. Unter Windows nimm `astra-plugin-0.6.0-windows-x64.zip`.
+`--ignore-missing` ist wichtig: `SHA256SUMS.txt` listet alle vier Archive
+auf, und ohne es beendet sich `sha256sum` mit 1 wegen der drei, die du
 nicht heruntergeladen hast.
 
 <!-- doctest: output from="astra-plugin --version" -->
@@ -36,9 +36,9 @@ nicht heruntergeladen hast.
 astra-plugin <version>
 ```
 
-Eine heruntergeladene `0.2.1`-Binärdatei gibt `astra-plugin 0.2.1` aus.
+Eine heruntergeladene `0.6.0`-Binärdatei gibt `astra-plugin 0.6.0` aus.
 
-**Oder baue aus dem Quellcode** — der Weg auf macOS und ARM Linux, wo es
+**Oder baue aus dem Quellcode** — der Weg auf ARM Linux und Intel-Macs, wo es
 noch kein Archiv gibt. Dauert ein paar Minuten:
 
 <!-- doctest: cli -->
@@ -52,7 +52,7 @@ den `master` beim Ausführen gerade trägt, ausgegeben wird also dessen
 Version und nicht eine, die du ausgewählt hättest. Aus einem Klon heraus
 macht `cargo install --path astra-plugin-cli --locked` dasselbe.
 
-**Ein Build aus dem Quellcode braucht Rust 1.85 oder neuer und `protoc`
+**Ein Build aus dem Quellcode braucht Rust 1.88 oder neuer und `protoc`
 im PATH.** Ohne `protoc` bleibt der Build bei ``Could not find `protoc` ``
 stehen. Installiere es mit `apt install protobuf-compiler`, `pacman -S
 protobuf`, `brew install protobuf` oder `winget install Google.Protobuf`,
@@ -81,12 +81,7 @@ stattdessen dessen Tag-Objekt
 leichtgewichtig, also gibt nichts diese SHA mehr aus. Lange Fassung:
 [Die CLI installieren](../install-cli.md#der-bug-der-ein-erstes-release-kaputtmacht-und-wie-du-erkennst-ob-dein-build-den-fix-hat).
 
-Ein Nebenpunkt, der dich nicht aufhält: Die CLI ist nicht auf crates.io,
-also schlägt `cargo install astra-plugin-cli` fehl — sie hängt von einer
-gevendorten Crate über einen Pfad ab, den cargo nicht paketieren wird.
-Lade ein Archiv herunter oder baue aus git. Alle Details, einschließlich
-wie du das Heruntergeladene gegen sein Sigstore-Bundle prüfst:
-[Die CLI installieren](../install-cli.md).
+Wie du einen Download gegen sein Sigstore-Bundle prüfst, steht unter [Die CLI installieren](../install-cli.md).
 
 Prüfe die Maschine, bevor du dem Code die Schuld gibst:
 
@@ -141,7 +136,7 @@ anhand ihres Namens auf, und die Registry liest sie aus dem verifizierten
 Bundle wieder heraus, um die Karte und die Seite deines Listings zu bauen. Sie
 sind das, was ein Mensch sieht, bevor er sich entscheidet, dich zu
 installieren — ersetze sie also, bevor du veröffentlichst.
-[Gelistet werden](../5-publish/get-listed.md) sagt, was jedes von beiden
+[Gelistet werden](../publishing.md) sagt, was jedes von beiden
 braucht.
 
 `--lang` akzeptiert `rust`, `python` oder `typescript`; `--template` wählt
@@ -152,9 +147,9 @@ die Capabilities und den Beispielcode, und `--capabilities tools,triggers`
 
 | Sprache | Das Scaffold pinnt | Veröffentlicht |
 |---|---|---|
-| Rust | `astra-plugin-sdk = "0.7"` | crates.io 0.7.4 |
-| Python | `astra-plugin-sdk>=0.6,<0.7` | PyPI 0.6.4 |
-| TypeScript | `"astra-plugin-sdk": "^0.7.0"` | npm 0.7.3 |
+| Rust | `astra-plugin-sdk = "0.7"` | crates.io 0.7.7 |
+| Python | `astra-plugin-sdk>=0.6,<0.7` | PyPI 0.6.6 |
+| TypeScript | `"astra-plugin-sdk": "^0.7.0"` | npm 0.7.5 |
 
 Das löst aus den Registries auf, sodass `cargo build`, `pip install -r
 requirements.txt` und `bun install` in einem frischen Projekt funktionieren,
@@ -482,19 +477,13 @@ astra-plugin init-ci --binding <token>
 
 So erkennt die Registry, welches Konto für das Repository spricht, das du
 listest — die Build-Attestation beweist, woher das Bundle kam, nicht, wer du
-bist. Details: [Gelistet werden — Das Repository binden](../5-publish/get-listed.md#das-repository-binden).
+bist. Details: [Gelistet werden — Das Repository binden](../publishing.md#das-repository-binden).
 
-Beachte, was Veröffentlichen **nicht** ist: Dieses Repository auf GitHub zu
-pushen veröffentlicht dein Plugin nicht, ebenso wenig jemandem die gerade
-gebaute `.astraplugin` zu schicken. Die Registry pinnt den Digest einer von
-CI erzeugten Datei und liest die daran angehängte Build-Attestation, und
-eine auf deinem Laptop gebaute Datei trägt keines von beidem.
+Beachte, was Veröffentlichen **nicht** ist: Dieses Repository nach GitHub zu
+pushen veröffentlicht dein Plugin nicht, und jemandem die gerade gebaute
+`.astraplugin` zu schicken ebenso wenig.
 
-**→ [Ein Plugin veröffentlichen](../publishing.md)** — der ganze Weg auf
-einer Seite, von hier bis zum gelisteten Plugin, mit jedem Befehl und
-seiner erwarteten Ausgabe. Die Stufenseiten dahinter:
-[Mit CI veröffentlichen](../5-publish/release-with-ci.md) ·
-[Gelistet werden](../5-publish/get-listed.md)
+**→ [Ein Plugin veröffentlichen](../publishing.md)**: der ganze Weg auf einer Seite.
 
 ## Eine Oberfläche hinzufügen
 
@@ -602,7 +591,7 @@ if (require.main === module) app.run();
 | Die ganze Rust-API | [Rust-SDK](../4-sdk/rust.md) |
 | Jeden `plugin.toml`-Schlüssel | [Manifest-Referenz](../reference/manifest.md) |
 | Jeden Hook, in jedem SDK | [Parität](../reference/parity.md) |
-| Es ausliefern | [Mit CI veröffentlichen](../5-publish/release-with-ci.md) |
+| Es ausliefern | [Mit CI veröffentlichen](../publishing.md) |
 | Etwas ist kaputt | [Fehlerbehebung](../6-operate/troubleshooting.md) |
 | Ein durchgearbeitetes Beispiel | [Beispiele](../7-examples/README.md) — elf davon |
 </content>

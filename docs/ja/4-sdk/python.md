@@ -129,6 +129,23 @@ def test_the_tool_is_registered_under_the_name_the_daemon_uses():
 | `send_chat_message(text, …)` | `send_chat_message` |
 | `set_theme_contribution(theme)` | `set_theme_contribution` |
 
+`get_daemon_info()` はデーモンの `PluginDaemonInfoResponse` を返します: `version`、`state`、
+`grpc_port`、`language`、`core_state`。**`state` はデーモンのプロセスで、常に `"running"` です。
+音声コアの状態は `core_state` です** — マイクがオンで待機している間は `"ready"` ではなく
+`"listening"` です。プラグインが `subscribe_events` の `types` に `state_changed` を付与されて
+いない場合や、Astra がロックされている間は空なので、`""` は「伝えられていない」を意味し、
+「stopped」ではありません。`core_state` は Astra 0.2.9 以降にあります; 0.2.8 ではこのフィールドは存在せず、`""` として読めます。
+
+**イベントストリームは、沈黙ではなくスナップショットで始まります。** **Astra 0.2.9 以降; 0.2.8 ではストリームは無音で始まります — イベントを待ってください。** 型を `subscribed_events()` に
+並べれば、SDK があなたの代わりに購読し、再接続します。どのサブスクリプションも — 最初のものも
+再接続のたびのものも — `lock_state_changed`(`locked`、`passcode_set`)で始まり、続いて `previous` が
+`current` と**等しい** `state_changed`、つまり今の音声コアの状態が届きます。どちらもライブの
+イベントと同じフィルターを通るので、それぞれ `types` に名前が必要で、Astra がロックされている間は
+ロックのイベントだけが届きます。そのため `on_state_changed(event)` は起動時に一度、*遷移ではない*
+状態で呼ばれます — 遷移として扱う前に `event["previous"] != event["current"]` を確認して
+ください — そして型付きフックを持たない `lock_state_changed` は `on_event` に届きます。
+残りは[パーミッション](../3-reference/permissions.md#引数)にあります。
+
 > **`DaemonClient` は今日、どのプラグインに対しても機能しません。**
 > デーモンはすべてのプラグインを `ClientType::PluginClient` として登録
 > し、その認証インターセプターは `/astra.PluginHostService/` の外にある
@@ -248,8 +265,6 @@ CI では `python -W error::DeprecationWarning` でこれをゲートしてく�
   ですが、モジュールスコープで大きな ML スタックをインポートする
   プラグインはこれを逃す可能性があります。必要なフックで遅延インポート
   してください。
-- **`ai_get_models` は非推奨です**(0.5.0、dict 形式は 0.7.0 から削除
-  可能; フック自体は 0.8 で廃止)、誰もこれを呼び出しません。
 - **`tts_synthesize_stream` は結びつけられていますが unrouted です**
   — デーモン側の呼び出し箇所はありません。
 - **Python SDK は PyPI にあります**。このページ冒頭にある雛形のピンは、

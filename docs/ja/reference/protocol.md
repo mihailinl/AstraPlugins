@@ -2,12 +2,12 @@
 
 # プロトコルリファレンス
 
-プロトコル世代 **1**。10 個のサービス、192 個の RPC。出典:
+プロトコル世代 **1**。10 個のサービス、209 個の RPC。出典:
 [`proto/plugin.proto`](../../../proto/plugin.proto)、Astra の
-`astra.proto` から生成された一部(`surface-sha256: 7a4f3ba3323e2ad8…`
+`astra.proto` から生成された一部(`surface-sha256: dbc33503692b2052…`
 — このページが説明しているプラグイン向け本体のダイジェスト)、
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION)
-によって `sha256:ea9924cef0817f45…` に固定されています。3 つの SDK
+によって `sha256:cecf0d11e9114128…` に固定されています。3 つの SDK
 それぞれに vendor されたコピーはすべて同じハッシュを持っています;
 `tools/check-proto.sh` がそれを保証します。
 
@@ -15,9 +15,9 @@
 
 | サービス | 方向 | RPC 数 | 誰が提供するか |
 |---|---|---|---|
-| [`PluginCapabilityService`](#plugincapabilityservice) | デーモン → プラグイン | 26 | あなたのプラグイン |
-| [`PluginHostService`](#pluginhostservice) | プラグイン → デーモン | 10 | デーモン |
-| [`PluginService`](#pluginservice) | UI → デーモン | 23 | デーモン |
+| [`PluginCapabilityService`](#plugincapabilityservice) | デーモン → プラグイン | 35 | あなたのプラグイン |
+| [`PluginHostService`](#pluginhostservice) | プラグイン → デーモン | 16 | デーモン |
+| [`PluginService`](#pluginservice) | UI → デーモン | 26 | デーモン |
 
 プロトコル世代が契約です。プラグインはそれを
 `PluginRegisterRequest.protocol_version` で送信し、デーモンは
@@ -41,7 +41,7 @@
 | `TtsSynthesizeStream` | `tts` | `PluginTtsSynthesizeRequest` | `PluginAudioChunk` | server | unrouted | 発話 1 件を、初回音声のレイテンシのためにチャンクストリームとして合成します。 |
 | `TtsListVoices` | `tts` | `Empty` | `PluginTtsVoicesResponse` | unary | live | このプロバイダが Voice 設定のピッカーに公開する音声。 |
 | `TtsGetConfigFields` | `tts` | `Empty` | `PluginConfigFieldsResponse` | unary | live | Voice ページで DynamicField によって描画される、追加の TTS 設定フィールド。 |
-| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | live | ライセンス済みボイスのコンテンツキーを、1 回限りのマシン固定シーリングのために渡します。 |
+| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | unrouted | ライセンス済みボイスのコンテンツキーを、1 回限りのマシン固定シーリングのために渡します。 |
 | `SttProcess` | `stt` | `PluginAudioChunk` | `PluginSttEvent` | bidi | live | 音声チャンクが入り、書き起こしイベントが出ます。単発とストリーミング両方の STT を担います。 |
 | `SttGetLanguages` | `stt` | `Empty` | `PluginSttLanguagesResponse` | unary | live | この認識器が受け付ける言語コード。 |
 | `SttGetConfigFields` | `stt` | `Empty` | `PluginConfigFieldsResponse` | unary | live | Voice ページで DynamicField によって描画される、追加の STT 設定フィールド。 |
@@ -49,13 +49,17 @@
 | `SttUnload` | `stt` | `Empty` | `Empty` | unary | live | 認識器モデルを解放し、アイドル時アンロードが実際に VRAM を解放するようにします。 |
 | `SttGetLoadState` | `stt` | `Empty` | `SttLoadStateResponse` | unary | live | デーモンがアイドル時アンロードを駆動できるよう、Loaded / NotLoaded / NotNeeded を報告します。 |
 | `AiComplete` | `ai_provider` | `PluginAiCompleteRequest` | `PluginAiStreamChunk` | server | live | モデルの補完をストリームします。プラグインが AI プロバイダになれる唯一の方法です。 |
-| `AiGetModels` *(非推奨)* | `ai_provider` | `Empty` | `PluginAiModelsResponse` | unary | deprecated | このプロバイダが動かせるモデルを一覧します。 |
+| `AiGetModels` | `ai_provider` | `Empty` | `PluginAiModelsResponse` | unary | live | このプロバイダが動かせるモデルと、それぞれをどう動かしてほしいか(ヒント)を、Astra のモデル選択のために一覧します。 |
 | `WebSearch` | `web_search` | `PluginWebSearchRequest` | `PluginWebSearchResponse` | unary | live | Answer one web search for the assistant's web_search tool, as a provider the user picks. |
+| `ImageGenerate` | `image_provider` | `PluginImageGenerateRequest` | `PluginImageGenerateResponse` | unary | live | アシスタントの generate_image ツールのために画像を 1 枚描きます。ユーザーが選んだ画像プロバイダとして、またはプラグインがチャットの AI プロバイダである間は最初に呼ばれます。 |
+| `ImageGetModels` | `image_provider` | `Empty` | `PluginImageModelsResponse` | unary | live | このプロバイダが提供する画像モデルを選択画面のために一覧し、そのうちどれが編集用の画像を受け取るかを示します。 |
 | `MusicSubscribe` | `music_provider` | `Empty` | `PluginMusicSnapshot` | server | live | Report what the music services the plugin reaches are playing, as a stream of WHOLE snapshots the media hub merges into the player widget, the island and the AI media tools. |
 | `MusicControl` | `music_provider` | `PluginMusicControlRequest` | `PluginMusicResult` | unary | live | Carry out one verb on one session: play, pause, next, previous, seek, like, unlike, shuffle, repeat, volume. |
 | `MusicGetQueue` | `music_provider` | `PluginMusicQueueRequest` | `PluginMusicQueueResponse` | unary | live | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | `PluginMusicSearchRequest` | `PluginMusicSearchResponse` | unary | live | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | `PluginMusicPlayRequest` | `PluginMusicPlayResponse` | unary | live | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | `Empty` | `PluginNativeWidgets` | server | live | プラグインが Astra のタスクバーとアイランドに描くウィジェットのツリー(データとしての GPUI の部品)を、セット全体のストリームとして、変更のたびに 1 つずつ送ります。 |
+| `NativeWidgetAction` | `native_widgets` | `PluginNativeWidgetAction` | `Empty` | unary | live | プラグインのウィジェットのどれかへのクリック(値なし)またはホイールの回転(値: ノッチ数、上が +)。ツリーが付けた on_click / on_wheel の名前が付きます。 |
 | `ExecuteAction` | `actions` | `PluginExecuteActionRequest` | `PluginExecuteActionResponse` | unary | live | このプラグインが提供したコマンドステップアクションを 1 回実行します。 |
 | `GetPluginActionTypes` | `actions` | `Empty` | `PluginActionTypesResponse` | unary | live | このプラグインがコマンドエディタに追加するアクション種別。起動時に読まれます。 |
 | `GetPluginTriggerTypes` | `triggers` | `Empty` | `PluginTriggerTypesResponse` | unary | live | このプラグインがコマンドエディタに追加するトリガー種別。起動時に読まれます。 |
@@ -89,6 +93,12 @@
 | `SetVariable` | `set_variable` | `PluginSetVariableRequest` | `Empty` | unary | live | コマンドや他のプラグインが読める変数を公開します。 |
 | `SetThemeContribution` | `set_theme_contribution` | `PluginThemeContribution` | `Empty` | unary | live | アクティブな Astra テーマに色、壁紙、シェーダーを提供します。 |
 | `PushToUi` | `push_to_ui` | `PluginUiPushRequest` | `Empty` | unary | live | このプラグイン自身の iframe にイベントを push します — CallFromUi の戻り経路です。 |
+| `Speak` | `speak` | `PluginSpeakRequest` | `PluginSpeakResponse` | unary | live | Say the plugin's own words aloud in Astra's voice; answers once they were said, stopped, or refused. |
+| `StopSpeaking` | `speak` | `Empty` | `Empty` | unary | live | Stop everything this plugin asked to be said, sounding and queued, and nothing else Astra is saying. |
+| `GetUserIdentity` | `read_user_identity` | `Empty` | `PluginUserIdentity` | unary | live | Pseudonyms for this installation and the signed-in account, made for this plugin alone; never the account's own id, a name, an email or a hardware serial. |
+| `RequestSettingsChange` | `request_settings_change` | `PluginSettingsChangeRequest` | `PluginSettingsChangeResponse` | unary | live | Ask the person to change some of Astra's settings — only the ones the assistant itself may change — on a card they answer; nothing changes without their Allow. |
+| `ProposeCommand` | `propose_commands` | `PluginProposeCommandRequest` | `PluginProposeCommandResponse` | unary | live | Offer the person one portable command to keep, under this plugin's own key; they keep it only from Astra's Workshop sheet, which shows every trigger and step. |
+| `GetAiSettings` | `read_ai_settings` | `GetAiSettingsRequest` | `PluginAiSettings` | unary | live | The user's chat provider, model and endpoint (never a key), so a plugin never reads Astra's files for them. |
 
 `none` は、どのプラグインでも常にそれを呼び出せることを意味します —
 ブートストラップ集合であり、デーモンはそれに対してパーミッション
@@ -136,10 +146,13 @@ UI に提供します: インストール、インポート、アンインスト
 | `InspectPluginFile` | `InspectPluginFileRequest` | `PluginFileInspection` | unary | インストールせずに `.astraplugin` ファイルを読み、§4.3 の同意シートをインポート経路でも表示できるようにします。 |
 | `ResolvePendingUpdate` | `ResolvePendingUpdateRequest` | `PluginStatusMsg` | unary | §4.5/§4.6。 |
 | `GetPluginLogs` | `PluginLogsRequest` | `PluginLogsResponse` | unary | プラグインからログを取得します(直近 N 行) |
+| `SubscribePluginLogs` | `PluginLogsRequest` | `PluginLogEvent` | server | プラグインのログをライブで配信します。最初のメッセージは直近 N 行(GetPluginLogs と同じ行、`backlog` が設定済み)で、その後に取得された各行 — stdout、stderr、プラグイン自身の `Log` RPC — を一度ずつ送ります。 |
 | `GetPluginProvenance` | `PluginProvenanceRequest` | `PluginProvenanceMsg` | unary | インストール済みの 1 つのプラグインがどこから来たかについて Astra が記録したすべて — 本番計画 §4.2、来歴パネル。 |
 | `GetAllUiContributions` | `Empty` | `AllUiContributionsResponse` | unary | 実行中のすべてのプラグインからすべての UI コントリビューションを取得します |
 | `GetActiveThemes` | `Empty` | `ActiveThemesResponse` | unary | プラグインからアクティブなテーマコントリビューションを取得します |
 | `CallPluginFromUi` | `CallPluginFromUiRequest` | `CallPluginFromUiResponse` | unary | UI 呼び出しをプラグインのバックエンドに転送します |
+| `SubscribeNativeWidgets` | `Empty` | `NativeWidgetsSnapshot` | server | 実行中のプラグインが Astra のバーとアイランドに描くウィジェット(マニフェストの `[[native_widgets]]`)。購読時と、その後の変更のたびにセット全体を送ります。 |
+| `NativeWidgetAction` | `NativeWidgetActionRequest` | `Empty` | unary | プラグインのウィジェットへのクリックまたはホイールの回転を、そのプラグインに届けます。 |
 
 ## それ以外の部分
 
@@ -152,10 +165,10 @@ UI に提供します: インストール、インポート、アンインスト
 | サービス | RPC 数 |
 |---|---|
 | `CoreService` | 11 |
-| `ChatService` | 17 |
+| `ChatService` | 19 |
 | `VoiceService` | 48 |
 | `CommandService` | 14 |
-| `ConfigService` | 30 |
+| `ConfigService` | 32 |
 | `MediaService` | 5 |
 | `MonitorService` | 3 |
 
@@ -165,9 +178,7 @@ UI に提供します: インストール、インポート、アンインスト
 
 ## 非推奨
 
-| RPC | 理由 |
-|---|---|
-| `PluginCapabilityService.AiGetModels` | 非推奨 — デーモンには呼び出し箇所がなく、答えを表面化する手段もありません。 |
+なし: この部分のどの RPC も `option deprecated = true` を持っていません。
 
 非推奨の RPC も宣言されたままです。これを削除すると、各 SDK が発行
 する生成済みトレイト実装が壊れてしまい、それをダイヤルするプラグイン

@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 7a4f3ba3323e2ad81322c99a5085f3ce0681472935d9f6bc136b8f255cf0b060
+// surface-sha256: dbc33503692b2052ad44a9aecd6516c5424b87ca9bb2892e38a5718455dfbe3f
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -101,7 +101,7 @@ message MoveOfferResponse {
     string edition = 2;
     string version = 3;
 
-    // How this Astra was installed ("installer" | "package" | "portable" | "steam"): only the
+    // How this Astra was installed ("installer" | "package" | "portable" | "steam" | "macapp"): only the
     // installer switches itself; a package gets `linux_command`, the rest `download_url`.
     string channel = 8;
 
@@ -290,7 +290,8 @@ message CoreStateResponse {
     // Check in any window.
     bool update_checking = 22;
 
-    // How this Astra was installed, as one of: "installer" | "portable" | "package" | "steam".
+    // How this Astra was installed, as one of: "installer" | "portable" | "package" | "steam" | "macapp".
+    // "macapp" is Astra.app on macOS, which replaces itself when `update_can_apply`.
     // One word in place of three bools (can-check, site-fallback, repo-managed):
     // the UI decides what to draw from it, the daemon decides what it is.
     // Pinned to `updates::channel::InstallChannel::as_wire` and to the union in
@@ -325,14 +326,28 @@ message CoreStateResponse {
     // `edition::Edition::legal_page`, so a name here is always one the daemon can open.
     repeated string legal_pages = 29;
 
-    // Overlay implementation, independent of the user's overlay enable setting.
-    // "island" in every build; retained for client compatibility.
+    // Overlay implementation, independent of the user's overlay enable setting
+    // (`overlay_build::backend`): "island" while the GPUI island can show in this login session,
+    // "unsupported" once it has exited 3 (X11, a Wayland compositor with neither layer-shell nor
+    // Astra's GNOME extension, the Windows stub) — Settings greys the overlay switch with the reason.
     string overlay_backend = 30;
 
     // Whether this build offers the assistant's Fast / Work modes (build feature `work-mode`,
     // `ai::assistant_mode::COMPILED_IN`). False: the composer offers no mode switch, the AI page
     // no Work model, and every conversation is the one assistant whatever its row says.
     bool assistant_modes_compiled_in = 31;
+
+    // What this daemon's start could not read of the chat list (`chat_history/index.json`,
+    // `ConfigStorage::conversations_index_problem`): "unreadable" — the file did not read at all,
+    // so the list is empty and the daemon refuses to write over the file; "rows" — some rows did
+    // not read, so those chats are missing; "" — it read whole, or there is no file yet. The
+    // window says it once, with «Собрать логи» (support review A4).
+    string chat_list_problem = 32;
+
+    // Whether this build offers the dock, Astra's taskbar (`dock::OFFERED`): the build feature
+    // `dock` AND Windows, the only OS `astra-dock` draws on. False: Settings shows no dock switch
+    // and the daemon never starts it, whatever `dock.enabled` says.
+    bool dock_compiled_in = 33;
 }
 
 enum CoreState {
@@ -342,6 +357,9 @@ enum CoreState {
     CORE_STATE_PROCESSING = 3;
     CORE_STATE_SPEAKING = 4;
     CORE_STATE_ERROR = 5;
+
+    // Confirmed wake word awaiting a request, or request audio still arriving.
+    CORE_STATE_CAPTURING = 6;
 }
 
 // General daemon-level notifications. Chat-log events travel through
@@ -427,6 +445,37 @@ message AstraEvent {
         // A run-action card ended (allowed, denied, expired, stopped, cancelled, refused). Never
         // delivered to plugins (plugins::event_view).
         RunActionConfirmationEndedEvent run_action_confirmation_ended = 49;
+        // An EXISTING conversation's hold changed (Conversation.held): a held
+        // turn handed work to it, or the person released it. A conversation
+        // BORN held says so in the list read and raises no event. Delivered to
+        // the main window only.
+        ConversationHoldChangedEvent conversation_hold_changed = 50;
+        // Voice moved to a chat no window chose (the bound one went quiet, or was
+        // deleted). See `VoiceConversationMovedEvent`. Delivered to the main window only.
+        VoiceConversationMovedEvent voice_conversation_moved = 51;
+        // 51 is main's `voice_conversation_moved`.
+        // Astra Connect: a file between the PC and a phone moved (queued, a chunk went, done,
+        // failed, cancelled). `ConnectService.ListTransfers` is the document; this is the nudge.
+        PhoneTransferEvent phone_transfer = 52;
+        // Astra Connect: a paired phone connected or left. `ConnectService.GetConnectStatus` is
+        // the document (which phones are connected now); this is the doorbell.
+        PhoneLinkEvent phone_link = 53;
+        // The provider rules cards changed: re-read ConfigService.ListProviderRuleUpdates. A
+        // doorbell (`ProviderRuleUpdatesChangedEvt`). Never delivered to plugins.
+        ProviderRuleUpdatesChangedEvt provider_rule_updates_changed = 54;
+        // A Steam Wallet purchase (`AuthService.BuyWithSteam`) moved a step or ended. Main window
+        // only; never delivered to plugins.
+        SteamPurchaseEvent steam_purchase = 55;
+        // The island's own key: the auto-hidden island toggles (`IslandKeyEvent`). Never
+        // delivered to plugins.
+        IslandKeyEvent island_key = 56;
+        // The action journal changed: re-read JournalService.ListDeeds. A doorbell
+        // (`JournalChangedEvent`). Main window only; never delivered to plugins.
+        JournalChangedEvent journal_changed = 57;
+        // The worn character's wardrobe moved: re-read CharacterService.GetCharacterWardrobe. A
+        // doorbell (`CharacterWardrobeChangedEvent`, the generation only, no names). Plugins see
+        // the generation and nothing else.
+        CharacterWardrobeChangedEvent character_wardrobe_changed = 58;
     }
 
     // Which set of capabilities the daemon could serve when this event was
@@ -496,6 +545,18 @@ message CharacterLibraryChangedEvent {
     uint32 generation = 1;
 }
 
+// The worn character's wardrobe moved — the engine pushed a document with a NEW generation (a
+// Studio click, a hand edit, a character switch, a body finishing its load, a garment that failed
+// to load), or the engine left and the daemon dropped its copy.
+//
+// A doorbell: the generation, and never a part, outfit or garment name — this event reaches
+// plugins (`plugins::event_view`), and what she wears is the user's to show. **`0` means "the
+// daemon cannot say which; refetch"** (the engine connected, left, or re-stated its capabilities),
+// as for `CharacterLibraryChangedEvent`. NOT the phone's wardrobe (`Notice::WardrobeChanged`).
+message CharacterWardrobeChangedEvent {
+    uint32 generation = 1;
+}
+
 // The companion STATUS DOCUMENT moved — the one `CompanionService.GetCompanionStatus`
 // serves: `connected`, `state`, `model_name`, `model_path`, `audio_playing`,
 // `blendshape_names`.
@@ -549,6 +610,19 @@ message CompanionGameChangedEvent {
 // is content, and a window that was locked reloads its list when it unlocks.
 message ConversationDeletedEvent {
     string conversation_id = 1;
+}
+
+// An existing conversation's hold changed — see Conversation.held / held_by,
+// which these fields repeat so a client patches its row without a list read.
+// Delivered to the main window only: never to the island, the screen widgets,
+// the companion or a plugin, and never while the app is locked.
+message ConversationHoldChangedEvent {
+    string conversation_id = 1;
+    bool held = 2;
+    string held_by = 3;
+
+    // Conversation.held_source, repeated for the same patch.
+    string held_source = 4;
 }
 
 message McpServerChangedEvent {
@@ -666,6 +740,15 @@ message VoiceDictatedEvent {
     string text = 2;
 }
 
+// Voice moved from `from_conversation_id` to `to_conversation_id`, a chat no window
+// chose: the one it was bound to had been quiet longer than
+// `voice.fresh_chat_after_mins` (a spoken question then starts a new chat), or it was
+// deleted. A window still showing the old chat opens the new one.
+message VoiceConversationMovedEvent {
+    string from_conversation_id = 1;
+    string to_conversation_id = 2;
+}
+
 message AuthStatusEvent {
     bool authenticated = 1;
     string user_id = 2;
@@ -743,6 +826,10 @@ message IslandPresenceChangedEvent {
     uint64 generation = 2;
 }
 
+// The island's own key (`hotkeys.island`) was pressed: the auto-hidden island comes out, or
+// goes back (`astra-island/src/autohide.rs`). Registered while the Windows island runs.
+message IslandKeyEvent {}
+
 // Emitted when the user presses the global overlay-toggle hotkey.
 // `selected_text` carries any text the user had highlighted in the focused
 // app at the moment the hotkey fired (captured via UIAutomation, best-effort).
@@ -782,7 +869,7 @@ message PluginStatusChangedEvent {
 // `request_id` correlates the optional ack reply (ClientControlService).
 message ClientControlRequestEvent {
     string request_id = 1;
-    string kind = 2;  // "hide_overlay" | "restore_overlay" | "show_main_window" | "navigate"
+    string kind = 2;  // "hide_overlay" | "restore_overlay" | "show_main_window" | "navigate" | "show_island_panel"
     bool ack_required = 3;
     uint32 timeout_ms = 4;
 
@@ -791,6 +878,8 @@ message ClientControlRequestEvent {
 
     // "navigate" only: the place to open, as an astra:// link
     // ("astra://tab/voice", "astra://settings/updates", "astra://plugin/<id>[/<contribution>]").
+    // "show_island_panel" only: JSON {"tab":"widgets"|"clipboard"|"shelf","anchor_x":i32,"anchor_y":i32},
+    // the island's bottom-centre in physical screen pixels.
     optional string target = 6;
 }
 
@@ -798,6 +887,8 @@ message ClientControlRequestEvent {
 
 // The event-log-based chat service. No legacy streaming APIs.
 service ChatService {
+    rpc ActOnResultFile(ActOnResultFileRequest) returns (ActOnResultFileResponse);
+
     // Submit a user message. Daemon auto-creates a conversation if conversation_id
     // is empty, appends a UserMessage event, and drives the AI turn asynchronously.
     // All subsequent state — tool calls, text deltas, completion — arrives via
@@ -824,6 +915,12 @@ service ChatService {
 
     rpc ClearConversation(ClearConversationRequest) returns (Empty);
 
+    // «Сжать сейчас»: run the conversation's compaction NOW, with its trigger forced — summarize
+    // everything older than the keep target, the same path a turn runs when the history outgrows
+    // its room. Waits on the conversation's compaction gate like the next turn does. A failed
+    // summary is an outcome (FAILED + `error`), not a status: the history is left as it was.
+    rpc CompactConversation(CompactConversationRequest) returns (CompactConversationResponse);
+
     // Server-style sync: one stream per client, firehose of events from every
     // conversation. Client provides cursors to resume incrementally; backlog
     // is delivered for listed conversations only.
@@ -839,6 +936,10 @@ service ChatService {
     // fresh AI turn against the remaining UserMessage. Idempotent if the
     // assistant_message_id no longer exists.
     rpc RegenerateAssistantMessage(RegenerateAssistantMessageRequest) returns (RegenerateAssistantMessageResponse);
+
+    // Report an AI reply or a generated image to Astra's moderators (Steam's
+    // rules for live-generated AI content). Sends text only, never image bytes.
+    rpc ReportAiContent(ReportAiContentRequest) returns (Empty);
 
     // Edit a previously sent user message: drop the addressed UserMessage and
     // every event after it, emit Truncate, append a new UserMessage with the
@@ -857,6 +958,13 @@ service ChatService {
     // Refused (FAILED_PRECONDITION, `error.assistantMode.notCompiled`) in a build without the
     // `work-mode` feature, and for a «Код» conversation (`error.assistantMode.coding`).
     rpc SetConversationMode(SetConversationModeRequest) returns (SetConversationModeResponse);
+
+    // Turn «План» on or off for a «Задача» conversation: while it is on, the conversation's turns
+    // only read (every tool that changes something is withheld at `ToolExecutor::admit`) and end
+    // with a plan (`update_plan`), as plan mode does in Claude Code and Cursor. A standing choice,
+    // like the mode. Refused (FAILED_PRECONDITION, `error.assistantMode.notApplicable`) for a
+    // «Код» conversation (its agent plans by its own mode) and a scoped one.
+    rpc SetConversationPlanning(SetConversationPlanningRequest) returns (SetConversationPlanningResponse);
 
     rpc GetConversationPermissions(ConversationPermissionsRequest) returns (ConversationPermissionsResponse);
 
@@ -891,6 +999,9 @@ message PermissionGrant {
     string id = 1;
     string tool_name = 2;
     string description = 3;
+
+    // The rule lasts beyond this chat (Settings lists it); revoking it removes it everywhere.
+    bool persistent = 4;
 }
 
 message ConversationPermissionsResponse {
@@ -922,6 +1033,16 @@ message SetConversationModeRequest {
     // "fast" | "work"; "" clears the choice (the default mode). Anything else is refused
     // (INVALID_ARGUMENT, `error.assistantMode.unknown`), never coerced.
     string assistant_mode = 2;
+}
+
+message SetConversationPlanningRequest {
+    string conversation_id = 1;
+    bool planning = 2;
+}
+
+message SetConversationPlanningResponse {
+    // What is stored now, echoed.
+    bool planning = 1;
 }
 
 message SetConversationModeResponse {
@@ -963,11 +1084,59 @@ message DocumentAttachment {
 message ConfirmationResponse {
     string request_id = 1;
     bool allowed = 2;
+
+    // "Allow like this": the rule the card describes (`rule_description`), kept as the tool keeps
+    // its rules — persistent, or this chat's for a chat-only tool.
     bool allow_like_this = 3;
+
+    // "Allow in this chat": the same rule, kept to this chat and the threads it handed work to,
+    // in memory only (the daemon's `RememberIn::ThisChat`). Implies `allow_like_this`.
+    bool allow_in_chat = 4;
+
+    // The option picked on a CHOICE card (`ToolConfirmationRequestedEvt.choices`), an index into
+    // that list; with `allowed = true`. Absent: no option picked (the person answers in their own
+    // words, `allowed = false`). A card with no choices refuses it, and so does an index out of range.
+    optional uint32 choice_index = 5;
 }
 
 message ClearConversationRequest {
     string conversation_id = 1;
+}
+
+message CompactConversationRequest {
+    string conversation_id = 1;
+}
+
+message CompactConversationResponse {
+    enum Outcome {
+        OUTCOME_UNSPECIFIED = 0;
+
+        // A summary was written; the counts below say how much it stands in for.
+        COMPACTED = 1;
+
+        // At or under the keep target, or no reply yet: nothing was changed.
+        NOTHING_TO_COMPACT = 2;
+
+        // The summarizer failed or timed out; nothing was changed. `error` is a keyed
+        // `error.*` text (server::user_error) the UI translates.
+        FAILED = 3;
+
+        // A «Код» conversation: its context is the agent's, so the agent was sent its own
+        // `/compact` as the person's message. Its band arrives on the event stream.
+        SENT_TO_AGENT = 4;
+    }
+    Outcome outcome = 1;
+
+    // COMPACTED: messages the summary now stands in for.
+    uint32 messages_summarized = 2;
+
+    // COMPACTED: estimated tokens of the history before, and of what the next turn sends after
+    // (the summary plus the kept tail).
+    uint32 tokens_before = 3;
+    uint32 tokens_after = 4;
+
+    // FAILED only.
+    string error = 5;
 }
 
 // Ask for the conversation list. Every field here is a WIDENING of what the
@@ -1002,6 +1171,11 @@ enum ConversationClient {
     // (the plugin's OWN conversation, e.g. a Telegram bridge): that is a real
     // and different thing, and no existing record moves to this variant.
     CONVERSATION_CLIENT_AUTOMATION = 3;
+
+    // A conversation the dock (`astra-dock`, Astra's taskbar on Windows) opened for its
+    // «Спросить Астру». The dock reads and writes these and no other
+    // (`server::surface::Surface::Dock`).
+    CONVERSATION_CLIENT_DOCK = 4;
 }
 
 message Conversation {
@@ -1054,6 +1228,31 @@ message Conversation {
     // Display snapshots, separate from client_label's stable machine key.
     string source_kind = 15;  // plugin | command | scheduler | editor | ""
     string source_name = 16;
+
+    // The conversation is HELD: work from a command the person has not approved
+    // landed in it (a «Рабочий» thread such a command's routine opened, a «Код»
+    // thread a held turn handed work to), so every turn here asks before each
+    // significant step whatever the permission mode, and no "allow like this"
+    // is offered. Lowered only by the person, in Astra's own window.
+    bool held = 17;
+
+    // The display name of the command whose work landed here, cleaned for
+    // display and at most 80 characters; "" when the daemon could not name it
+    // (a hold stamped from a held report's wake, or before names were kept).
+    // Meaningful only while `held`.
+    string held_by = 18;
+
+    // WHAT held it, so the window says why: "command" — work from a Workshop
+    // command the person has not approved (`held_by` is its name); "game" — work a
+    // voice message a linked game opened itself started (Astra Link's `talk`;
+    // `held_by` names the game integration, "" when it is not known). "" when
+    // not held.
+    // An open vocabulary: a client shows a value it does not know as "command".
+    string held_source = 19;
+
+    // «План» is on (SetConversationPlanning): the next «Задача» turn only reads and ends with a
+    // plan. Always false for a «Код» or scoped conversation.
+    bool planning = 20;
 }
 
 message CreateConversationRequest {
@@ -1084,6 +1283,10 @@ message CreateConversationRequest {
     // pin's reason: a chat opened in «Рабочий» must not answer its first message as «Быстрый».
     // Ignored in a build without the `work-mode` feature; refused beside `coding_agent`.
     string assistant_mode = 8;
+
+    // Born with «План» on (SetConversationPlanning), for the same reason: the first message of a
+    // chat opened to plan must not act. Ignored beside `coding_agent` or `scope_id`.
+    bool planning = 9;
 }
 
 message DeleteConversationRequest {
@@ -1092,6 +1295,11 @@ message DeleteConversationRequest {
 
 message StopGenerationRequest {
     string conversation_id = 1;  // Empty = cancel all active generations
+
+    // A person pressed Stop or spoke over the answer. Absent/false is a Stop nobody
+    // vouches for (an unknown or automatic caller): it ends a turn that is still
+    // generating, but never cuts the speech of an answer whose text has already ended.
+    bool explicit = 2;
 }
 
 message StopAgentRunRequest {
@@ -1108,8 +1316,20 @@ message StopAgentRunResponse {
 // Client-provided resume cursors: per-conversation last seen seq.
 // Backlog is delivered only for listed conversations (events with seq > cursor).
 // For conversations not in the map, only live events are delivered.
+//
+// `cursor_seconds` says WHICH event a cursor names: the unix second of the event
+// the client holds AT that seq. A seq alone cannot tell a log that went back
+// and then grew past the cursor (a restored backup, then a new turn before the
+// client reconnected) from the log the client copied — the daemon would replay
+// only what follows and the client would keep events the log never had. When
+// the daemon's event at that seq is from another second, or is gone, the copy is
+// not of this log: answered as a cursor past the end (`FirehoseEventMsg.
+// cursor_ahead`). Seconds, not finer: each shell renders the timestamp in its
+// own precision, and a mismatch from rounding would rebuild every conversation
+// on every launch. Optional per conversation; absent = judged by seq alone.
 message SubscribeEventsRequest {
     map<string, uint64> cursors = 1;
+    map<string, int64> cursor_seconds = 2;
 }
 
 // A single event carrying its conversation identifier.
@@ -1124,10 +1344,22 @@ message SubscribeEventsRequest {
 // made that ambiguity land the user in a random old conversation on every
 // launch. proto3 defaults it to false = LIVE, which is what an older daemon
 // and an older client both mean.
+//
+// `cursor_ahead` is a message with NO `event`: the subscriber's cursor for
+// `conversation_id` is not of that conversation's log — it names a seq past the
+// end of the log, or an event the log does not hold at that seq
+// (`SubscribeEventsRequest.cursor_seconds`). The log went BACK under the client
+// — restored from a backup, or a power cut lost its unsynced tail — so the
+// client's copy describes events this log does not have, and the next append
+// REUSES those seqs: a client deduping by seq would drop real events as
+// "already seen" and keep a turn the log never finished (a Stop button nothing
+// can stop). The client drops its copy of the conversation; the WHOLE log
+// follows at once as backlog, from seq 1, to rebuild it from.
 message FirehoseEventMsg {
     string conversation_id = 1;
     ConversationEventMsg event = 2;
     bool backlog = 3;  // true = replayed from the log for a cursor
+    bool cursor_ahead = 4;  // true = drop your copy; the whole log follows
 }
 
 // One-shot backlog request: read every event with seq > from_seq.
@@ -1178,6 +1410,12 @@ message SubmitUserMessageRequest {
     // a daemon that predates it ignores the field and behaves as it always
     // did: skew is free in both directions with no version probe.
     string arrival = 10;
+
+    // 11 was `tainting_plugins`: the shell's stamp of the dom_access plugins whose
+    // script ran in the sending window, which held the conversation. Retired
+    // 2026-12-05 with the shell's authority dialog.
+    reserved 11;
+    reserved "tainting_plugins";
 }
 
 message SubmitUserMessageResponse {
@@ -1202,6 +1440,30 @@ message SubmitUserMessageResponse {
     string replaced_conversation_id = 5;
 }
 
+// One person's report of an AI reply or a generated image.
+message ReportAiContentRequest {
+    string conversation_id = 1;
+
+    // The chat message id; for an image, the assistant message that holds it.
+    string message_id = 2;
+
+    // "reply" | "image"
+    string kind = 3;
+
+    // sexual_minors | sexual | hate | self_harm | illegal | other
+    string reason = 4;
+
+    // Optional, at most 1000 characters (the daemon cuts the rest).
+    string note = 5;
+
+    // A reply's text, or the prompt an image was drawn from.
+    string content = 6;
+
+    // Empty for a reply: the daemon reads the current AI settings.
+    string provider = 7;
+    string model = 8;
+}
+
 // Re-roll an assistant response. The daemon truncates the log at the
 // AssistantStart of `assistant_message_id`, emits a Truncate firehose event,
 // and starts a fresh AI turn against the most recent UserMessage in the log.
@@ -1210,6 +1472,8 @@ message RegenerateAssistantMessageRequest {
     string assistant_message_id = 2;
     bool voice_enabled = 3;
     string source_id = 4;
+    reserved 5;  // was tainting_plugins (retired 2026-12-05)
+    reserved "tainting_plugins";
 }
 
 message RegenerateAssistantMessageResponse {
@@ -1227,6 +1491,8 @@ message EditUserMessageRequest {
     bool voice_enabled = 5;
     string source_id = 6;
     repeated DocumentAttachment documents = 7;
+    reserved 8;  // was tainting_plugins (retired 2026-12-05)
+    reserved "tainting_plugins";
 }
 
 message EditUserMessageResponse {
@@ -1273,13 +1539,95 @@ message ConversationEventMsg {
         AutomationToolTraceEvt automation_tool_trace = 32;
         AssistantImageEvt assistant_image = 33;
         AssistantNoticeEvt assistant_notice = 34;
+        AssistantFilesEvt assistant_files = 35;
+        BuiltinPhraseEvt builtin_phrase = 36;
+        CodingChangesEvt coding_changes = 37;
+        CodingRestoredEvt coding_restored = 38;
     }
+}
+
+// Metadata only: original files remain owned by the user.
+message ResultFileRef {
+    string id = 1;
+    string path = 2;
+    string filename = 3;
+    string mime_type = 4;
+    uint64 size_bytes = 5;
+    int64 modified_ms = 6;
+    string display_path = 7;
+    bool reveal_only = 8;
+}
+
+message AssistantFilesEvt {
+    string message_id = 1;
+    string call_id = 2;
+    repeated ResultFileRef files = 3;
+}
+
+message ActOnResultFileRequest {
+    string conversation_id = 1;
+    string message_id = 2;
+    string file_id = 3;
+    string action = 4;  // open | reveal | copy_path
+}
+
+message ActOnResultFileResponse {
+    bool ok = 1;
+    string error = 2;  // localized error key
 }
 
 // A display-only explanation attached to a reply, retained even if AI fails.
 message AssistantNoticeEvt {
     string message_id = 1;
     string content = 2;
+
+    // What the line is, so a client draws it as that: "" (a routing or preparation
+    // explanation, drawn as part of the reply), "ai_disclosure" ("you are chatting with an AI",
+    // a quiet system line) or "crisis" (a crisis referral with links, drawn more visibly). The
+    // last two are the daemon's own words, never the model's: not in its history, never spoken.
+    // An unknown value is drawn as "".
+    string notice_kind = 3;
+}
+
+// The reply was a built-in phrase's: Astra did it herself, with no command of the
+// person's own and no AI. DISPLAY only: a client draws a quiet line under the reply that
+// opens the family in Commands. `family` is the daemon's family key (`volume`, `folders`…).
+message BuiltinPhraseEvt {
+    string message_id = 1;
+    string family = 2;
+}
+
+// One file a «Код» turn (or a restore) changed, relative to the project folder.
+message CodingFileChange {
+    string path = 1;
+
+    // "added", "modified" or "deleted".
+    string kind = 2;
+    uint32 added = 3;
+    uint32 removed = 4;
+    bool binary = 5;
+}
+
+// What a «Код» turn changed in its folder, from the folder's checkpoints before
+// and after it — a command's changes included. `before` is what «Откатить»
+// returns the folder to; `after` is empty when the turn's end was not recorded.
+message CodingChangesEvt {
+    string message_id = 1;
+    string before = 2;
+    string after = 3;
+    repeated CodingFileChange files = 4;
+
+    // Set (and `before` empty) when the folder is not recorded at all, said once per
+    // conversation: `too_many_files` or `failed`.
+    string unrecorded = 5;
+}
+
+// The person put a «Код» folder back to checkpoint `to`; `before` is the folder
+// as it was just before, so restoring to it takes this one back.
+message CodingRestoredEvt {
+    string to = 1;
+    string before = 2;
+    repeated CodingFileChange files = 3;
 }
 
 // A picture the assistant drew (`generate_image`), attached to its message.
@@ -1485,6 +1833,31 @@ message AssistantStartEvt {
     // model is still streaming — and in the overlay's single-slot form the
     // parent's own completion then never matches, leaving `busy` stuck on.
     string caused_by = 2;
+
+    // The Game profile turn this bubble belongs to (AstraPlugins `link-v1.md` §5, "The game
+    // agent"): set on EVERY bubble of such a turn, continuations included; absent for every
+    // other turn, an `ask_astra` handoff's included. Kept in the conversation's log, so a
+    // reloaded history shows it. A client draws the «Игра» badge from it, and renders the reply
+    // with no remote image loaded and no link followed without a click.
+    GameTurnMsg game_turn = 3;
+
+    // The turn is spoken as its text streams, so the words a round writes before its tool call
+    // are heard too. A client keeps them in the reply instead of folding them into the activity
+    // trace: what Astra said aloud stays readable. Kept in the log, like `game_turn`.
+    bool spoken = 4;
+}
+
+// Which game integration a Game turn answered as.
+message GameTurnMsg {
+    // The catalogue entry id of the GI (e.g. "knlce/valheim-astra"): the identity.
+    string entry_id = 1;
+
+    // The game key of its live session (a Steam appid, `local-…`, `epic-…`).
+    string appid = 2;
+
+    // The GI's display name for the badge: a stranger's text, already one visible line of at most
+    // 64 characters (`sanitize_inline_visible`). Never used as an identity.
+    string gi_name = 3;
 }
 
 message AssistantTextDeltaEvt {
@@ -1507,22 +1880,39 @@ message ToolCallStartEvt {
 message ToolConfirmationRequestedEvt {
     string arguments = 7;  // admitted arguments after scope/path/shell binding
     string call_id = 1;
+
+    // The tool the card admits, as the confirmation broker holds it: the REAL tool of a call made
+    // through a meta-tool (`tool_call`, `tool_search_code`), an external agent's `coding.<kind>`.
+    // The same value ListPendingChatConfirmations lists. Empty in a log written before it.
+    string tool_name = 8;
     string request_id = 2;
     string danger_level = 3;
     string description = 4;
     string rule_description = 5;
     uint32 timeout_seconds = 6;
+
+    // A CHOICE card (the model's `ask_user_choice`): the options, one button each, in order.
+    // Empty for every ordinary approval card.
+    repeated string choices = 9;
 }
 
 message ToolConfirmationResolvedEvt {
     string call_id = 1;
     bool approved = 2;  // false = denied / timed out
+
+    // The option picked on a choice card, an index into the request's `choices`; absent when none
+    // was picked (declined, stopped, or the daemon restarted under the card).
+    optional uint32 choice_index = 3;
 }
 
 message ToolCallResultEvt {
     string call_id = 1;
     string output = 2;
     string status = 3;  // "completed" | "denied" | "timed_out"
+
+    // A handoff (`start_work`) that started no run — the daemon refused it and
+    // `output` says why. Drawn as an ordinary tool row, never as a task card.
+    bool started_no_run = 4;
 }
 
 message AssistantCompleteEvt {
@@ -1949,6 +2339,10 @@ service VoiceService {
 message MicrophoneListResponse {
     repeated Microphone microphones = 1;
     string active_id = 2;
+
+    // A microphone is saved as the choice, but it is not connected now and
+    // listening uses Auto in its place (it moves back when the device returns).
+    bool saved_missing = 3;
 }
 
 message Microphone {
@@ -2032,7 +2426,14 @@ message SetMicrophoneRequest {
 
 message OutputDeviceListResponse {
     repeated OutputDevice devices = 1;
+
+    // The device Astra plays through: empty (Auto) while the default stands
+    // in for a chosen device that is not connected.
     string active_id = 2;
+
+    // An output is saved as the choice, but it is not connected now and the
+    // default plays in its place (the output moves back when it returns).
+    bool saved_missing = 3;
 }
 
 message OutputDevice {
@@ -2154,10 +2555,20 @@ message SetVoiceConversationRequest {
     // refused NOT_FOUND (`conversation_gone`) and changes nothing — see
     // VoiceService.SetVoiceConversation.
     string conversation_id = 1;
+
+    // With conversation_id "": the assistant mode the empty chat on screen is in
+    // ("fast" | "work" | "game"; "" = the default), so the conversation the next
+    // utterance creates is born in it, as a typed first message's is
+    // (CreateConversationRequest.assistant_mode). Without it a wake-word or
+    // hotkey question in an empty «Игра» chat was answered as «Чат». Ignored
+    // with a conversation_id; an unknown value is refused INVALID_ARGUMENT.
+    string assistant_mode = 2;
 }
 
 message SetVoicePendingImagesRequest {
     repeated ImageAttachment images = 1;
+    reserved 2;  // was tainting_plugins (retired 2026-12-05)
+    reserved "tainting_plugins";
 }
 
 message SetPushToTalkRequest {
@@ -2171,6 +2582,17 @@ message SetPushToTalkRequest {
 
     // Client-generated UUID, echoed on capture events. Empty for older clients.
     string capture_id = 3;
+    reserved 4;  // was tainting_plugins (retired 2026-12-05)
+    reserved "tainting_plugins";
+
+    // Read on a press that names `capture_id`: this capture's words go to this conversation,
+    // and the voice binding (`SetVoiceConversation`, the wake word's and the window's) stays
+    // where it is. The dock's microphone always sets it, to a conversation the dock opened.
+    string conversation_id = 5;
+
+    // Read with `conversation_id`: pictures this capture's words carry, as a typed question's
+    // attachments would (the dock's «Спросить про это окно»: the window it asks about).
+    repeated ImageAttachment images = 6;
 }
 
 // ============ Command Service ============
@@ -2393,6 +2815,40 @@ message CommandDefinition {
     // definition's own `catalogue_source`, set only by the commands kind's install and by the
     // copy rule (§4.8). Unset for a command made here. Read only; a request never sets it.
     CatalogueSourceMarker catalogue_source = 17;
+
+    // Set only on a LIST/GET answer, for a Workshop command a withdrawal disarmed and the
+    // Workshop later released, which is still switched off (W37). Read only; unset otherwise.
+    CommandReleaseNote release_note = 18;
+
+    // The plugin that offered this command (`PluginHostService.ProposeCommand`) and its key for
+    // it. Set only when that offer is kept; a request never sets it, and an export drops it.
+    // Unset for any other command.
+    PluginSourceMarker plugin_source = 19;
+}
+
+// Where a command a plugin offered came from: the plugin's id and its own key for the command.
+message PluginSourceMarker {
+    string plugin_id = 1;
+    string key = 2;
+
+    // The command is not what the person last kept (an edit since, theirs or the assistant's):
+    // its High steps ask before they run until it is kept again from its sheet
+    // (`CommandService.GetPluginProposalSheet` / `AcceptPluginProposal` with `command_id`).
+    bool changed_since_kept = 3;
+
+    // Changed since kept AND it can be kept again from a sheet. False for a command whose steps
+    // the catalogue's reader cannot describe: its High steps keep asking, one card each, and a
+    // window offers no review that would only fail.
+    bool rekeepable = 4;
+}
+
+// The Workshop released a withdrawal from an installed command that stays OFF (the safer side):
+// the person may turn it on again. `released_at` is epoch seconds; `by` is the record's word:
+// "lift" (a signed lift) | "list-omits" (the list no longer carries the act) | "update" (the
+// installed version is not the one the act named) | "" (a record this build cannot word).
+message CommandReleaseNote {
+    int64 released_at = 1;
+    string by = 2;
 }
 
 // Per-command override of the global CommandExecutionSettings. Mirrors
@@ -2548,12 +3004,34 @@ service ConfigService {
     // Get available AI models for a provider
     rpc GetModels(GetModelsRequest) returns (GetModelsResponse);
 
+    // Signed provider rules (build feature ai-provider-rules): the newest verified rules document's
+    // changes per provider the person set up and has not applied or put off. Empty in a build
+    // without the feature, and while nothing newer than what is applied is held.
+    rpc ListProviderRuleUpdates(Empty) returns (ProviderRuleUpdates);
+
+    // Apply the newest document to one provider (its card's «Apply»). Refused, keyed, for a serial
+    // that is not the newest verified one, and in a build without the feature.
+    rpc ApplyProviderRuleUpdate(ProviderRuleUpdateRef) returns (Empty);
+
+    // «Not now»: hide the provider's card until a newer serial. Refused like Apply.
+    rpc DismissProviderRuleUpdate(ProviderRuleUpdateRef) returns (Empty);
+
+    // The monitors the island may stand on, for its settings row (`appearance.island_monitor`).
+    // Windows only for now: elsewhere `supported` is false and the list is empty.
+    rpc ListIslandMonitors(Empty) returns (IslandMonitors);
+
     // The IMAGE models a provider draws with, for the image-generation picker —
     // a different list from GetModels, whose models are chat models. For
     // `astra` it is the server's own list with this account's prices and
     // entitlement; for any other provider, the well-known image models it
     // serves (the picker is free-entry).
     rpc GetImageModels(GetImageModelsRequest) returns (GetImageModelsResponse);
+
+    // Everything that can DRAW pictures, for the image-generation picker: the
+    // built-in providers with an image dialect and every image-provider plugin,
+    // running or not. A plugin that only draws is not an AI provider, so
+    // GetAiProviders never lists it.
+    rpc GetImageProviders(Empty) returns (ImageProvidersResponse);
 
     // Get available AI providers and their capabilities
     rpc GetAiProviders(Empty) returns (AiProvidersResponse);
@@ -2600,6 +3078,13 @@ service ConfigService {
 
     // Detect user location via IP geolocation
     rpc DetectLocation(Empty) returns (DetectedLocationResponse);
+
+    // The weather where the person is, for a surface that is not told where that is (the
+    // dock): the daemon picks the place — the one pinned in Settings
+    // (general.weather_location_*), else the one an IP lookup finds, kept for an hour — and
+    // answers its name, never its coordinates (nor what gives them away: the days come without
+    // sunrise and sunset, a refusal without the request's text). No forecast when it failed.
+    rpc GetLocalWeather(Empty) returns (LocalWeatherResponse);
 
     // Exchange rate from→to (open.er-api.com) for the currency widget.
     rpc GetCurrencyRate(CurrencyRateRequest) returns (CurrencyRateResponse);
@@ -2823,6 +3308,46 @@ message SettingsResponse {
     ScreenWidgetsSettings screen_widgets = 23;
     WidgetPanelSettings widget_panel = 24;
     RemindersSettings reminders = 25;
+    BuiltinPhrasesSettings builtin_phrases = 26;
+
+    // Whether `general.language` is the language THIS daemon run decided for a brand-new settings
+    // file (`ConfigStorage::language_decided_this_run`: Steam's in the Steam build, else the
+    // system's, else English — `astra_core::config::default_language_with`). Read-only, not a
+    // setting. The window's first language sync adopts such a language even when it is "en", which
+    // it otherwise reads as a leftover default (`astra-ui` `firstLocaleSync`).
+    bool language_decided_this_run = 27;
+    DockSettings dock = 28;
+    IslandHomeSettings island_home = 29;
+}
+
+// The island panel's Home as the person arranged it (`astra_core::config::IslandHomeSettings`,
+// docs/arcs/DOCK_PLAN.md 6г-3): its widgets, each in its cells of a grid 10 wide and at most 8
+// tall (`astra_core::island_home`). Written by the island alone, whole, through
+// `SetSetting("island_home.layout", …)` (a list, or null for «Как было»); this is the read-only
+// projection.
+message IslandHomeSettings {
+    // Whether the person arranged it. While false, `items` is the default layout.
+    bool arranged = 1;
+
+    // What Home shows, in order.
+    repeated IslandHomeItem items = 2;
+}
+
+// One widget on the island's Home: Astra's own (`player`, `volume`, `launcher`,
+// `action:<what it does>`), and its place in cells from the grid's top left.
+message IslandHomeItem {
+    string id = 1;
+    uint32 x = 2;
+    uint32 y = 3;
+    uint32 w = 4;
+    uint32 h = 5;
+}
+
+// The built-in phrases' families switched off, by key ("apps", "folders", "sites",
+// "timers", "reminders", "player", "volume", "power"). Written through SetSetting
+// (`builtin_phrases.off`); this is the read-only projection.
+message BuiltinPhrasesSettings {
+    repeated string off = 1;
 }
 
 // Reminders-widget preferences that apply to every reminder. Written through
@@ -2957,6 +3482,97 @@ message ScreenWidgetsSettings {
     bool enabled = 1;
     string layout = 2;
     bool hide_pinned_fullscreen = 3;
+}
+
+// Astra's own taskbar on Windows (`astra-dock`, docs/arcs/DOCK_PLAN.md): a process of its
+// own beside the Windows taskbar, independent of the island. Written through
+// `SetSetting("dock.<field>", …)`; offered only where `CoreStateResponse.dock_compiled_in`.
+message DockSettings {
+    // Off by default: the daemon runs `astra-dock` while this is on.
+    bool enabled = 1;
+
+    // What the bar shows, left to right: every item the dock knows, once
+    // (`astra_core::config::DockSettings::layout`), each shown or not.
+    repeated DockItem items = 2;
+
+    // The apps pinned to the bar, in their order. The dock itself writes this one.
+    repeated DockPin pinned = 3;
+
+    // Keep the bar's band of the screen (a Windows appbar): maximized windows end above it.
+    bool reserve_space = 4;
+
+    // A lone press of the Win key opens the Astra menu instead of Start (opt-in).
+    bool win_key = 5;
+
+    // The Windows taskbar while the dock runs (`astra_core::config::WindowsTaskbar`):
+    // "keep" (the default), "auto_hide" (hidden like Windows' own auto-hide: it slides up at
+    // the bottom edge) or "hidden" (never shown: the dock instead of it).
+    string windows_taskbar = 6;
+
+    // While an app's window stands over the bar's place, the bar slides away once the pointer is
+    // elsewhere, and comes back at its edge of the screen or when the window goes. Not while
+    // `windows_taskbar` is "auto_hide" with the bar at the bottom (that edge is the taskbar's
+    // then), and no band is kept meanwhile (`reserve_space`).
+    bool auto_hide = 7;
+
+    // The apps pinned to the Astra menu's Start view, in their order: a list of its own. The
+    // dock itself writes this one. `start_pinned_set` false: never chosen — the Start view
+    // shows `pinned` meanwhile (and `start_pinned` is empty).
+    repeated DockPin start_pinned = 8;
+    bool start_pinned_set = 9;
+
+    // How the bar is drawn (`astra_core::config::DockStyle`): "islands" (the default), "strip"
+    // or "capsule". The apps stand in the middle of the screen in each.
+    string style = 10;
+
+    // The bar's colours (`astra_core::config::DockTheme`): "wallpaper" (the default: the
+    // wallpaper through its glass), or one of Astra's palettes — "obsidian", "titanium", "ember",
+    // "steel", "aurora", "pearl".
+    string theme = 11;
+
+    // The screen's edge the bar stands on (`astra_core::config::DockEdge`): "bottom" (the
+    // default), "top", "left" or "right".
+    string edge = 12;
+
+    // How tall the bar is (`astra_core::config::DockBarSize`): "standard" (the default),
+    // "compact" (Windows 11's height) or "large".
+    string bar_size = 13;
+
+    // How big the apps' icons on it are (`astra_core::config::DockIconSize`): "standard" (the
+    // default), "small" or "large".
+    string icon_size = 14;
+
+    // While the person types in the Astra menu, the search engine of their browser suggests
+    // what they may be looking for (`LinkService.SearchSuggestions`). On by default.
+    bool web_suggestions = 15;
+}
+
+// One item of the dock: one of `astra_core::config::DOCK_ITEMS`, its label `dock.item.<id>`; or a
+// plugin's widget, `plugin:<plugin>:<widget>`, labelled by `label`.
+message DockItem {
+    string id = 1;
+    bool shown = 2;
+
+    // A plugin widget's name and its plugin's («widget · plugin») while the plugin is installed
+    // and on; empty for Astra's own items, and for a widget whose plugin is off (Settings does
+    // not offer it then, and keeps it in the list).
+    string label = 3;
+
+    // Where it stands: "left", "center" or "right" (`DockItem::zone`, its default when the person
+    // never moved it; the apps always "center").
+    string zone = 4;
+}
+
+// One app pinned to the dock.
+message DockPin {
+    // `app:<AppUserModelID>` or the program's path: what the dock groups its windows by.
+    string key = 1;
+
+    // The program's path, which starts it when its id does not.
+    string path = 2;
+
+    // Its name as the shell shows it.
+    string name = 3;
 }
 
 // One reaction: when this happens, ask the pet to play that.
@@ -3109,6 +3725,7 @@ message SemanticSettings {
 message CompanionSettings {
     map<string, string> settings = 1;
     bool enabled = 2;
+    optional bool show_quick_toggle = 3;  // Absent in UpdateSettings preserves the current value.
 }
 
 message NetworkSettings {
@@ -3184,6 +3801,28 @@ message GeneralSettings {
     // completion builds exactly one) would send a proto3 `false` and quietly
     // un-hide everything the user just asked to hide.
     optional bool hide_advanced_settings = 22;
+
+    // Windows: bring what Astra opens on request to the front. On by default
+    // (old profiles turned on once). Absent on a partial update preserves the
+    // saved choice.
+    optional bool activate_external_windows = 23;
+
+    // Windows: with activate_external_windows on, also over a full-screen game,
+    // film or presentation. On by default. Absent on a partial update preserves
+    // the saved choice.
+    optional bool activate_over_fullscreen = 28;
+
+    // The clock and the calendar's week (`astra_core::config::region`). `time_format` is the
+    // person's choice — "auto", "24h", "12h" — and `week_start` likewise ("auto", "monday",
+    // "sunday"); "" on a partial update keeps the saved one. `clock_12h` and
+    // `week_starts_sunday` are what those choices read as on this system, "auto" resolved by
+    // the daemon from the system's region: the UI shows them and never resolves "auto" itself,
+    // so it and the daemon's own sentences ("at 9:30 PM") agree. Read-only: UpdateSettings
+    // ignores both.
+    string time_format = 24;
+    string week_start = 25;
+    bool clock_12h = 26;
+    bool week_starts_sunday = 27;
 }
 
 message VoiceSettings {
@@ -3300,6 +3939,11 @@ message VoiceSettings {
     // default; off, only what follows the wake word is the request. Optional
     // for the reason echo_cancellation is; GetSettings always sets it.
     optional bool wake_word_lookback = 34;
+
+    // Minutes after which a spoken question starts a new chat instead of continuing
+    // the quiet one voice is bound to (`voice.fresh_chat_after_mins`); 0 = off.
+    // Optional: absent from an older client's UpdateSettings, which then keeps it.
+    optional uint32 fresh_chat_after_mins = 35;
     reserved 17;  // was tts_base_url (now hardcoded)
 }
 
@@ -3447,6 +4091,17 @@ message AiSettings {
     // Saved reasoning default for Fast chats. Absent on older clients: preserve
     // the stored preference on bulk updates. Empty explicitly chooses auto.
     optional string fast_reasoning_effort = 36;
+
+    // Saved default for coding agents using Astra's model. Empty lets the agent choose.
+    optional string coding_reasoning_effort = 37;
+
+    // The proxy AI-provider requests go through (`ai.proxy`): `scheme://host:port`, empty = direct.
+    // Read-only here: written through SetSetting (`ai.proxy.url` / `.username` / `.password`).
+    optional string proxy_url = 38;
+    optional string proxy_username = 39;
+
+    // MASKED (`secret_mask::mask`); a mask written back keeps the stored password.
+    optional string proxy_password = 40;
 }
 
 // One provider's saved endpoint, as a CLIENT sees it.
@@ -3494,6 +4149,9 @@ message CustomAiProviderMsg {
 message HotkeySettings {
     HotkeyConfig push_to_talk = 1;
     HotkeyConfig overlay = 5;
+
+    // Shows the auto-hidden island and hides it again (`appearance.island_autohide`).
+    HotkeyConfig island = 6;
 
     // 2 (toggle_listen), 3 (stop_speaking), 4 (open_chat) removed — they were
     // never registered with any hotkey backend (silent no-ops duplicating PTT /
@@ -3549,6 +4207,20 @@ message AppearanceSettings {
     // monitor's work area. Presence for the reason above.
     optional float island_pill_x = 13;
     optional float island_pill_y = 14;
+
+    // The monitor the GPUI island stands on: an id from `astra_core::displays` ("" is the
+    // primary), from ConfigService.ListIslandMonitors. Presence for the reason above.
+    optional string island_monitor = 15;
+
+    // When the island hides itself: "off", "always", or "apps" — only while one of
+    // `island_autohide_apps` is in front (`ISLAND_AUTOHIDE`). Presence for the reason above.
+    optional string island_autohide = 16;
+
+    // The programs for "apps": executable file names, lower-case, without `.exe`. READ-ONLY on
+    // UpdateSettings — a repeated field has no presence, so a writer that knows nothing about it
+    // would empty it; the settings row writes it whole through
+    // SetSetting("appearance.island_autohide_apps").
+    repeated string island_autohide_apps = 17;
 }
 
 message WidgetVisibilitySettings {
@@ -3602,7 +4274,11 @@ message SafetySettings {
     string default_level = 2;  // "all", "critical_only", "none"
     repeated string whitelisted_tools = 3;  // Tools that never need confirmation
     repeated string blacklisted_tools = 4;  // Tools that always need confirmation
-    int32 confirmation_timeout_seconds = 5;  // Default 120
+
+    // 5 was `confirmation_timeout_seconds`: a card used to expire after it. Retired 2026-11-18 —
+    // a card waits until it is answered, Stop, or its chat is cleared or deleted.
+    reserved 5;
+    reserved "confirmation_timeout_seconds";
 
     // SECURITY(B3): install plugins NOT signed by a pinned Astra publisher key
     // ("Developer Mode"). Default false — an untrusted plugin is a native
@@ -3635,8 +4311,113 @@ message GetModelsRequest {
     string api_base_url = 2;  // current unsaved UI value; empty -> provider default
 }
 
+// The island's settings row (ConfigService.ListIslandMonitors).
+message IslandMonitors {
+    // The connected monitors, the primary first.
+    repeated IslandMonitor monitors = 1;
+
+    // False where the island cannot be moved: the row is not shown.
+    bool supported = 2;
+
+    // The monitor the island stands on now: an id from `monitors`.
+    string current = 3;
+
+    // The saved choice names a monitor that is not connected now (the island waits on the
+    // primary and goes back when it returns).
+    bool chosen_missing = 4;
+}
+
+message IslandMonitor {
+    // `astra_core::displays` id: what `appearance.island_monitor` stores.
+    string id = 1;
+
+    // The monitor's own name, or the system's when it gives none.
+    string name = 2;
+    uint32 width = 3;
+    uint32 height = 4;
+    bool primary = 5;
+}
+
+// The provider rules cards (ConfigService.ListProviderRuleUpdates).
+message ProviderRuleUpdates {
+    repeated ProviderRuleUpdate updates = 1;
+}
+
+// One provider's card: what the newest signed rules document changes for it.
+message ProviderRuleUpdate {
+    string provider_id = 1;
+
+    // The provider's name, in the person's language.
+    string provider_name = 2;
+    uint64 serial = 3;
+
+    // RFC 3339; empty when unknown.
+    string issued_at = 4;
+    repeated ProviderRuleChange changes = 5;
+
+    // The raw JSON «Show JSON» shows: the changes with raw values and the provider's new section.
+    string diff_json = 6;
+}
+
+// One fact that changes. Labels and values are already in the person's language.
+message ProviderRuleChange {
+    // Empty for the provider's default model.
+    string model_id = 1;
+
+    // default_model | listed | name | context_window | max_output | temperature | efforts
+    string field = 2;
+    string field_label = 3;
+    string before = 4;
+    string after = 5;
+
+    // The provider whose facts change: the card's own, or another set-up provider the same
+    // sections change (Apply applies those too).
+    string provider_id = 6;
+
+    // That other provider's name in the person's language; empty for the card's own provider.
+    string provider_name = 7;
+}
+
+// Which card an Apply or «Not now» answers.
+message ProviderRuleUpdateRef {
+    string provider_id = 1;
+    uint64 serial = 2;
+}
+
+// The provider rules cards changed (a newer document arrived, or one was applied or put off):
+// re-read ConfigService.ListProviderRuleUpdates. Empty by design: the list is the document.
+message ProviderRuleUpdatesChangedEvt {}
+
+// One step of a Steam Wallet purchase (`AuthService.BuyWithSteam`, `steam_wallet::flow`).
+message SteamPurchaseEvent {
+    // "plus" | "pro" — what is being bought.
+    string tier = 1;
+
+    // "checking" (Steam and the account) → "opening" (the order is being made) →
+    // "awaiting_steam" (Steam's dialog is open: the person confirms there) → "finalizing" (paid;
+    // the access is being granted) → "done".
+    string stage = 2;
+
+    // Set on "done" only: "granted" (the pass is active; `AuthChanged` and `CreditsChanged`
+    // follow), "pending" (paid; the access arrives within minutes), "sandbox" (a test purchase,
+    // nothing granted), "cancelled" (the person declined in Steam's dialog), "failed" (see `error`).
+    string outcome = 3;
+
+    // On "failed": a keyed refusal (`error.steamPurchase.*`, `server::user_error::keyed_text`) the
+    // UI translates as it does a refused call's message. Empty otherwise.
+    string error = 4;
+}
+
 message GetModelsResponse {
     repeated ModelInfo models = 1;
+
+    // Where the list came from: "vendor" (asked from the provider), "cache" (the last list saved
+    // from it), "catalogue" (the rules' own list). A build without ai-vendor-listing never says "cache".
+    string source = 2;
+
+    // What to tell the person under the picker, already in their language; empty when fine
+    // ("the key was refused", "showing the saved list").
+    string notice = 3;
 }
 
 message GetImageModelsRequest {
@@ -3650,7 +4431,10 @@ message GetImageModelsResponse {
     string provider = 1;
 
     // Whether this provider can draw at all. False for Claude, Ollama, LM Studio
-    // and plugin backends — the picker then says so instead of listing nothing.
+    // and a plugin that does not declare `image_provider` — the picker then says
+    // so instead of listing nothing. True for a running image-provider plugin
+    // (under the `plugin-provider-slots` build feature), whose list is its own
+    // `ImageGetModels` answer.
     bool supported = 2;
 
     // `astra` only: whether this account's plan includes image generation.
@@ -3665,6 +4449,27 @@ message GetImageModelsResponse {
     // Empty on success. An i18n-free English sentence for the log; the UI
     // decides its own words from `supported` / `entitled`.
     string error = 6;
+}
+
+message ImageProviderInfo {
+    string id = 1;  // the `ai.image_provider` value
+    string name = 2;  // a product name or the plugin's own, resolved
+    string kind = 3;  // "builtin" | "plugin"
+    bool available = 4;  // false: cannot draw now
+    string unavailable_reason = 5;  // i18n key; empty when available
+}
+
+message ImageProvidersResponse {
+    repeated ImageProviderInfo providers = 1;
+    string selected = 2;  // `ai.image_provider` as saved, empty = follows the chat
+
+    // While `selected` is a plugin that cannot draw: what draws instead (the
+    // chat's own plugin, through its image slot). Both empty = nothing does.
+    string instead_id = 3;
+    string instead_name = 4;
+
+    // See `server/capability.rs`: plugins can contribute providers.
+    string capability_epoch = 5;
 }
 
 message ImageModelInfo {
@@ -3756,6 +4561,10 @@ service MediaService {
 
 message CaptureScreenRequest {
     int32 monitor_index = 1;
+
+    // Not 0: capture this window instead of a monitor (on Windows its HWND) — its own pixels,
+    // even where other windows cover it. The dock's «Спросить про это окно».
+    int64 window_handle = 2;
 }
 
 message CaptureScreenResponse {
@@ -4239,6 +5048,11 @@ message TtsProviderInfo {
     // Whether this provider needs an explicit one-time install/activation action.
     // Independent of subscription: a free local voice may still need a download.
     bool requires_activation = 13;
+
+    // An i18n key for a line under the voice search box ("" = none): what the
+    // box accepts beyond a name. Fish Audio with the user's own key takes a voice
+    // id or a fish.audio link there; a provider that cannot does not claim it.
+    string voice_search_hint = 14;
 }
 
 message TtsProvidersResponse {
@@ -4301,6 +5115,10 @@ message VoiceModelInfo {
     string size_display = 6;
     bool is_downloaded = 7;
     bool is_active = 8;
+    bool recommended = 9;
+
+    // i18n key of the quality pill shown beside the name (voice.modelBadgeBest / voice.modelBadgeLight); "" = none.
+    string badge = 10;
 }
 
 message VoiceModelsResponse {
@@ -4418,6 +5236,13 @@ message AiProviderInfo {
     // the wire — this is the whole of what a client needs to render "a key is
     // saved" on a field it must not be able to read back.
     bool has_api_key = 12;
+
+    // Additional settings rendered from the provider's schema. Values are
+    // non-secret and indexed by field id. Keys still use the normal key store.
+    repeated FieldDefinitionMsg config_fields = 13;
+    map<string, string> config_values = 14;
+    bool unavailable_for_coding = 15;
+    string api_key_label = 16;
 }
 
 message AiProvidersResponse {
@@ -4504,6 +5329,14 @@ message DetectedLocationResponse {
     double lat = 1;
     double lon = 2;
     string city = 3;
+}
+
+message LocalWeatherResponse {
+    CurrentWeatherResponse current = 1;
+    WeatherForecastResponse forecast = 2;
+    string place = 3;  // the place's name; empty when the lookup named none
+    string temperature_unit = 4;  // general.temperature_unit: "celsius" or "fahrenheit"
+    string wind_speed_unit = 5;  // general.wind_speed_unit: "kmh", "ms" or "mph"
 }
 
 // ============ Plugin Service (UI-facing, daemon manages plugins) ============
@@ -4633,6 +5466,15 @@ service PluginService {
     // Get logs from a plugin (last N lines)
     rpc GetPluginLogs(PluginLogsRequest) returns (PluginLogsResponse);
 
+    // A plugin's log, LIVE: the first message is the last N lines (the same
+    // lines GetPluginLogs answers, `backlog` set), then every line captured
+    // after them — stdout, stderr and the plugin's own `Log` RPC — exactly once.
+    // Ends when the client drops it, when the plugin's instance goes away
+    // (uninstall, a reinstall: the client re-subscribes), and with
+    // PERMISSION_DENIED when Astra locks — a log can carry what a plugin was
+    // told, and nothing crosses the lock screen.
+    rpc SubscribePluginLogs(PluginLogsRequest) returns (stream PluginLogEvent);
+
     // Everything Astra recorded about where one INSTALLED plugin came from —
     // production plan §4.2, the provenance panel.
     //
@@ -4657,6 +5499,15 @@ service PluginService {
 
     // Forward a UI call to a plugin's backend
     rpc CallPluginFromUi(CallPluginFromUiRequest) returns (CallPluginFromUiResponse);
+
+    // The widgets running plugins draw on Astra's bar and the island (manifest
+    // `[[native_widgets]]`): the whole set on subscribe and after every change.
+    // Each tree was checked by the daemon (astra_core::native_widget); a surface
+    // shows a widget only when the person turned it on there.
+    rpc SubscribeNativeWidgets(Empty) returns (stream NativeWidgetsSnapshot);
+
+    // A click or a turn of the wheel on a plugin widget, for its plugin.
+    rpc NativeWidgetAction(NativeWidgetActionRequest) returns (Empty);
 }
 
 // ============ Plugin Host Service (daemon exposes, plugins call into) ============
@@ -4683,6 +5534,11 @@ service PluginHostService {
     // Get daemon info (version, state, port)
     rpc GetDaemonInfo(Empty) returns (PluginDaemonInfoResponse);
 
+    // The user's ACTIVE chat provider, model and endpoint — what a plugin that
+    // calls the user's model itself needs, so it never reads Astra's files for
+    // them. Gated by the `read_ai_settings` permission. Never carries a key.
+    rpc GetAiSettings(GetAiSettingsRequest) returns (PluginAiSettings);
+
     // Set a variable in the daemon's variable context
     rpc SetVariable(PluginSetVariableRequest) returns (Empty);
 
@@ -4691,6 +5547,55 @@ service PluginHostService {
 
     // Push a message to this plugin's UI iframes
     rpc PushToUi(PluginUiPushRequest) returns (Empty);
+
+    // Say `text` aloud in Astra's voice. Gated by the `speak` permission (high
+    // risk: the plugin's words in Astra's voice) and by an account that opens
+    // Astra. Queued behind this plugin's earlier speech on a lane of its own, so
+    // it never cuts Astra's replies; refused while reply voice is off or Astra
+    // is locked; stopped by the wake word. Answers when it has been said, or
+    // with why not — so the call lasts as long as the speech.
+    rpc Speak(PluginSpeakRequest) returns (PluginSpeakResponse);
+
+    // Stop everything this plugin asked to be said, sounding and queued. Gated
+    // by `speak`. Never touches anything else Astra is saying.
+    rpc StopSpeaking(Empty) returns (Empty);
+
+    // Who is using Astra, as THIS plugin may know it: pseudonyms for this
+    // installation and the signed-in account, made for this plugin alone.
+    // Gated by `read_user_identity`. Never the account's own id, the person's
+    // name or email, or a hardware serial.
+    rpc GetUserIdentity(Empty) returns (PluginUserIdentity);
+
+    // ASK the person to change some of Astra's settings — only the ones the
+    // assistant itself may change, checked exactly as the assistant's own
+    // change is. Gated by `request_settings_change` and an account that opens
+    // Astra, in an Astra built with the `plugin-requests` feature. The person
+    // sees a card naming this plugin, each setting, what it holds and what it
+    // would hold, and the plugin's reason; nothing changes without their
+    // Allow, and what changes is exactly what the card showed. The call lasts
+    // until they answer; there is no timeout. The card also ends, and the
+    // call answers, when this plugin stops or disconnects, when the account
+    // changes, or when Astra stops. The current values are never returned.
+    rpc RequestSettingsChange(PluginSettingsChangeRequest) returns (PluginSettingsChangeResponse);
+
+    // OFFER the person a command to keep: one portable command (a
+    // `.command.json` object, AstraPlugins' portable-command-v1), read exactly
+    // as a Workshop command's bytes are — strictly, known action and trigger
+    // types only, its local members (id, switch, folder, where it came from)
+    // dropped. It may use this plugin's own actions and triggers and no other
+    // plugin's. Gated by `propose_commands` (high risk: a kept command runs
+    // later, on its triggers, with Astra's authority) and an account that
+    // opens Astra, in an Astra built with the `plugin-requests` feature. The
+    // person sees a card naming this plugin, reads the command's sheet — every
+    // trigger and every step, with what each may do — and keeps it, switched
+    // on or off, or declines; nothing is kept without that. The same `key`
+    // offered again is an update of the command kept under it (asked again);
+    // the very command kept under it is UNCHANGED, nobody asked. The call
+    // lasts until they answer; there is no timeout. The card also ends, and
+    // the call answers, when a newer offer from this plugin replaces it, when
+    // this plugin stops or disconnects, when the account changes, or when
+    // Astra stops.
+    rpc ProposeCommand(PluginProposeCommandRequest) returns (PluginProposeCommandResponse);
 }
 
 // ============ Plugin Capability Service (plugin exposes, daemon calls) ============
@@ -4745,17 +5650,14 @@ service PluginCapabilityService {
     // ── AI Provider ──
     rpc AiComplete(PluginAiCompleteRequest) returns (stream PluginAiStreamChunk);
 
-    // DEPRECATED — the daemon has no call site and no way to surface the answer.
-    // `all_ai_providers` builds every plugin `AiProviderInfo` with
-    // `supports_model_discovery: false` and an empty `default_model`, so the model
-    // picker never asks a plugin what it can run; a plugin that implements this
-    // does work nothing reads. Kept declared (dropping it would break the two
-    // sidecars' generated trait impls, and an SDK that dials it should keep
-    // getting UNIMPLEMENTED rather than a transport error), but no SDK should grow
-    // a hook for it. Remove once model discovery is either wired or abandoned.
-    rpc AiGetModels(Empty) returns (PluginAiModelsResponse) {
-        option deprecated = true;
-    }
+    // The models this AI provider can run, for Astra's own model picker. The
+    // daemon asks when the plugin starts, with its other definitions (an
+    // UNIMPLEMENTED answer, or an error, is "no list", and the picker then takes
+    // a typed model id as before), and again whenever the AI page asks for a
+    // fresh list.
+    // The model the person picks arrives on `PluginAiCompleteRequest.model`; ""
+    // there means "the plugin's own default" (`default_model`).
+    rpc AiGetModels(Empty) returns (PluginAiModelsResponse);
 
     // ── Web search ──
     // A plugin that declares `capabilities.web_search` is a search provider the
@@ -4765,6 +5667,21 @@ service PluginCapabilityService {
     // (`error_code`), not a gRPC error, so the daemon can tell "my allowance is
     // spent, use the fallback" from "this plugin is broken".
     rpc WebSearch(PluginWebSearchRequest) returns (PluginWebSearchResponse);
+
+    // ── Image generation ──
+    // A plugin that declares `capabilities.image_provider` draws pictures for the
+    // `generate_image` AI tool, in an Astra built with the `plugin-provider-slots`
+    // feature: when the user chooses it as the image provider
+    // (`plugin__<plugin id>`), and first, while the plugin is the chat's AI
+    // provider, with the user's own image provider as the fallback. The daemon
+    // asks for ONE picture per call, saves it and shows it; a refusal is an
+    // ANSWER (`error_code`), like `WebSearch`.
+    rpc ImageGenerate(PluginImageGenerateRequest) returns (PluginImageGenerateResponse);
+
+    // The image models this provider offers, for the picker. Optional: an
+    // UNIMPLEMENTED answer is "no list", and the model the user typed (or "")
+    // is passed on `PluginImageGenerateRequest.model`.
+    rpc ImageGetModels(Empty) returns (PluginImageModelsResponse);
 
     // ── Music provider ──
     // A plugin that declares `capabilities.music_provider` reports what music
@@ -4782,6 +5699,18 @@ service PluginCapabilityService {
     rpc MusicSearch(PluginMusicSearchRequest) returns (PluginMusicSearchResponse);
 
     rpc MusicPlay(PluginMusicPlayRequest) returns (PluginMusicPlayResponse);
+
+    // ── Native widgets ──
+    // A plugin that declares `capabilities.native_widgets` draws the widgets its
+    // manifest lists (`[[native_widgets]]`) on Astra's bar and the island: GPUI's
+    // building blocks as data. The daemon opens `NativeWidgetSubscribe` once per
+    // plugin run; the plugin sends its widgets' trees — the whole set — when
+    // any changes (at most about ten times a second). A tree over a limit is
+    // refused whole and the reason logged for the plugin's developer.
+    rpc NativeWidgetSubscribe(Empty) returns (stream PluginNativeWidgets);
+
+    // A click or a turn of the wheel on one of its widgets.
+    rpc NativeWidgetAction(PluginNativeWidgetAction) returns (Empty);
 
     // ── Actions ──
     rpc ExecuteAction(PluginExecuteActionRequest) returns (PluginExecuteActionResponse);
@@ -4914,10 +5843,17 @@ message PluginRuntimeRequirement {
     string winget_id = 4;
     string download_url = 5;
 
-    // Astra can fetch it here, unattended. False where there is no winget, and
+    // Astra can fetch it here, unattended: winget, or Astra's pin for this platform.
+    // False where it has neither, and
     // a UI must then offer `download_url` INSTEAD of an install button — a
     // button that starts an install which cannot happen is worse than no button.
     bool installable = 6;
+
+    // What the install would download, for the offer: the pin's size and the host
+    // this edition fetches from first. 0 / "" when `installable` is false or when
+    // winget installs it.
+    uint64 install_size_bytes = 7;
+    string install_source_host = 8;
 }
 
 message PluginStatusMsg {
@@ -5020,6 +5956,26 @@ message PluginStatusMsg {
     // `PluginRegistryEntry.review`; "" off the catalogue or before 3.0.0.
     string review = 22;
     string update_review = 23;
+
+    // **The over-security row "Обновления без диалога".** True when the update
+    // `latest_version` offers comes from the SAME OWNER as the installed version
+    // (the publisher's numeric GitHub id and the release's repository, both
+    // recorded from a production-signed catalogue) and declares no permission
+    // the installed version was not granted — so the daemon applies it without
+    // CLIENT-97's not-reviewed acknowledgement, and the card asks nothing first
+    // whatever `update_review` says. The daemon's own check
+    // (`update_gate::same_owner_update`) decides the install; this is the hint
+    // that keeps the card from asking a question the daemon will not.
+    bool update_same_owner = 24;
+
+    // **D1.** Non-empty when the production-signed catalogue says the plugin
+    // has a NEW OWNER for the update `latest_version` offers: the consent token
+    // (the version and the new identity) the card's «У плагина новый владелец —
+    // обновить?» prompt sends back as `UpdatePluginRequest.
+    // acknowledged_owner_change` on «Обновить». "" otherwise. `update_same_owner`
+    // is false whenever this is set. The daemon re-checks the token against the
+    // catalogue at the update; this is the hint that lets the card ask first.
+    string update_owner_change = 25;
 }
 
 message PluginListResponse {
@@ -5568,6 +6524,13 @@ message PluginRegistryEntry {
     // of an OLDER version — all three leave the listing exactly as it was.
     // See `PluginRevocationMsg`.
     PluginRevocationMsg revocation = 25;
+
+    // **Whether installing this listing is ONE screen**: its permissions and one
+    // Install button — no per-permission ticks, no `dom_access` second screen, no
+    // not-reviewed warning. True only for an `astra_team` publisher in a catalogue
+    // signed under a production root (`registry_client::one_screen_install`); the
+    // UI never judges the tier itself. "The official flag instead of reviewed."
+    bool one_screen_install = 26;
 }
 
 // §5.4's revocation, attached to a `PluginRegistryEntry` whose current
@@ -5839,6 +6802,11 @@ message ResolvePendingUpdateRequest {
     // Astra moderators have not reviewed that the user saw the warning for.
     // Approving a staged update to such a release is refused without it.
     string acknowledged_unreviewed_version = 4;
+
+    // **D1.** As on `UpdatePluginRequest`: the owner-change token the person
+    // agreed to before the update was staged. Approving a staged update of a
+    // plugin the catalogue says has a new owner is refused without it.
+    string acknowledged_owner_change = 5;
 }
 
 // `UpdatePlugin`'s request. Field 1 is `PluginIdRequest`'s, so a caller that
@@ -5851,10 +6819,19 @@ message UpdatePluginRequest {
     // the user was shown no such warning. A version, not a yes: if the catalogue
     // moved on to another unreviewed release, the answer was not about that one.
     string acknowledged_unreviewed_version = 2;
+
+    // **D1.** The person's «Обновить» on «У плагина новый владелец —
+    // обновить?»: the token `PluginStatusMsg.update_owner_change` or
+    // `UpdatePluginResponse.owner_change` carried, echoed untouched. It binds
+    // the version and the new identity, and the daemon admits it only when the
+    // signed catalogue still flags that owner change for that release. Empty
+    // when no such prompt was answered.
+    string acknowledged_owner_change = 3;
 }
 
 message UpdatePluginResponse {
-    // The plugin after the update. Unset when `not_reviewed_version` is set.
+    // The plugin after the update. Unset when `not_reviewed_version` or
+    // `owner_change` is set.
     PluginStatusMsg plugin = 1;
 
     // **CLIENT-97.** Set, and nothing installed, stopped or downloaded to the
@@ -5863,6 +6840,12 @@ message UpdatePluginResponse {
     // shows the warning for it and asks again. A refusal the UI READS, not a
     // sentence it parses.
     string not_reviewed_version = 2;
+
+    // **D1.** Set, and nothing installed, stopped or downloaded, when the
+    // catalogue says the plugin has a new owner and the request carried no
+    // consent for it: the token to send back as `acknowledged_owner_change`
+    // once the person answers «Обновить».
+    string owner_change = 3;
 }
 
 message PluginLogsRequest {
@@ -5872,6 +6855,19 @@ message PluginLogsRequest {
 
 message PluginLogsResponse {
     repeated string lines = 1;
+}
+
+// One step of SubscribePluginLogs.
+message PluginLogEvent {
+    repeated string lines = 1;
+
+    // Lines this reader missed because it fell behind the plugin (the daemon
+    // never makes a plugin wait for a log view). Shown as a marker before `lines`.
+    uint32 skipped = 2;
+
+    // The first message: `lines` are the existing tail and replace whatever the
+    // view held (a re-subscribe starts over), not lines to append.
+    bool backlog = 3;
 }
 
 message PluginUpdatesResponse {
@@ -6029,6 +7025,16 @@ message PluginRegisterRequest {
     // semver. Never used to gate anything — `protocol_version` is the contract.
     string sdk_name = 7;
     string sdk_version = 8;
+
+    // The AI-provider half of the handshake: THIS PLUGIN reads
+    // `PluginAiCompleteRequest.max_tokens == 0` as "use your provider's default
+    // output limit" and never forwards a 0 upstream. Only a plugin that says so is
+    // ever sent 0; any other keeps getting a concrete number, because it may
+    // forward `max_tokens` as it is, and a 0 upstream is a 400. The request reaches
+    // the plugin author's own code, so an SDK sets this only when the author opts
+    // in, never on its own: a plugin rebuilt on a newer SDK with no change of its
+    // own must not start receiving 0. Read afresh at every registration.
+    bool max_tokens_zero_is_default = 9;
 }
 
 message PluginRegisterResponse {
@@ -6146,9 +7152,234 @@ message PluginLogRequest {
 
 message PluginDaemonInfoResponse {
     string version = 1;
+
+    // The DAEMON's: always "running" while it answers. Not the voice core's —
+    // that is `core_state`.
     string state = 2;
     uint32 grpc_port = 3;
     string language = 4;  // Current daemon UI language
+
+    // The voice core's state now, in `state_changed`'s words: `ready`,
+    // `listening` (the microphone is on and idle — the usual state),
+    // `capturing`, `processing`, `stopped`, `error`. The same answer the
+    // plugin's SubscribeEvents stream opens with, under the same rule: empty
+    // unless the plugin is granted `state_changed` (`subscribe_events`
+    // types), and empty while Astra is locked.
+    string core_state = 5;
+}
+
+// `PluginHostService.GetAiSettings`. Empty today; a message rather than
+// `Empty` so a later question ("which role?") is a field, not a new RPC.
+message GetAiSettingsRequest {}
+
+// The chat's AI settings as a plugin may see them — `plugins::host_service`'s
+// `ai_settings_for_plugin` is the one place this is built. Never a key, never
+// the user's saved endpoints, never the system prompt, never another role.
+message PluginAiSettings {
+    // The provider id. A user's own saved endpoint (`custom__<slug>`) is
+    // reported as `openai_compatible`; Astra's own service as `astra`.
+    string provider = 1;
+    string model = 2;
+
+    // The effective endpoint. Userinfo, query and fragment are removed; the
+    // PATH is sent as the person configured it (a relay that puts a token in
+    // the path gives it to the plugin). Empty for
+    // `astra` (its endpoint is Astra's, not the plugin's) and for anything that
+    // does not parse as a URL.
+    string api_base_url = 3;
+
+    // The endpoint is on THIS machine (127.0.0.0/8, ::1, localhost).
+    bool is_loopback = 4;
+}
+
+message PluginSpeakRequest {
+    // What to say: at most 300 characters (`speak_text_max_chars` in
+    // AstraPlugins' spec/limits.yaml). A longer text is refused, never cut;
+    // characters a person cannot hear (controls, zero-width marks) are dropped.
+    // A plugin's speaking time is budgeted in characters: 450 at once, then 3
+    // a second (`RATE_LIMITED` with `retry_after_ms` past it).
+    string text = 1;
+}
+
+// What became of one `Speak`.
+enum PluginSpeechOutcome {
+    PLUGIN_SPEECH_OUTCOME_UNSPECIFIED = 0;
+
+    // It was heard.
+    PLUGIN_SPEECH_OUTCOME_SPOKEN = 1;
+
+    // Silence was asked for before it finished: the wake word, reply voice
+    // turned off, Stop, this plugin's own `StopSpeaking`, or its authority
+    // withdrawn. Not an error; do not say it again unasked.
+    PLUGIN_SPEECH_OUTCOME_STOPPED = 2;
+
+    // It was not said; `error` says why — `BAD_ARGUMENTS` (empty, too long),
+    // `RATE_LIMITED` with `retry_after_ms` (the speaking time is used up),
+    // `UNAVAILABLE` (voice off, locked, no voice, the speech queue could not
+    // take it). Nothing is queued.
+    PLUGIN_SPEECH_OUTCOME_NOT_SPOKEN = 3;
+}
+
+message PluginSpeakResponse {
+    PluginSpeechOutcome outcome = 1;
+
+    // Set with `PLUGIN_SPEECH_OUTCOME_NOT_SPOKEN`, empty otherwise.
+    PluginError error = 2;
+}
+
+// Who is using Astra, as ONE plugin may know it. Both ids are pseudonyms made
+// for the asking plugin alone: another plugin reads different ids for the same
+// person and the same machine, so two plugins using this API cannot join their
+// records on them. That holds against honest plugins: native plugin code can
+// read Astra's files, and neither id is a secret.
+message PluginUserIdentity {
+    // This installation of Astra: the same across restarts and updates of
+    // Astra and of the plugin, different on another installation. Empty while
+    // Astra has no installation key yet.
+    string install_id = 1;
+
+    // A person is signed in to Astra.
+    bool signed_in = 2;
+
+    // ...and their account opens Astra.
+    bool authorized = 3;
+
+    // The signed-in account: the same on every device the person signs in on.
+    // Empty unless `authorized`. The same value arrives on this plugin's
+    // `auth_changed` events as `account_id`.
+    string account_id = 4;
+}
+
+// One setting a plugin asks to change.
+message PluginSettingChange {
+    // A dotted settings path the assistant may change (`ai.model`,
+    // `voice.tts_speed`, `tool_search.mode` is NOT one). Anything else is
+    // refused `not_assistant_editable`.
+    string path = 1;
+
+    // The value wanted, as JSON: `"gpt-4.1"`, `true`, `1.2`.
+    string value_json = 2;
+}
+
+message PluginSettingsChangeRequest {
+    // At most 8 (`settings_change_max_changes` in AstraPlugins'
+    // spec/limits.yaml), each path once. All of them change, or none.
+    repeated PluginSettingChange changes = 1;
+
+    // Why, in the plugin's own words, shown to the person on the card: at
+    // most 140 characters (`settings_change_reason_max_chars`), refused past
+    // that, never cut.
+    string reason = 2;
+}
+
+// What became of one `RequestSettingsChange`.
+enum PluginSettingsChangeOutcome {
+    PLUGIN_SETTINGS_CHANGE_OUTCOME_UNSPECIFIED = 0;
+
+    // The person allowed it: the settings now hold what was asked for.
+    PLUGIN_SETTINGS_CHANGE_OUTCOME_APPLIED = 1;
+
+    // They already held it. Nobody was asked.
+    PLUGIN_SETTINGS_CHANGE_OUTCOME_UNCHANGED = 2;
+
+    // The person said no — now, or to this plugin changing one of these
+    // settings before. Astra asks again about that setting only after it has
+    // changed some other way, or after a restart. Do not ask again unasked.
+    PLUGIN_SETTINGS_CHANGE_OUTCOME_DECLINED = 3;
+
+    // Astra dropped the card without an answer: a settings edit changed how
+    // it would be answered, or Astra is stopping. There is no timeout; the
+    // value keeps its old name. (The plugin stopping, the account changing
+    // or, for an offer, a newer offer answers REFUSED `stopped` instead.)
+    PLUGIN_SETTINGS_CHANGE_OUTCOME_TIMED_OUT = 4;
+
+    // Not asked, or not applied: `code` says why — `not_compiled` (this Astra
+    // takes no requests), `locked`, `invalid` (no changes, a path twice, a
+    // value that is not JSON, or more than a card can show whole), `too_many`, `reason_too_long`, `busy` (one of
+    // this plugin's requests is already waiting), `rate_limited` (with
+    // `error.retry_after_ms`), `not_assistant_editable`, `invalid_value`,
+    // `unknown_choice`, `needs_api_key`, `needs_stt_provider`,
+    // `provider_unreachable`, `stale` (the settings changed while the card was
+    // up, so what was allowed is not what would be written), `stopped` (this
+    // plugin's authority ended first), `write_refused`.
+    PLUGIN_SETTINGS_CHANGE_OUTCOME_REFUSED = 5;
+}
+
+message PluginProposeCommandRequest {
+    // This plugin's own name for the command: 1-64 characters of `a-z`,
+    // `A-Z`, `0-9`, `.`, `_` and `-`. The same key offered again is the same
+    // command, updated.
+    string key = 1;
+
+    // One portable command as JSON, at most 1 MiB
+    // (`propose_command_max_bytes` in AstraPlugins' spec/limits.yaml).
+    string command_json = 2;
+
+    // Why, in the plugin's own words, shown on the card: at most 140
+    // characters (`propose_command_reason_max_chars`), refused past that,
+    // never cut.
+    string reason = 3;
+}
+
+// What became of one `ProposeCommand`.
+enum PluginProposeCommandOutcome {
+    PLUGIN_PROPOSE_COMMAND_OUTCOME_UNSPECIFIED = 0;
+
+    // The person kept it; `enabled` says whether they switched it on.
+    PLUGIN_PROPOSE_COMMAND_OUTCOME_SAVED = 1;
+
+    // This very command is what is kept under this key already. Nobody was
+    // asked.
+    PLUGIN_PROPOSE_COMMAND_OUTCOME_UNCHANGED = 2;
+
+    // The person said no — now, or to this very command before (until Astra
+    // restarts). Do not offer it again unasked.
+    PLUGIN_PROPOSE_COMMAND_OUTCOME_DECLINED = 3;
+
+    // Astra dropped the card without an answer: a settings edit changed how
+    // it would be answered, or Astra is stopping. There is no timeout; the
+    // value keeps its old name. (The plugin stopping, the account changing
+    // or, for an offer, a newer offer answers REFUSED `stopped` instead.)
+    PLUGIN_PROPOSE_COMMAND_OUTCOME_TIMED_OUT = 4;
+
+    // Not asked, or not kept: `code` says why — `not_compiled` (this Astra
+    // takes no offers), `locked`, `invalid_key`, `reason_too_long`,
+    // `too_large`, `invalid_command` (`error.message` leads with the
+    // Workshop's own code: `E_COMMAND_FORMAT`, `E_COMMAND_UNKNOWN_ACTION`, …),
+    // `foreign_plugin` (it uses another plugin's action or trigger), `busy`
+    // (one of this plugin's offers is already waiting), `rate_limited` (with
+    // `error.retry_after_ms`), `stopped` (this plugin's authority ended
+    // first), `stale` (the command it updates changed or went while the card
+    // was up), `write_refused`.
+    PLUGIN_PROPOSE_COMMAND_OUTCOME_REFUSED = 5;
+}
+
+message PluginProposeCommandResponse {
+    PluginProposeCommandOutcome outcome = 1;
+
+    // With `SAVED`: whether the person switched the command on.
+    bool enabled = 2;
+
+    // With `REFUSED`: why, as one of the words listed on the enum.
+    string code = 3;
+
+    // With `REFUSED`: the same as a `PluginError` — a sentence, and
+    // `retry_after_ms` for `rate_limited`.
+    PluginError error = 4;
+}
+
+message PluginSettingsChangeResponse {
+    PluginSettingsChangeOutcome outcome = 1;
+
+    // With `REFUSED`: the setting the refusal is about, when it is about one.
+    string refused_path = 2;
+
+    // With `REFUSED`: why, as one of the words listed on the enum.
+    string code = 3;
+
+    // With `REFUSED`: the same as a `PluginError` — a sentence, and
+    // `retry_after_ms` for `rate_limited`.
+    PluginError error = 4;
 }
 
 message PluginSetVariableRequest {
@@ -6165,7 +7396,21 @@ message PluginSetVariableRequest {
 message PluginToolDef {
     string name = 1;
     string description = 2;
-    string parameters_json = 3;  // JSON Schema for parameters
+
+    // The JSON Schema of the tool's arguments. A tool the daemon offers a model
+    // (`PluginAiCompleteRequest.tools`) always carries one whose root is
+    // `"type": "object"`, never "". A plugin's own tool may leave it "" for a tool
+    // that takes no arguments.
+    string parameters_json = 3;
+
+    // This tool wants the pictures the person attached to the message a call
+    // answers (`PluginCallToolRequest.attachments`). Honoured only for a plugin
+    // granted the `receive_attachments` permission, and only by an Astra built
+    // with them (the `plugin-provider-slots` build feature); ignored otherwise.
+    // Up to 20 MiB of pictures can arrive in one call, so the plugin's server
+    // must receive more than gRPC's 4 MiB default (`plugin_max_message_bytes`
+    // in spec/limits.yaml; the SDKs already do).
+    bool wants_attachments = 4;
 }
 
 message PluginToolListResponse {
@@ -6230,6 +7475,16 @@ message PluginCallToolRequest {
     // thing: this call was not invoked from a conversation you can answer in.
     // Never guess one. See PluginInvocation.
     PluginInvocation invocation = 3;
+
+    // The pictures the person attached to the message this call answers, in
+    // the order attached — sent only to a tool that declared
+    // `wants_attachments`, of a plugin granted `receive_attachments`, on a call
+    // made while answering a message the person sent in a conversation
+    // (`invocation.conversation_id` non-empty). At most 4 pictures and 20 MiB,
+    // the newest kept; never pictures from earlier messages, and never ones
+    // the model named. Empty otherwise, and from a daemon that predates this
+    // field. When some were not sent, the model is told so after your result.
+    repeated PluginImage attachments = 4;
 }
 
 message PluginCallToolResponse {
@@ -6392,6 +7647,50 @@ message PluginWebSearchResponse {
     uint32 retry_after_secs = 4;
 }
 
+// One picture to draw. `aspect_ratio` is one of "1:1", "16:9", "9:16", "4:3",
+// "3:4", or "" for the model's own default. `model` is the user's choice, ""
+// for the provider's default. `input_images` are the pictures the person
+// attached to edit or draw from (`generate_image`'s `edit`); sent only to a
+// model this provider's `ImageGetModels` marks `accepts_input_images`.
+message PluginImageGenerateRequest {
+    string prompt = 1;
+    string aspect_ratio = 2;
+    string model = 3;
+    repeated PluginImage input_images = 4;
+}
+
+message PluginImageGenerateResponse {
+    // The picture: PNG, JPEG or WEBP bytes (checked by their own signature).
+    // Exactly one; more are ignored.
+    repeated PluginImage images = 1;
+
+    // Any text the model wrote beside the picture.
+    string caption = 2;
+
+    // "" when a picture was drawn. Otherwise why not: "quota", "rate_limited",
+    // "not_configured", "unavailable" (the daemon may then try the user's own
+    // image provider), or "refused" (the prompt was declined; nothing else is
+    // tried). An unknown code is read as "unavailable".
+    string error_code = 3;
+    string error_message = 4;
+    uint32 retry_after_secs = 5;
+}
+
+message PluginImageModelInfo {
+    string id = 1;
+    string name = 2;
+
+    // The model takes `PluginImageGenerateRequest.input_images`.
+    bool accepts_input_images = 3;
+}
+
+message PluginImageModelsResponse {
+    repeated PluginImageModelInfo models = 1;
+
+    // The model used when the user names none; "" for the first in `models`.
+    string default_model = 2;
+}
+
 // ── Music provider ──
 //
 // Refusals, in every response below: `error_code` is empty when the request
@@ -6400,6 +7699,60 @@ message PluginWebSearchResponse {
 // "unavailable", "not_configured"; an unknown code is read as "unavailable".
 // `error_message` is short, in English, for a person. `retry_after_secs` goes
 // with "rate_limited", 0 when unknown.
+
+// Every widget a native-widgets plugin draws now — ALWAYS the whole set: a
+// declared widget missing from it shows nothing.
+message PluginNativeWidgets {
+    repeated PluginNativeWidget widgets = 1;
+}
+
+message PluginNativeWidget {
+    // A `[[native_widgets]]` id of the plugin's manifest.
+    string id = 1;
+
+    // Its trees, one per format it draws: astra_core::native_widget::Update as
+    // JSON (`{"v": 1, "trees": {"bar.m": {...}, "flyout": {...}}}`).
+    string tree_json = 2;
+
+    // The pictures its `img` nodes name: PNG, JPEG, WebP or GIF, at most 8,
+    // each at most 512 px a side and 1 MiB.
+    map<string, bytes> images = 3;
+}
+
+message PluginNativeWidgetAction {
+    string widget_id = 1;
+
+    // The node's `on_click` or `on_wheel`.
+    string action = 2;
+
+    // The wheel's turn in notches, up positive; absent for a click.
+    optional double value = 3;
+}
+
+// What the bar and the island draw: every running plugin's widgets.
+message NativeWidgetsSnapshot {
+    repeated NativeWidget widgets = 1;
+}
+
+message NativeWidget {
+    string plugin_id = 1;
+    string widget_id = 2;
+    string plugin_name = 3;
+
+    // Its manifest name.
+    string name = 4;
+
+    // The checked trees (astra_core::native_widget::Update as JSON).
+    string tree_json = 5;
+    map<string, bytes> images = 6;
+}
+
+message NativeWidgetActionRequest {
+    string plugin_id = 1;
+    string widget_id = 2;
+    string action = 3;
+    optional double value = 4;
+}
 
 // Everything a music-provider plugin reports — ALWAYS the whole set: a session
 // missing from a snapshot has ended. Sent on subscribe, on every change, and
@@ -6433,7 +7786,10 @@ message PluginMusicSession {
     // of an app that plays nothing but this service: a match pairs on its own.
     repeated string exclusive_app_hints = 5;
 
-    // Hosts of many things (browsers): a match pairs only when the song agrees.
+    // Hosts of many things (browsers). A this-device session with only these is one TAB of
+    // that browser: shown on its own and never paired, and the browser's one OS session —
+    // a pointer that moves between tabs — is hidden while it carries this tab's track
+    // (`astra_player::tabs`).
     repeated string shared_app_hints = 6;
     string status = 7;  // "playing" | "paused" | "stopped" | "buffering"
     string title = 8;
@@ -6534,6 +7890,12 @@ message PluginAiCompleteRequest {
     repeated PluginToolDef tools = 2;
     string system_prompt = 3;
     float temperature = 4;
+
+    // The most the reply may generate, never above the model's
+    // `PluginAiModelHints.max_output_tokens`: the person's own limit when they set
+    // one. With none set, a plugin whose registration declared
+    // `max_tokens_zero_is_default` is sent 0 = "use your provider's default limit;
+    // do NOT send 0 upstream", and any other plugin is sent 4096.
     uint32 max_tokens = 5;
     string model = 6;
 
@@ -6555,6 +7917,20 @@ message PluginAiMessage {
     string content = 2;
     string tool_call_id = 3;
     repeated PluginAiToolCall tool_calls = 4;
+
+    // The pictures on this message: what the person attached, or what a tool showed
+    // the model (a `read_image`, a screenshot). Sent ONLY to a model whose hints say
+    // `accepts_images` (a daemon built with `plugin-provider-slots`); to any other
+    // model the pictures never leave Astra. The newest pictures of the conversation
+    // are kept, within a byte budget; the text notes one that was left out.
+    repeated PluginImage images = 5;
+}
+
+// One picture handed to a plugin: its bytes as they are, never re-encoded.
+message PluginImage {
+    string mime_type = 1;  // "image/png", "image/jpeg", "image/webp", "image/gif"
+    bytes data = 2;
+    string filename = 3;  // the name it was attached under, or ""
 }
 
 message PluginAiToolCall {
@@ -6581,12 +7957,64 @@ message PluginAiStreamChunk {
 
 message PluginAiModelsResponse {
     repeated PluginAiModelInfo models = 1;
+
+    // The model used when the person picked none. "" = the first in `models`.
     string default_model = 2;
+
+    // How every model of this provider wants to be driven, for a model that
+    // carries no `hints` of its own.
+    PluginAiModelHints provider_hints = 3;
 }
 
 message PluginAiModelInfo {
     string id = 1;
     string name = 2;
+
+    // How this model wants to be driven. Absent = the provider's hints.
+    PluginAiModelHints hints = 3;
+}
+
+// What an AI-provider plugin says about driving one of its models. Applied by the
+// daemon only for a turn that runs on this model, and never written into the
+// person's settings: switching to another provider leaves nothing behind.
+message PluginAiModelHints {
+    // How the turn's tools reach this model. "" = Astra decides, as for any
+    // model (Tool Search as the person configured it). "all" = this model does
+    // better with every tool in the request than with discovering them through
+    // Tool Search: Astra then sends EVERY tool directly whenever they fit a larger
+    // budget (a quarter of the window, at most 32k tokens), and past it Tool
+    // Search works as for any model. Never in the Max mode, and never by changing
+    // the person's settings. A string, not an enum, for `reasoning_effort`'s
+    // reason: an unknown value reads as "".
+    string tool_loading = 1;
+
+    // This model reads images. Only then do the pictures in the conversation reach
+    // it (`PluginAiMessage.images`); for a model without it they never leave Astra.
+    // A request then carries up to 20 MiB of pictures, so a plugin that says this
+    // must accept gRPC messages that large (every SDK that can state hints does:
+    // its capability server receives up to 64 MiB).
+    bool accepts_images = 2;
+
+    // The model's context window in tokens; 0 = unknown. Sizes how much history
+    // Astra sends.
+    uint32 context_window = 3;
+
+    // The most this model can generate in one reply, in tokens; 0 = unknown.
+    // `PluginAiCompleteRequest.max_tokens` is never above it. It is not sent as the
+    // default limit: a request asking for the model's whole output on top of a long
+    // prompt can exceed the context window, which an OpenAI-style endpoint refuses.
+    uint32 max_output_tokens = 4;
+
+    // The reasoning levels this model accepts, in the words
+    // `PluginAiCompleteRequest.reasoning_effort` carries: "off", "low", "medium",
+    // "high", "max". The spellings providers use are read as the nearest of those
+    // ("none" = "off", "minimal" = "low", "xhigh" = "max"); "auto" and a word Astra
+    // does not know are ignored. Strings, not an enum, for `reasoning_effort`'s
+    // reason. They are the levels the person can pick for this model and the ones a
+    // request's `reasoning_effort` is clamped to; a model that cannot reason at all
+    // lists just "off". Empty = not stated: Astra decides from the model's name, as
+    // for any model.
+    repeated string reasoning_efforts = 5;
 }
 
 // ── Actions ──
@@ -6709,6 +8137,17 @@ message PluginUiContributionWithMeta {
     string plugin_name = 2;
     PluginUiContribution contribution = 3;
     bool dom_access = 4;
+
+    // Whether this plugin's frames may restyle the window (`setCssVariable`,
+    // `setAppBackground`): it holds `set_theme_contribution` and its tier admits
+    // it (`capability_ceiling::restyle_served`). False: the renderer admits only
+    // lowering its own `--z-plugin-front` (`astra-ui/src/lib/pluginRestyle.ts`).
+    bool may_restyle = 5;
+
+    // 6 and 7 were dom_access_trusted and trusted_file_digests, read only by the
+    // shells' authority gate (retired 2026-12-05).
+    reserved 6, 7;
+    reserved "dom_access_trusted", "trusted_file_digests";
 }
 
 message AllUiContributionsResponse {
@@ -6716,6 +8155,11 @@ message AllUiContributionsResponse {
 
     // Capability document — see ActionTypeDefinitionsResponse.
     string capability_epoch = 2;
+
+    // 3 and 4 were the idle dom_access plugin lists, read only by the shells'
+    // authority gate (retired 2026-12-05).
+    reserved 3, 4;
+    reserved "dom_trusted_idle_plugin_ids", "dom_idle_plugin_ids";
 }
 
 message PluginThemeContribution {
@@ -6809,6 +8253,10 @@ message BackgroundJobsChangedEvent {}
 // document.
 message ClipboardHistoryChangedEvent {}
 
+// The action journal changed. Deliberately EMPTY: one `ListDeeds` read is the
+// document.
+message JournalChangedEvent {}
+
 message ShelfChangedEvent {
     uint64 revision = 1;
 }
@@ -6826,6 +8274,44 @@ message PluginConfigUpdatedEvent {
 message UpdateStateChangedEvent {}
 
 message CreditsChangedEvent {}
+
+// One transfer between the PC and a phone.
+message ConnectTransfer {
+    string id = 1;
+    string device_id = 2;
+
+    // "push": sent from the PC to the phone (the window, Explorer, the assistant).
+    // "take": the phone took a PC file from «Файлы ПК».
+    // "share": the phone sent it to the PC.
+    string origin = 3;
+    string name = 4;
+
+    // The PC's side of it: the file sent or taken, or where a received one landed.
+    string path = 5;
+    uint64 size = 6;
+    uint64 done = 7;
+
+    // "queued" | "sending" | "done" | "failed" | "cancelled".
+    string state = 8;
+
+    // Why it failed: an i18n key, or the phone's own words for a push it could not save.
+    string error = 9;
+
+    // When it was queued or began, Unix milliseconds.
+    int64 at_ms = 10;
+
+    // A pushed folder's file: its place inside the folder, as `PhoneFileOffer.rel_dir`.
+    string rel_dir = 11;
+}
+
+message PhoneTransferEvent {
+    ConnectTransfer transfer = 1;
+}
+
+message PhoneLinkEvent {
+    string device_id = 1;
+    bool connected = 2;
+}
 
 // Emitted when a game finishes installing or uninstalling, or Play starts or
 // ends. Empty by design, for the reason `BackgroundJobsChangedEvent` is:
@@ -6860,9 +8346,11 @@ message CatalogueChangedEvent {
 }
 
 // A command run waits for a person to allow one of its actions (`AstraEvent::RunActionConfirmation`,
-// CATALOGUE_CORE_PLAN.md §4.8 point 4; raised by `run::action_card::raise`). Answer it through
+// CATALOGUE_CORE_PLAN.md §4.8 point 4; raised by `run::action_card::raise`), or a plugin asks to
+// change their settings (`subject`; `run::action_card::raise_for_plugin`). Answer it through
 // ChatService.RespondToConfirmation with `request_id`; an "allow like this" mints no rule for it.
-// `danger_level` is `high` or `critical`; `expires_at` is Unix seconds, past which the card is
+// `danger_level` is `high` or `critical` for a run's action; a plugin's settings request can also
+// be `low` (the badge is then not drawn); `expires_at` is Unix seconds, past which the card is
 // refused whatever is pressed. Never delivered to plugins (plugins::event_view).
 message RunActionConfirmationEvent {
     string run_id = 1;
@@ -6882,6 +8370,23 @@ message RunActionConfirmationEvent {
     // The conversation the run writes into (its sink, off the run's scope), so a chat whose
     // open conversation it is can draw the card inline. Empty when the run has none.
     string conversation_id = 10;
+
+    // What the card asks about. Empty: a command run's action (the fields above). `plugin_settings`:
+    // a plugin asks to change the person's settings (`PluginHostService.RequestSettingsChange`) —
+    // there is no run, `initiator` names the plugin, `action_label` says what it wants and
+    // `description` lists each setting as it is and as it would be, then the plugin's reason.
+    // `plugin_commands`: a plugin offers a command to keep (`PluginHostService.ProposeCommand`) —
+    // no run, `initiator` names the plugin, `description` names the command and the plugin's
+    // reason, and the command is kept only from its sheet (`CommandService.GetPluginProposalSheet`
+    // / `AcceptPluginProposal`), never by the card's Allow.
+    string subject = 11;
+
+    // The run's command is a plugin's offered command the person changed since they kept it, and
+    // it is still exactly what this run runs: Astra's own window offers «Review and keep» — the
+    // command's re-keep sheet (`GetPluginProposalSheet` / `AcceptPluginProposal` with
+    // `command_id`). Keeping exactly that content answers this card Allow; a keep of anything
+    // else never does. Only Astra's own window may keep (every other surface reads it false).
+    bool rekeepable = 12;
 }
 
 // A run-action card ended (`AstraEvent::RunActionConfirmationEnded`): `outcome` is `allowed`,

@@ -75,6 +75,8 @@ pub trait Host: Send + Sync + 'static {
 
     /// Fire one of this plugin's trigger types. Permission: `fire_trigger`.
     ///
+    /// A plugin fires only its own triggers: a bare name means this plugin's `plugin__<id>__<name>`, and a built-in type (`text`, `hotkey`, `reminder`, `calendar_event`, `schedule`, `random_result`) or another plugin's `plugin__<other>__…` name is refused by the daemon.
+    ///
     /// Check [`PluginContext::active_triggers`] first when the payload is
     /// expensive to build — if nothing is listening, the daemon drops it.
     async fn fire_trigger(&self, trigger_type: &str, payload_json: &str) -> Result<()>;
@@ -115,8 +117,330 @@ pub trait Host: Send + Sync + 'static {
     /// re-reading config from a background task.
     async fn get_config(&self) -> Result<String>;
 
-    /// Daemon version, state and gRPC port. Permission: none.
+    /// Daemon version, state, gRPC port, UI language and the voice core's
+    /// state. Permission: none.
+    ///
+    /// **`state` is the daemon process and is always `"running"`; the voice
+    /// core's state is `core_state`** — `"listening"` while the microphone is
+    /// on and waiting, not `"ready"`. `core_state` is empty unless the plugin
+    /// is granted `state_changed` in its `subscribe_events` types, and empty
+    /// while Astra is locked: the same rule the event stream's opening
+    /// snapshot keeps. `""` means "not told", never "stopped" — and Astra
+    /// 0.2.8 says it too: `core_state` is from Astra 0.2.9, and on 0.2.8 the
+    /// field is absent.
     async fn get_daemon_info(&self) -> Result<proto::PluginDaemonInfoResponse>;
+
+    /// The user's chat provider, model and endpoint — never a key.
+    /// Permission: `read_ai_settings`.
+    ///
+    /// For a plugin that calls the user's model itself: ask Astra, never read
+    /// Astra's files for it. `provider` is `openai_compatible` for an endpoint
+    /// the user saved, `astra` (with an empty `api_base_url`) for Astra's own
+    /// service. An Astra older than this RPC answers `UNIMPLEMENTED`.
+    ///
+    /// Defaulted on purpose, like [`Host::fire_trigger_caused_by`]: a `Host`
+    /// written before this method existed (a test double, a fake in someone
+    /// else's crate) keeps compiling, and answers with an error that says so
+    /// instead of inventing settings. Every `Host` in this crate — the client,
+    /// the forwarding wrappers, the testing hosts — overrides it, and
+    /// `tests::every_in_repo_host_answers_get_ai_settings_without_the_default`
+    /// turns red for one that forgets.
+    async fn get_ai_settings(&self) -> Result<proto::PluginAiSettings> {
+        Err(anyhow::anyhow!(
+            "this Host does not implement GetAiSettings (get_ai_settings)"
+        ))
+    }
+
+    /// Say `text` aloud in Astra's voice. Permission: `speak` — **high-risk**,
+    /// its own consent checkbox, because the words are heard as Astra's.
+    ///
+    /// Besides the grant it needs an account that opens Astra, and the person's
+    /// reply voice on. The call lasts as long as the speech, and answers with
+    /// what became of it — read [`outcome()`](proto::PluginSpeakResponse::outcome):
+    ///
+    /// * `PluginSpeechOutcome::Spoken` — it was heard.
+    /// * `PluginSpeechOutcome::Stopped` — silence was asked for before it
+    ///   finished: the wake word, reply voice turned off, Stop, your own
+    ///   [`stop_speaking`](Self::stop_speaking). **Not an error**; do not say it
+    ///   again unasked.
+    /// * `PluginSpeechOutcome::NotSpoken` — it was not said, and `error` (a
+    ///   [`proto::PluginError`], the same message a chat chunk's `error_detail`
+    ///   carries) says why: `PluginErrorBadArguments` for an empty text or one
+    ///   longer than [`limits::SPEAK_TEXT_MAX_CHARS`](crate::limits::SPEAK_TEXT_MAX_CHARS)
+    ///   characters (refused, never cut); `PluginErrorRateLimited` with
+    ///   `retry_after_ms` once this plugin's speaking time is used up (450
+    ///   characters at once, then 3 a second, each call costing at least 20);
+    ///   `PluginErrorUnavailable` while voice is off, Astra is locked, there is
+    ///   no voice, or the speech queue could not take it. Nothing refused is
+    ///   queued.
+    ///
+    /// ```ignore
+    /// use astra_plugin_sdk::proto::{PluginErrorCode, PluginSpeechOutcome};
+    ///
+    /// let said = ctx.host().speak("The kettle has boiled.").await?;
+    /// if said.outcome() == PluginSpeechOutcome::NotSpoken {
+    ///     let why = said.error.unwrap_or_default();
+    ///     if why.code() == PluginErrorCode::PluginErrorRateLimited {
+    ///         // wait why.retry_after_ms, or show the text instead
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// Your words queue behind your own earlier ones on a lane of their own, so
+    /// they never cut Astra's replies. A refusal by the daemon's gates (no
+    /// grant, no account that opens Astra) is an `Err`, like every host call.
+    /// An Astra older than this RPC answers `UNIMPLEMENTED`.
+    ///
+    /// Defaulted, like [`Host::get_ai_settings`]: a `Host` written before this
+    /// method existed keeps compiling and answers with an error that says so,
+    /// never an invented outcome. Every `Host` in this crate overrides it.
+    async fn speak(&self, text: &str) -> Result<proto::PluginSpeakResponse> {
+        let _ = text;
+        Err(anyhow::anyhow!("this Host does not implement Speak (speak)"))
+    }
+
+    /// Stop everything this plugin asked to be said, sounding and queued.
+    /// Permission: `speak` — stopping your own speech is part of speaking.
+    ///
+    /// Never touches anything else Astra is saying, and is allowed whether or
+    /// not anybody is signed in. Each [`speak`](Self::speak) it cuts answers
+    /// `PluginSpeechOutcome::Stopped`. Defaulted like [`Host::speak`].
+    async fn stop_speaking(&self) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "this Host does not implement StopSpeaking (stop_speaking)"
+        ))
+    }
+
+    /// Who is using Astra, as THIS plugin may know it.
+    /// Permission: `read_user_identity` (not high-risk).
+    ///
+    /// Both ids are pseudonyms made for this plugin alone: another plugin reads
+    /// different ones for the same person and machine, so two plugins using
+    /// this API cannot join their records on them (it holds against honest
+    /// plugins: native plugin code can read Astra's files, and neither id is a
+    /// secret). Never the account's own id, a name, an email or a hardware
+    /// serial.
+    ///
+    /// * `install_id` — this installation of Astra, stable across restarts and
+    ///   updates; empty while Astra has no installation key yet.
+    /// * `signed_in` — a person is signed in; `authorized` — and their account
+    ///   opens Astra.
+    /// * `account_id` — the signed-in account, the same on every device the
+    ///   person signs in on; empty unless `authorized`. The same value arrives
+    ///   as `account_id` on this plugin's `auth_changed` events.
+    ///
+    /// An Astra older than this RPC answers `UNIMPLEMENTED`. Defaulted like
+    /// [`Host::speak`].
+    async fn get_user_identity(&self) -> Result<proto::PluginUserIdentity> {
+        Err(anyhow::anyhow!(
+            "this Host does not implement GetUserIdentity (get_user_identity)"
+        ))
+    }
+
+    /// **Ask the person** to change some of Astra's settings, on a card they
+    /// answer. Permission: `request_settings_change` (not high-risk: nothing
+    /// changes without the person's Allow). It also needs an account that opens
+    /// Astra, and **no Astra release answers it yet**: an Astra built without
+    /// the `plugin-requests` feature answers `Refused` / `not_compiled`, and
+    /// one older than 2026-11-13 — every release today — fails the call with
+    /// `UNIMPLEMENTED`, an `Err`, not an outcome.
+    ///
+    /// Only the settings the assistant itself may change can be asked for (the
+    /// voice, the AI model, the language — never the permission mode, a key or
+    /// Tool Search, and not `ai.system_prompt`), each value checked exactly as
+    /// the assistant's own change is. The card names this plugin, each setting as it is and as it would
+    /// be, and `reason` (the plugin's own words). What changes on Allow is
+    /// exactly what the card showed; all of `changes` change, or none. The card
+    /// shows every value whole, never cut, and a value over 2,000 characters is
+    /// refused before any card.
+    ///
+    /// The call **lasts until the person answers; there is no timeout**. The
+    /// card also ends, and the call answers, when this plugin stops or
+    /// disconnects, when the account changes, or when Astra stops. Never await
+    /// it on a path that must answer quickly, such as a tool call the model is
+    /// waiting on; the SDK puts no deadline of its own on it. Read
+    /// [`outcome()`](proto::PluginSettingsChangeResponse::outcome):
+    ///
+    /// * `PluginSettingsChangeOutcome::Applied` — the person allowed it; the
+    ///   settings now hold what was asked for.
+    /// * `PluginSettingsChangeOutcome::Unchanged` — they already held it.
+    ///   Nobody was asked.
+    /// * `PluginSettingsChangeOutcome::Declined` — the person said no, now or
+    ///   to this plugin changing one of these settings before (Astra asks
+    ///   again about a setting only after it has changed some other way, or
+    ///   after a restart). **Do not ask again unasked.**
+    /// * `PluginSettingsChangeOutcome::TimedOut` — the card was withdrawn before
+    ///   anyone answered: a settings edit made it moot, or Astra is stopping (a
+    ///   card has no clock).
+    /// * `PluginSettingsChangeOutcome::Refused` — not asked, or not applied:
+    ///   `code` says why, `refused_path` names the setting when it is about
+    ///   one, and `error` is the same as a [`proto::PluginError`] — a sentence,
+    ///   and `retry_after_ms` for `rate_limited`. The words: `not_compiled`
+    ///   (this Astra takes no requests: it was built without the
+    ///   `plugin-requests` feature), `locked`, `invalid` (no changes, a path
+    ///   twice, a value that is not JSON, or more than a card can show whole),
+    ///   `too_many` (more than
+    ///   [`limits::SETTINGS_CHANGE_MAX_CHANGES`](crate::limits::SETTINGS_CHANGE_MAX_CHANGES)),
+    ///   `reason_too_long` (more than
+    ///   [`limits::SETTINGS_CHANGE_REASON_MAX_CHARS`](crate::limits::SETTINGS_CHANGE_REASON_MAX_CHARS)
+    ///   characters — refused, never cut), `busy` (one of this plugin's
+    ///   requests is already waiting), `rate_limited` (a burst of two, then
+    ///   one every two minutes), `not_assistant_editable`, `invalid_value`,
+    ///   `unknown_choice`, `needs_api_key`, `needs_stt_provider`,
+    ///   `provider_unreachable`, `stale` (the settings changed while the card
+    ///   was up), `stopped` (this plugin's authority ended first),
+    ///   `write_refused`.
+    ///
+    /// The current values are never returned: what the plugin learns is the
+    /// outcome.
+    ///
+    /// ```ignore
+    /// use astra_plugin_sdk::proto::{PluginSettingChange, PluginSettingsChangeOutcome};
+    ///
+    /// let asked = ctx
+    ///     .host()
+    ///     .request_settings_change(
+    ///         &[PluginSettingChange::new("ai.model", "gpt-4.1")],
+    ///         "PrimeAI's tools are tuned for this model",
+    ///     )
+    ///     .await?;
+    /// match asked.outcome() {
+    ///     PluginSettingsChangeOutcome::Applied | PluginSettingsChangeOutcome::Unchanged => {}
+    ///     PluginSettingsChangeOutcome::Refused if asked.code == "rate_limited" => {
+    ///         // ask later: asked.error.unwrap_or_default().retry_after_ms
+    ///     }
+    ///     _ => {} // declined, timed out, refused: carry on with what the person has
+    /// }
+    /// ```
+    ///
+    /// The daemon is the authority on every limit; the SDK checks none, so it
+    /// can never disagree with the Astra it talks to. A refusal by the
+    /// daemon's gates (no grant, no account that opens Astra) is an `Err`,
+    /// like every host call. An Astra older than this RPC answers
+    /// `UNIMPLEMENTED`.
+    ///
+    /// Defaulted, like [`Host::speak`]: a `Host` written before this method
+    /// existed keeps compiling and answers with an error that says so, never
+    /// an invented outcome. Every `Host` in this crate overrides it.
+    async fn request_settings_change(
+        &self,
+        changes: &[proto::PluginSettingChange],
+        reason: &str,
+    ) -> Result<proto::PluginSettingsChangeResponse> {
+        let _ = (changes, reason);
+        Err(anyhow::anyhow!(
+            "this Host does not implement RequestSettingsChange (request_settings_change)"
+        ))
+    }
+
+    /// **Offer the person a command** to keep, on a card they answer.
+    /// Permission: `propose_commands` (**high-risk**: a command the person
+    /// keeps runs later, on its own triggers, but never at the person's own full trust: Astra asks the person before each dangerous action it takes (a shell command, say), and its AI steps are not trusted automation). It also needs an account that opens Astra, and **no Astra
+    /// release answers it yet**: an Astra built without the `plugin-requests`
+    /// feature answers `Refused` / `not_compiled`, and one older than
+    /// 2026-11-13 — every release today — fails the call with `UNIMPLEMENTED`,
+    /// an `Err`, not an outcome.
+    ///
+    /// `key` is this plugin's own name for the command — 1 to 64 characters of
+    /// `a-z`, `A-Z`, `0-9`, `.`, `_` and `-`; the same key offered again is the
+    /// same command, updated in place. `command_json` is ONE portable command
+    /// as JSON (what a `.astra` file's `commands[]` holds — split a file with
+    /// [`commands_from_astra_file`](crate::commands_from_astra_file)), read by
+    /// the same reader as a Workshop command: strict JSON, known action and
+    /// trigger types only, the local fields (id, switch, folder, provenance)
+    /// dropped, and it may use Astra's built-in actions and triggers and **this
+    /// plugin's own** — never another plugin's. `reason` is the plugin's own
+    /// words, shown on the card.
+    ///
+    /// The card names this plugin and the command and offers Review / Deny;
+    /// the command is kept only from Astra's Workshop sheet, which shows every
+    /// trigger by its full value and every step with what it may do, and an
+    /// Enable switch — never by a bare Allow. What is kept is exactly what the
+    /// sheet showed.
+    ///
+    /// The call **lasts until the person answers; there is no timeout**. The
+    /// card also ends, and the call answers, when this plugin stops or
+    /// disconnects, when the account changes, when Astra stops, or when a
+    /// newer offer from this plugin replaces it. Never await it on a path that
+    /// must answer quickly, such as a tool call the model is waiting on; the
+    /// SDK puts no deadline of its own on it. A newer offer replaces the one
+    /// that is waiting, and the replaced call answers `Refused` with code
+    /// `stopped`. Read
+    /// [`outcome()`](proto::PluginProposeCommandResponse::outcome):
+    ///
+    /// * `PluginProposeCommandOutcome::Saved` — the person kept it; `enabled`
+    ///   says whether the command is on after it was kept (Astra may keep it
+    ///   switched off). Record it.
+    /// * `PluginProposeCommandOutcome::Unchanged` — what is kept under this
+    ///   key came from this very offer — also after the person edited it.
+    ///   Nobody was asked.
+    /// * `PluginProposeCommandOutcome::Declined` — the person said no, now or
+    ///   to this very command before (until Astra restarts). Record it: **do
+    ///   not offer it again unasked.** Astra's own memory of a no ends at a
+    ///   restart, and a command the person deleted is offered as new.
+    /// * `PluginProposeCommandOutcome::TimedOut` — the card was withdrawn before
+    ///   anyone answered: a settings edit made it moot, or Astra is stopping (a
+    ///   card has no clock).
+    /// * `PluginProposeCommandOutcome::Refused` — not asked, or not kept:
+    ///   `code` says why, and `error` is the same as a [`proto::PluginError`] —
+    ///   a sentence, and `retry_after_ms` for `rate_limited`. The words:
+    ///   `not_compiled` (this Astra takes no offers: it was built without the
+    ///   `plugin-requests` feature), `locked`, `invalid_key`, `reason_too_long`
+    ///   (more than
+    ///   [`limits::PROPOSE_COMMAND_REASON_MAX_CHARS`](crate::limits::PROPOSE_COMMAND_REASON_MAX_CHARS)
+    ///   characters — refused, never cut), `too_large` (more than
+    ///   [`limits::PROPOSE_COMMAND_MAX_BYTES`](crate::limits::PROPOSE_COMMAND_MAX_BYTES)
+    ///   bytes of JSON), `invalid_command` (`error.message` usually leads with
+    ///   the Workshop's own code: `E_COMMAND_FORMAT`,
+    ///   `E_COMMAND_UNKNOWN_ACTION`, … — not when the card itself cannot be
+    ///   shown), `foreign_plugin` (it uses another plugin's action or trigger),
+    ///   `rate_limited` (a burst of two, then one every two minutes), `stopped`
+    ///   (this plugin's authority ended first, or a newer offer from this
+    ///   plugin replaced this one before the person answered), `stale` (the command it updates
+    ///   changed or went while the card was up), `write_refused`.
+    ///
+    /// ```ignore
+    /// use astra_plugin_sdk::commands_from_astra_file;
+    /// use astra_plugin_sdk::proto::PluginProposeCommandOutcome;
+    ///
+    /// let commands = commands_from_astra_file(include_str!("../morning.astra"))?;
+    /// let offered = ctx
+    ///     .host()
+    ///     .propose_command(
+    ///         "morning-briefing",
+    ///         &serde_json::to_string(&commands[0])?,
+    ///         "Reads you the news when you say good morning",
+    ///     )
+    ///     .await?;
+    /// match offered.outcome() {
+    ///     PluginProposeCommandOutcome::Saved | PluginProposeCommandOutcome::Unchanged => {}
+    ///     PluginProposeCommandOutcome::Refused if offered.code == "rate_limited" => {
+    ///         // offer later: offered.error.unwrap_or_default().retry_after_ms
+    ///     }
+    ///     _ => {} // declined, timed out, refused: the person goes without it
+    /// }
+    /// ```
+    ///
+    /// The daemon is the authority on every limit; the SDK checks none, so it
+    /// can never disagree with the Astra it talks to. A refusal by the
+    /// daemon's gates (no grant, no account that opens Astra) is an `Err`,
+    /// like every host call. An Astra older than this RPC answers
+    /// `UNIMPLEMENTED`.
+    ///
+    /// Defaulted, like [`Host::speak`]: a `Host` written before this method
+    /// existed keeps compiling and answers with an error that says so, never
+    /// an invented outcome. Every `Host` in this crate overrides it.
+    async fn propose_command(
+        &self,
+        key: &str,
+        command_json: &str,
+        reason: &str,
+    ) -> Result<proto::PluginProposeCommandResponse> {
+        let _ = (key, command_json, reason);
+        Err(anyhow::anyhow!(
+            "this Host does not implement ProposeCommand (propose_command)"
+        ))
+    }
 
     /// Publish a variable commands and other plugins can read.
     /// Permission: `set_variable`. `scope` is `session` or `persistent`.
@@ -216,6 +540,31 @@ pub trait Host: Send + Sync + 'static {
     /// `log("error", …)`.
     async fn log_error(&self, message: &str) -> Result<()> {
         self.log("error", message).await
+    }
+}
+
+impl proto::PluginSettingChange {
+    /// One setting for [`Host::request_settings_change`]: a dotted settings
+    /// path the assistant may change (`ai.model`, `voice.tts_speed`) and the
+    /// value wanted, serialised to JSON for `value_json`.
+    ///
+    /// Anything `serde_json::Value` is made from works — `"gpt-4.1"`, `true`,
+    /// `1.2`, or `serde_json::json!(…)`. A float JSON cannot hold (`NaN`,
+    /// infinity) becomes `null`, as `serde_json` always makes it.
+    ///
+    /// ```
+    /// use astra_plugin_sdk::proto::PluginSettingChange;
+    ///
+    /// let change = PluginSettingChange::new("voice.tts_speed", 1.2);
+    /// assert_eq!(change.path, "voice.tts_speed");
+    /// assert_eq!(change.value_json, "1.2");
+    /// assert_eq!(PluginSettingChange::new("ai.model", "gpt-4.1").value_json, r#""gpt-4.1""#);
+    /// ```
+    pub fn new(path: impl Into<String>, value: impl Into<serde_json::Value>) -> Self {
+        Self {
+            path: path.into(),
+            value_json: value.into().to_string(),
+        }
     }
 }
 
@@ -450,6 +799,12 @@ pub struct PluginContext {
     /// `Arc` so that cloning a context — which every forwarded hook does — stays
     /// a refcount bump rather than a string copy.
     invocation: Option<Arc<Invocation>>,
+    /// The pictures the person attached, for the one tool call being handled
+    /// ([`attachments`](Self::attachments)). Beside `inner` for the reason
+    /// `invocation` is, and `Arc` for the same reason again: up to 20 MiB must
+    /// not be copied by every clone. `None` is "none", so a context with no
+    /// pictures costs nothing.
+    attachments: Option<Arc<[crate::AiImage]>>,
 }
 
 struct Inner {
@@ -499,6 +854,7 @@ impl PluginContext {
             // A context built at startup belongs to no call. The runner scopes
             // a per-invocation clone for the two hooks that have one.
             invocation: None,
+            attachments: None,
             inner: Arc::new(Inner {
                 // Relaxed: the only requirement is that no two contexts get the
                 // same number, which `fetch_add` gives on its own. Nothing is
@@ -587,6 +943,7 @@ impl PluginContext {
                     cause,
                 }),
                 invocation: self.invocation.clone(),
+                attachments: self.attachments.clone(),
             },
             None => self.clone(),
         }
@@ -627,6 +984,46 @@ impl PluginContext {
     /// ```
     pub fn invocation(&self) -> Option<&Invocation> {
         self.invocation.as_deref()
+    }
+
+    /// This context, carrying the pictures handed to one tool call.
+    ///
+    /// Applied by the runner to the `CallTool` arm only, once it has the
+    /// message — the pictures are a field in the BODY, like the invocation. An
+    /// empty list clears them, so no arm can inherit another call's pictures
+    /// from the context it was cloned from.
+    pub(crate) fn with_attachments(mut self, attachments: Vec<crate::AiImage>) -> Self {
+        self.attachments = (!attachments.is_empty()).then(|| Arc::from(attachments));
+        self
+    }
+
+    /// The pictures the person attached to the message THIS tool call answers,
+    /// in the order attached — [`AiImage`](crate::AiImage)s: `mime_type`,
+    /// `data` (the bytes, never re-encoded) and `filename` (the bare name).
+    ///
+    /// Empty everywhere else: outside a tool call, for a tool that did not
+    /// declare `wants_attachments` on its [`ToolDef`](crate::ToolDef) (or
+    /// `#[tool(wants_attachments)]`), and whenever Astra sent none. Astra
+    /// sends them only to a tool that declared it, of a plugin granted the
+    /// `receive_attachments` permission, on a call made while answering a
+    /// message the person sent in a conversation, and only when built with the
+    /// `plugin-provider-slots` build feature — which no release has yet. At most
+    /// [`IMAGE_INPUT_MAX_IMAGES`](crate::limits::IMAGE_INPUT_MAX_IMAGES) (4)
+    /// pictures and 20 MiB, the newest kept; when some were not sent, the model
+    /// is told so after your result.
+    ///
+    /// ```ignore
+    /// /// Describe the picture the person attached.
+    /// #[tool(wants_attachments)]
+    /// async fn describe_photo(&self, ctx: &PluginContext) -> Result<String, ToolError> {
+    ///     let Some(photo) = ctx.attachments().first() else {
+    ///         return Ok("No picture was attached.".into());
+    ///     };
+    ///     Ok(format!("{}: {} bytes of {}", photo.filename, photo.data.len(), photo.mime_type))
+    /// }
+    /// ```
+    pub fn attachments(&self) -> &[crate::AiImage] {
+        self.attachments.as_deref().unwrap_or(&[])
     }
 
     /// This context's process-unique number. See [`Inner::id`].
@@ -748,6 +1145,46 @@ impl Host for CausalHost {
         self.inner.get_daemon_info().await
     }
 
+    async fn get_ai_settings(&self) -> Result<proto::PluginAiSettings> {
+        self.inner.get_ai_settings().await
+    }
+
+    // The five below are defaulted on `Host`, so forgetting one here would
+    // compile and answer "this Host does not implement …" from inside a
+    // handler while the real client underneath implements it perfectly well.
+    // `tests::the_scoping_wrapper_forwards_speech_and_identity`,
+    // `tests::the_scoping_wrapper_forwards_settings_requests` and
+    // `tests::the_scoping_wrapper_forwards_command_offers` are the guards.
+
+    async fn speak(&self, text: &str) -> Result<proto::PluginSpeakResponse> {
+        self.inner.speak(text).await
+    }
+
+    async fn stop_speaking(&self) -> Result<()> {
+        self.inner.stop_speaking().await
+    }
+
+    async fn get_user_identity(&self) -> Result<proto::PluginUserIdentity> {
+        self.inner.get_user_identity().await
+    }
+
+    async fn request_settings_change(
+        &self,
+        changes: &[proto::PluginSettingChange],
+        reason: &str,
+    ) -> Result<proto::PluginSettingsChangeResponse> {
+        self.inner.request_settings_change(changes, reason).await
+    }
+
+    async fn propose_command(
+        &self,
+        key: &str,
+        command_json: &str,
+        reason: &str,
+    ) -> Result<proto::PluginProposeCommandResponse> {
+        self.inner.propose_command(key, command_json, reason).await
+    }
+
     async fn set_variable(&self, name: &str, value: &str, scope: &str) -> Result<()> {
         self.inner.set_variable(name, value, scope).await
     }
@@ -782,12 +1219,33 @@ impl Host for CausalHost {
 #[derive(Default)]
 pub(crate) struct CauseSpy {
     fires: std::sync::Mutex<Vec<(String, Option<String>)>>,
+    /// Every `speak` text, and `"<stop>"` for each `stop_speaking`, in order —
+    /// so a test can tell "forwarded to the inner host" from "answered by the
+    /// trait's default".
+    spoken: std::sync::Mutex<Vec<String>>,
+    /// Every `request_settings_change`, as it arrived — the same proof for
+    /// the settings request.
+    asked: std::sync::Mutex<Vec<proto::PluginSettingsChangeRequest>>,
+    /// Every `propose_command`, as it arrived — the same proof for the offer.
+    offered: std::sync::Mutex<Vec<proto::PluginProposeCommandRequest>>,
 }
 
 #[cfg(test)]
 impl CauseSpy {
     pub(crate) fn causes(&self) -> Vec<Option<String>> {
         self.fires.lock().unwrap().iter().map(|(_, c)| c.clone()).collect()
+    }
+
+    pub(crate) fn spoken(&self) -> Vec<String> {
+        self.spoken.lock().unwrap().clone()
+    }
+
+    pub(crate) fn asked(&self) -> Vec<proto::PluginSettingsChangeRequest> {
+        self.asked.lock().unwrap().clone()
+    }
+
+    pub(crate) fn offered(&self) -> Vec<proto::PluginProposeCommandRequest> {
+        self.offered.lock().unwrap().clone()
     }
 }
 
@@ -816,6 +1274,66 @@ impl Host for CauseSpy {
     }
     async fn get_daemon_info(&self) -> Result<proto::PluginDaemonInfoResponse> {
         Ok(Default::default())
+    }
+    async fn get_ai_settings(&self) -> Result<proto::PluginAiSettings> {
+        Ok(proto::PluginAiSettings {
+            provider: "from-inner".into(),
+            ..Default::default()
+        })
+    }
+    async fn speak(&self, text: &str) -> Result<proto::PluginSpeakResponse> {
+        self.spoken.lock().unwrap().push(text.to_owned());
+        Ok(proto::PluginSpeakResponse {
+            outcome: proto::PluginSpeechOutcome::Spoken as i32,
+            error: None,
+        })
+    }
+    async fn stop_speaking(&self) -> Result<()> {
+        self.spoken.lock().unwrap().push("<stop>".to_owned());
+        Ok(())
+    }
+    async fn get_user_identity(&self) -> Result<proto::PluginUserIdentity> {
+        Ok(proto::PluginUserIdentity {
+            install_id: "from-inner".into(),
+            ..Default::default()
+        })
+    }
+    async fn request_settings_change(
+        &self,
+        changes: &[proto::PluginSettingChange],
+        reason: &str,
+    ) -> Result<proto::PluginSettingsChangeResponse> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push(proto::PluginSettingsChangeRequest {
+                changes: changes.to_vec(),
+                reason: reason.to_owned(),
+            });
+        Ok(proto::PluginSettingsChangeResponse {
+            outcome: proto::PluginSettingsChangeOutcome::Applied as i32,
+            ..Default::default()
+        })
+    }
+    async fn propose_command(
+        &self,
+        key: &str,
+        command_json: &str,
+        reason: &str,
+    ) -> Result<proto::PluginProposeCommandResponse> {
+        self.offered
+            .lock()
+            .unwrap()
+            .push(proto::PluginProposeCommandRequest {
+                key: key.to_owned(),
+                command_json: command_json.to_owned(),
+                reason: reason.to_owned(),
+            });
+        Ok(proto::PluginProposeCommandResponse {
+            outcome: proto::PluginProposeCommandOutcome::Saved as i32,
+            enabled: true,
+            ..Default::default()
+        })
     }
     async fn set_variable(&self, _: &str, _: &str, _: &str) -> Result<()> {
         Ok(())
@@ -890,6 +1408,42 @@ mod tests {
         async fn get_daemon_info(&self) -> Result<proto::PluginDaemonInfoResponse> {
             Ok(Default::default())
         }
+        async fn get_ai_settings(&self) -> Result<proto::PluginAiSettings> {
+            Ok(Default::default())
+        }
+        async fn speak(&self, _: &str) -> Result<proto::PluginSpeakResponse> {
+            Ok(proto::PluginSpeakResponse {
+                outcome: proto::PluginSpeechOutcome::Spoken as i32,
+                error: None,
+            })
+        }
+        async fn stop_speaking(&self) -> Result<()> {
+            Ok(())
+        }
+        async fn get_user_identity(&self) -> Result<proto::PluginUserIdentity> {
+            Ok(Default::default())
+        }
+        async fn request_settings_change(
+            &self,
+            _: &[proto::PluginSettingChange],
+            _: &str,
+        ) -> Result<proto::PluginSettingsChangeResponse> {
+            Ok(proto::PluginSettingsChangeResponse {
+                outcome: proto::PluginSettingsChangeOutcome::Unchanged as i32,
+                ..Default::default()
+            })
+        }
+        async fn propose_command(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> Result<proto::PluginProposeCommandResponse> {
+            Ok(proto::PluginProposeCommandResponse {
+                outcome: proto::PluginProposeCommandOutcome::Unchanged as i32,
+                ..Default::default()
+            })
+        }
         async fn set_variable(&self, _: &str, _: &str, _: &str) -> Result<()> {
             Ok(())
         }
@@ -902,6 +1456,373 @@ mod tests {
         async fn set_theme_contribution(&self, _: proto::PluginThemeContribution) -> Result<()> {
             Ok(())
         }
+    }
+
+    /// A `Host` that never heard of `get_ai_settings`, `speak`,
+    /// `stop_speaking`, `get_user_identity`, `request_settings_change` or
+    /// `propose_command`: the defaulted methods.
+    struct BareHost;
+
+    #[async_trait::async_trait]
+    impl Host for BareHost {
+        fn plugin_id(&self) -> &str {
+            "bare"
+        }
+        async fn fire_trigger(&self, _: &str, _: &str) -> Result<()> {
+            Ok(())
+        }
+        async fn log(&self, _: &str, _: &str) -> Result<()> {
+            Ok(())
+        }
+        async fn get_config(&self) -> Result<String> {
+            Ok("{}".into())
+        }
+        async fn get_daemon_info(&self) -> Result<proto::PluginDaemonInfoResponse> {
+            Ok(Default::default())
+        }
+        async fn set_variable(&self, _: &str, _: &str, _: &str) -> Result<()> {
+            Ok(())
+        }
+        async fn push_to_ui(&self, _: &str, _: &str) -> Result<()> {
+            Ok(())
+        }
+        async fn send_chat_message(&self, _: &str, _: &str, _: bool) -> Result<ChatStream> {
+            Ok(Box::pin(tokio_stream::empty()))
+        }
+        async fn set_theme_contribution(&self, _: proto::PluginThemeContribution) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Additive: a `Host` written before `get_ai_settings` compiles unchanged
+    /// and gets a plain error, not invented settings.
+    #[tokio::test]
+    async fn a_host_without_get_ai_settings_answers_with_a_plain_error() {
+        let err = BareHost.get_ai_settings().await.unwrap_err().to_string();
+        assert!(err.contains("does not implement GetAiSettings"), "{err}");
+    }
+
+    /// The forwarding wrapper (`for_invocation` scopes through `CausalHost`)
+    /// must reach the inner host's answer, not fall to the default error.
+    #[tokio::test]
+    async fn the_scoping_wrapper_forwards_get_ai_settings() {
+        let (ctx, _spy) = spied();
+        let scoped = ctx.for_invocation(Some(Arc::from("lease-1")));
+        let got = scoped.host().get_ai_settings().await.expect("forwarded, not defaulted");
+        assert_eq!(got.provider, "from-inner");
+    }
+
+    /// Every `Host` impl in this crate answers without the default. A wrapper
+    /// or fake added later that forgets to override goes red here: add it to
+    /// the list.
+    #[tokio::test]
+    async fn every_in_repo_host_answers_get_ai_settings_without_the_default() {
+        let recording = crate::testing::RecordingHost::new("rec");
+        recording.set_ai_settings(proto::PluginAiSettings {
+            provider: "staged".into(),
+            ..Default::default()
+        });
+        let hosts: Vec<(&str, Arc<dyn Host>)> = vec![
+            ("testing::RecordingHost", recording),
+            ("NullHost", Arc::new(NullHost)),
+        ];
+        for (name, h) in hosts {
+            h.get_ai_settings()
+                .await
+                .unwrap_or_else(|e| panic!("{name} fell to the default: {e}"));
+        }
+    }
+
+    /// Additive: a `Host` written before `Speak`, `StopSpeaking` and
+    /// `GetUserIdentity` compiles unchanged and gets a plain error for each —
+    /// never an invented outcome or an invented identity.
+    #[tokio::test]
+    async fn a_host_without_speech_or_identity_answers_with_plain_errors() {
+        let err = BareHost.speak("hello").await.unwrap_err().to_string();
+        assert!(err.contains("does not implement Speak"), "{err}");
+        let err = BareHost.stop_speaking().await.unwrap_err().to_string();
+        assert!(err.contains("does not implement StopSpeaking"), "{err}");
+        let err = BareHost.get_user_identity().await.unwrap_err().to_string();
+        assert!(err.contains("does not implement GetUserIdentity"), "{err}");
+    }
+
+    /// The scoped host a handler is given (`for_invocation` wraps the real one
+    /// in `CausalHost`) must reach the inner host for all three, not fall to
+    /// the trait's defaults — those compile, so only this test notices.
+    #[tokio::test]
+    async fn the_scoping_wrapper_forwards_speech_and_identity() {
+        let (ctx, spy) = spied();
+        let scoped = ctx.for_invocation(Some(Arc::from("lease-1")));
+
+        let said = scoped.host().speak("The kettle has boiled.").await.expect("forwarded");
+        assert_eq!(said.outcome(), proto::PluginSpeechOutcome::Spoken);
+        scoped.host().stop_speaking().await.expect("forwarded");
+        let who = scoped.host().get_user_identity().await.expect("forwarded");
+        assert_eq!(who.install_id, "from-inner");
+
+        assert_eq!(
+            spy.spoken(),
+            vec!["The kettle has boiled.".to_string(), "<stop>".to_string()]
+        );
+        // Speaking is not a fire: nothing about it spends or carries the lease.
+        assert!(spy.causes().is_empty());
+    }
+
+    /// Every `Host` impl in this crate answers the three without the default.
+    /// Add a new wrapper or fake to the list.
+    #[tokio::test]
+    async fn every_in_repo_host_answers_speech_and_identity_without_the_default() {
+        let recording = crate::testing::RecordingHost::new("rec");
+        let hosts: Vec<(&str, Arc<dyn Host>)> = vec![
+            ("testing::RecordingHost", recording),
+            ("NullHost", Arc::new(NullHost)),
+        ];
+        for (name, h) in hosts {
+            h.speak("hi")
+                .await
+                .unwrap_or_else(|e| panic!("{name}.speak fell to the default: {e}"));
+            h.stop_speaking()
+                .await
+                .unwrap_or_else(|e| panic!("{name}.stop_speaking fell to the default: {e}"));
+            h.get_user_identity()
+                .await
+                .unwrap_or_else(|e| panic!("{name}.get_user_identity fell to the default: {e}"));
+        }
+    }
+
+    /// Additive: a `Host` written before `RequestSettingsChange` compiles
+    /// unchanged and gets a plain error — never an invented outcome, least of
+    /// all an `Applied` nobody allowed.
+    #[tokio::test]
+    async fn a_host_without_settings_requests_answers_with_a_plain_error() {
+        let err = BareHost
+            .request_settings_change(&[proto::PluginSettingChange::new("ai.model", "m")], "why")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("does not implement RequestSettingsChange"),
+            "{err}"
+        );
+    }
+
+    /// The scoped host a handler is given must reach the inner host's
+    /// `request_settings_change` with the changes and the reason as written,
+    /// not fall to the trait's default.
+    #[tokio::test]
+    async fn the_scoping_wrapper_forwards_settings_requests() {
+        let (ctx, spy) = spied();
+        let scoped = ctx.for_invocation(Some(Arc::from("lease-1")));
+
+        let changes = [
+            proto::PluginSettingChange::new("ai.model", "gpt-4.1"),
+            proto::PluginSettingChange::new("voice.tts_speed", 1.2),
+        ];
+        let asked = scoped
+            .host()
+            .request_settings_change(&changes, "tuned for this model")
+            .await
+            .expect("forwarded");
+        assert_eq!(asked.outcome(), proto::PluginSettingsChangeOutcome::Applied);
+        assert_eq!(
+            spy.asked(),
+            vec![proto::PluginSettingsChangeRequest {
+                changes: changes.to_vec(),
+                reason: "tuned for this model".into(),
+            }]
+        );
+        // Asking is not a fire: nothing about it spends or carries the lease.
+        assert!(spy.causes().is_empty());
+    }
+
+    /// Every `Host` impl in this crate answers `request_settings_change`
+    /// without the default. Add a new wrapper or fake to the list.
+    #[tokio::test]
+    async fn every_in_repo_host_answers_settings_requests_without_the_default() {
+        let recording = crate::testing::RecordingHost::new("rec");
+        let hosts: Vec<(&str, Arc<dyn Host>)> = vec![
+            ("testing::RecordingHost", recording),
+            ("NullHost", Arc::new(NullHost)),
+        ];
+        let change = [proto::PluginSettingChange::new("ai.model", "m")];
+        for (name, h) in hosts {
+            h.request_settings_change(&change, "why")
+                .await
+                .unwrap_or_else(|e| {
+                    panic!("{name}.request_settings_change fell to the default: {e}")
+                });
+        }
+    }
+
+    /// The level-1 host records what was asked for and answers what was
+    /// staged — `Applied` by default, any outcome when told — and a denied
+    /// grant is an `Err` with nothing on the record.
+    #[tokio::test]
+    async fn the_recording_host_records_settings_requests_and_answers_what_was_staged() {
+        let host = crate::testing::RecordingHost::new("rec");
+        let change = [proto::PluginSettingChange::new("ai.model", "gpt-4.1")];
+
+        let asked = host.request_settings_change(&change, "why").await.unwrap();
+        assert_eq!(asked.outcome(), proto::PluginSettingsChangeOutcome::Applied);
+
+        host.set_settings_change_response(proto::PluginSettingsChangeResponse {
+            outcome: proto::PluginSettingsChangeOutcome::Refused as i32,
+            refused_path: "ai.model".into(),
+            code: "needs_api_key".into(),
+            error: Some(proto::PluginError {
+                message: "the provider needs a key first".into(),
+                ..Default::default()
+            }),
+        });
+        let asked = host
+            .request_settings_change(&change, "again")
+            .await
+            .unwrap();
+        assert_eq!(asked.outcome(), proto::PluginSettingsChangeOutcome::Refused);
+        assert_eq!(
+            (asked.code.as_str(), asked.refused_path.as_str()),
+            ("needs_api_key", "ai.model")
+        );
+
+        let recorded = host.settings_change_requests();
+        assert_eq!(recorded.len(), 2);
+        assert_eq!(recorded[0].changes, change.to_vec());
+        assert_eq!(recorded[1].reason, "again");
+
+        host.deny("request_settings_change");
+        assert!(host.request_settings_change(&change, "no").await.is_err());
+        assert_eq!(
+            host.settings_change_requests().len(),
+            2,
+            "a denied call asked nobody"
+        );
+        assert_eq!(host.recorded().call_count("request_settings_change"), 3);
+    }
+
+    /// `value_json` is the value as JSON — any JSON value, compact, strings
+    /// quoted and escaped — so the daemon reads back exactly what was meant.
+    #[test]
+    fn a_setting_change_serialises_its_value_as_json() {
+        use proto::PluginSettingChange as C;
+        assert_eq!(C::new("ai.model", "gpt-4.1").value_json, r#""gpt-4.1""#);
+        assert_eq!(C::new("voice.enabled", true).value_json, "true");
+        assert_eq!(C::new("voice.tts_speed", 1.2).value_json, "1.2");
+        assert_eq!(C::new("ai.max_tool_rounds", 24).value_json, "24");
+        assert_eq!(C::new("x", serde_json::Value::Null).value_json, "null");
+        assert_eq!(
+            C::new("x", serde_json::json!({"a": [1, "two"]})).value_json,
+            r#"{"a":[1,"two"]}"#
+        );
+        assert_eq!(C::new("x", "say \"hi\"\n").value_json, r#""say \"hi\"\n""#);
+        // `path` is carried as written: checking it is the daemon's job.
+        assert_eq!(C::new(String::from("ai.model"), "m").path, "ai.model");
+    }
+
+    /// Additive: a `Host` written before `ProposeCommand` compiles unchanged
+    /// and gets a plain error — never an invented outcome, least of all a
+    /// `Saved` nobody kept.
+    #[tokio::test]
+    async fn a_host_without_command_offers_answers_with_a_plain_error() {
+        let err = BareHost
+            .propose_command("k", "{}", "why")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("does not implement ProposeCommand"), "{err}");
+    }
+
+    /// The scoped host a handler is given must reach the inner host's
+    /// `propose_command` with the key, the JSON and the reason as written, not
+    /// fall to the trait's default.
+    #[tokio::test]
+    async fn the_scoping_wrapper_forwards_command_offers() {
+        let (ctx, spy) = spied();
+        let scoped = ctx.for_invocation(Some(Arc::from("lease-1")));
+
+        let json = r#"{"name":"Morning","triggers":[],"actions":[]}"#;
+        let offered = scoped
+            .host()
+            .propose_command("morning", json, "reads you the news")
+            .await
+            .expect("forwarded");
+        assert_eq!(offered.outcome(), proto::PluginProposeCommandOutcome::Saved);
+        assert!(offered.enabled);
+        assert_eq!(
+            spy.offered(),
+            vec![proto::PluginProposeCommandRequest {
+                key: "morning".into(),
+                command_json: json.into(),
+                reason: "reads you the news".into(),
+            }]
+        );
+        // Offering is not a fire: nothing about it spends or carries the lease.
+        assert!(spy.causes().is_empty());
+    }
+
+    /// Every `Host` impl in this crate answers `propose_command` without the
+    /// default. Add a new wrapper or fake to the list.
+    #[tokio::test]
+    async fn every_in_repo_host_answers_command_offers_without_the_default() {
+        let recording = crate::testing::RecordingHost::new("rec");
+        let hosts: Vec<(&str, Arc<dyn Host>)> = vec![
+            ("testing::RecordingHost", recording),
+            ("NullHost", Arc::new(NullHost)),
+        ];
+        for (name, h) in hosts {
+            h.propose_command("k", "{}", "why")
+                .await
+                .unwrap_or_else(|e| panic!("{name}.propose_command fell to the default: {e}"));
+        }
+    }
+
+    /// The level-1 host records what was offered and answers what was staged —
+    /// `Saved` and switched on by default, any outcome when told — and a denied
+    /// grant is an `Err` with nothing on the record.
+    #[tokio::test]
+    async fn the_recording_host_records_command_offers_and_answers_what_was_staged() {
+        let host = crate::testing::RecordingHost::new("rec");
+        let json = r#"{"name":"Morning"}"#;
+
+        let offered = host.propose_command("morning", json, "why").await.unwrap();
+        assert_eq!(offered.outcome(), proto::PluginProposeCommandOutcome::Saved);
+        assert!(offered.enabled);
+
+        host.set_command_offer_response(proto::PluginProposeCommandResponse {
+            outcome: proto::PluginProposeCommandOutcome::Refused as i32,
+            code: "foreign_plugin".into(),
+            error: Some(proto::PluginError {
+                message: "the command uses the plugin `other`".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let offered = host
+            .propose_command("morning", json, "again")
+            .await
+            .unwrap();
+        assert_eq!(
+            offered.outcome(),
+            proto::PluginProposeCommandOutcome::Refused
+        );
+        assert_eq!(offered.code, "foreign_plugin");
+        assert!(!offered.enabled);
+
+        let recorded = host.command_offers();
+        assert_eq!(recorded.len(), 2);
+        assert_eq!(
+            (recorded[0].key.as_str(), recorded[0].command_json.as_str()),
+            ("morning", json)
+        );
+        assert_eq!(recorded[1].reason, "again");
+
+        host.deny("propose_command");
+        assert!(host.propose_command("morning", json, "no").await.is_err());
+        assert_eq!(
+            host.command_offers().len(),
+            2,
+            "a denied call offered nothing"
+        );
+        assert_eq!(host.recorded().call_count("propose_command"), 3);
     }
 
     fn ctx_for_test() -> PluginContext {

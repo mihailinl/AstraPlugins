@@ -1067,6 +1067,398 @@ class GenDotPyIsZlibImplementationFree(unittest.TestCase):
         self.assertTrue(self.FORBIDDEN.search(poisoned2), "the guard regex failed to catch a reintroduced zipfile DEFLATED writer")
 
 
+class EntrySourcesAreReadFromBytes(unittest.TestCase):
+    """common-v1.md §3.1.2-§3.5 and animsets-index-v1.md §2.1: the entry members
+    no author types in. Each mutation is a publisher that takes the member from
+    somewhere other than the artefact's bytes, or a looser reading of the rule."""
+
+    def assertRedOn(self, mutation, *names):
+        RuleMutationsTurnTheRunRed.assertRedOn(self, mutation, *names)
+
+    def test_a_texture_counted_as_a_clip(self):
+        loose = {k: v + (".png", ".webp") for k, v in cg.CLIP_EXTS.items()}
+        self.assertRedOn(Mutation("CLIP_EXTS", loose),
+                         "archives/animset-no-clips", "archives/animset-gltf-percent-space clips and states")
+
+    def test_an_animset_with_nothing_to_play_accepted(self):
+        orig = cg.clip_files
+        self.assertRedOn(Mutation("clip_files", lambda part, kind: orig(part, kind) or ["clips/none.fbx"]),
+                         "archives/animset-no-clips")
+
+    def test_the_gi_exemption_for_an_all_builtin_pack(self):
+        """Four verdicts, read from the committed bytes: only a GI-embedded pack whose EVERY clip row is
+        `builtin:` skips step 10's no-clip refusal."""
+        arch = cg.DATA / "archives"
+        in_gi = (arch / "valid/animset-builtin-only-in-gi.astrapack").read_bytes()
+        mixed = (arch / "hostile/animset-builtin-and-missing-file-in-gi.astrapack").read_bytes()
+        no_rows = (arch / "hostile/animset-no-clip-rows-in-gi.astrapack").read_bytes()
+        lic = {"declared_licence": {"": "CC-BY-4.0"}}
+
+        def code(raw, **ctx):
+            try:
+                return cg.ingest_bundle(raw, {**lic, **ctx})["verdict"]
+            except cg.Refusal as r:
+                return r.code
+        self.assertEqual(code(in_gi, embedded_in_gi=True), "held")
+        self.assertEqual(code(mixed, embedded_in_gi=True), "E_CONTENT_FORMAT")
+        self.assertEqual(code(in_gi), "E_CONTENT_FORMAT", "standalone: the same bytes are refused")
+        self.assertEqual(code(no_rows, embedded_in_gi=True), "E_CONTENT_FORMAT")
+
+    def test_the_exemption_widened_to_any_builtin_row_or_to_standalone(self):
+        orig = cg.all_clips_builtin
+        any_row = lambda part: bool(orig(part)) or b"builtin:" in part.get("animpack.toml", b"")
+        self.assertRedOn(Mutation("all_clips_builtin", any_row), "archives/animset-builtin-and-missing-file-in-gi")
+        self.assertRedOn(Mutation("all_clips_builtin", lambda part: True), "archives/animset-no-clip-rows-in-gi")
+
+    def test_states_taken_from_the_clip_stems_although_rows_are_declared(self):
+        orig = cg.animset_states
+        self.assertRedOn(
+            Mutation("animset_states", lambda part, kind: orig({p: b for p, b in part.items() if p != "animpack.toml"}, kind)),
+            "archives/animset-states-declared clips and states")
+
+    def test_a_state_name_the_index_cannot_carry_let_through(self):
+        self.assertRedOn(Mutation("STATE_NAME", re.compile(r"^.{1,32}$")), "archives/animset-states-declared clips and states")
+
+    def test_the_golden_states_nobody_could_derive(self):
+        # the entry this lane found: `states: ["idle", "wave"]` over clips/a.fbx and clips/b.fbx
+        env = cg.load_json("index/animsets/valid.json")
+        e = env["signed"]["entries"][0]
+        raw = (cg.DATA / "archives/valid/animset-wave.astrapack").read_bytes()
+        ctx = {"declared_licence": {"": "CC-BY-4.0"}}
+        self.assertEqual(cg.facts_differ(e, cg.entry_facts("animsets", raw, e, ctx), ["clips", "states"]), [])
+        old = dict(e, states=["idle", "wave"])
+        self.assertTrue(cg.facts_differ(old, cg.entry_facts("animsets", raw, old, ctx), ["states"]))
+
+    def test_credits_invented_for_a_file_that_declares_none(self):
+        self.assertRedOn(Mutation("character_credits", lambda man: [{"name": "someone", "role": "author", "url": None}]),
+                         "index/characters/no-thumbnail: aiko")
+
+    def test_the_manifests_notes_copied_as_a_second_credit(self):
+        orig = cg.character_credits
+        self.assertRedOn(
+            Mutation("character_credits", lambda man: orig(man) + [{"name": man["credits"]["notes"], "role": "notes", "url": None}]
+                     if man.get("credits") else orig(man)),
+            "index/characters/thumb-and-credit: aiko")
+
+    def test_a_credit_is_one_author_row_with_an_https_url_or_none(self):
+        row = lambda **c: cg.character_credits({"credits": c})  # noqa: E731
+        self.assertEqual(row(author="A", url="https://example.invalid/a"),
+                         [{"name": "A", "role": "author", "url": "https://example.invalid/a"}])
+        self.assertEqual(row(author="A", url="http://example.invalid/a"), [{"name": "A", "role": "author", "url": None}])
+        self.assertEqual(row(author="A", license="MIT", notes="n"), [{"name": "A", "role": "author", "url": None}])
+        self.assertEqual(row(author="A" * 129), [])  # published as written or not at all
+        self.assertEqual(row(author=""), [])
+        self.assertEqual(row(url="https://example.invalid/a"), [])
+        self.assertEqual(cg.character_credits({"credits": ["A"]}), [])
+        self.assertEqual(cg.character_credits({}), [])
+
+    def test_a_character_without_a_picture_in_her_bundle_may_still_list_the_uploaded_previews_reencoding(self):
+        # the old rule put back: "a character with no usable thumb.png MUST omit the member". Her first source is
+        # the author's upload, outside the bundle, which the checker cannot see
+        orig = cg.character_thumbnail_fact
+        self.assertRedOn(Mutation("character_thumbnail_fact", lambda files: orig(files) if cg.THUMB_PATH in files else None),
+                         "index/characters/uploaded-preview: aiko")
+
+    def test_a_thumbnail_dropped_although_the_file_carries_one(self):
+        self.assertRedOn(Mutation("character_thumbnail_fact", lambda files: None), "index/characters/thumb-and-credit: aiko")
+
+    def test_a_checker_that_lets_her_raw_thumb_png_through(self):
+        # `thumb-raw-bytes` lists her thumb.png's own bytes and must be refused; a checker that holds no source to
+        # refuse (any listing passes) leaves that golden's derivation green, so the run turns red on it
+        self.assertRedOn(Mutation("character_thumbnail_fact", lambda files: cg.ReEncodingOf(None)),
+                         "index/characters/thumb-raw-bytes: aiko")
+
+    def test_the_source_is_the_root_png_within_the_cap_or_there_is_none(self):
+        png = cg.PNG_MAGIC + b"x"
+        none = cg.ReEncodingOf(None)  # no source to refuse; the upload may still stand behind a listing
+        self.assertEqual(cg.character_thumbnail_fact({"thumb.png": png}), cg.ReEncodingOf(hashlib.sha256(png).hexdigest()))
+        self.assertEqual(cg.character_thumbnail_fact({"characters/aiko/thumb.png": png}), none)  # the path decides
+        self.assertEqual(cg.character_thumbnail_fact({"thumb.png": b"RIFF....WEBP"}), none)  # a name and its content agree
+        self.assertEqual(cg.character_thumbnail_fact({"thumb.png": cg.PNG_MAGIC + b"\0" * cg.MAX_THUMB}), none)
+        self.assertNotEqual(cg.character_thumbnail_fact(
+            {"thumb.png": cg.PNG_MAGIC + b"\0" * (cg.MAX_THUMB - len(cg.PNG_MAGIC))}), none)
+
+    def test_her_thumbnail_may_be_listed_or_omitted_but_never_the_files_own_bytes(self):
+        raw = cg.load_json("index/characters/thumb-raw-bytes.json")["signed"]["entries"][0]
+        good = cg.load_json("index/characters/thumb-and-credit.json")["signed"]["entries"][0]
+        bundle = (cg.DATA / "archives/valid/character-thumb-credits.astrachar").read_bytes()
+        ctx = {"item_licence": "CC0-1.0", "declared_licence": {"thumb.png": "CC-BY-4.0"}}
+
+        def differ(entry):
+            return cg.facts_differ(entry, cg.entry_facts("characters", bundle, entry, ctx), ["thumbnail"])
+        self.assertEqual(differ(good), [], "the re-encoding is listed")
+        self.assertEqual(differ({k: v for k, v in good.items() if k != "thumbnail"}), [], "or the member is left out")
+        self.assertTrue(differ(raw), "her thumb.png's own bytes are never her thumbnail")
+        # a character with no thumb.png in her bundle may still list a thumbnail: her first source is the author's
+        # upload, which the checker cannot see (`index/characters/uploaded-preview`)
+        plain = (cg.DATA / "archives/valid/character-aiko.astrachar").read_bytes()
+        up = cg.load_json("index/characters/uploaded-preview.json")["signed"]["entries"][0]
+        self.assertTrue(up["thumbnail"])
+        self.assertEqual(cg.facts_differ(up, cg.entry_facts("characters", plain, up, {"item_licence": "CC-BY-4.0"}), ["thumbnail"]), [])
+        # ...but never her thumb.png's own bytes, when she has one
+        self.assertTrue(differ(dict(good, thumbnail={"sha256": hashlib.sha256(cg.read_bundle(bundle)[0]["thumb.png"]).hexdigest(),
+                                                    "size": len(cg.read_bundle(bundle)[0]["thumb.png"])})))
+
+    def test_a_min_astra_the_page_does_not_print(self):
+        table = {**cg.MIN_ASTRA, "animsets": {("astra.animpack", "1"): "0.3.0"}}
+        self.assertRedOn(Mutation("MIN_ASTRA", table),
+                         "animsets-index-v1.md prints the min_astra table", "index/animsets/no-thumbnail: wave-set")
+
+    def test_a_command_published_with_no_licence_of_its_own(self):
+        self.assertRedOn(Mutation("ITEM_LICENCE_KINDS", {"character"}), "declared-licence item: a command with none")
+
+    def test_a_characters_licence_is_hers_not_her_pictures(self):
+        env = cg.load_json("index/characters/thumb-and-credit.json")
+        e = env["signed"]["entries"][0]
+        raw = (cg.DATA / "archives/valid/character-thumb-credits.astrachar").read_bytes()
+        ctx = {"item_licence": "CC0-1.0", "declared_licence": {"thumb.png": "CC-BY-4.0"}}
+        self.assertEqual(cg.facts_differ(e, cg.entry_facts("characters", raw, e, ctx), ["licence"]), [])
+        part_licence = dict(e, licence=cg.declared_licence_object("CC-BY-4.0"))
+        self.assertTrue(cg.facts_differ(part_licence, cg.entry_facts("characters", raw, part_licence, ctx), ["licence"]))
+
+    def test_a_vrm_licence_url_is_https_or_null(self):
+        gen_spec = importlib.util.spec_from_file_location("gendotpy_for_sources", ROOT / "testdata/content/gen.py")
+        gen = importlib.util.module_from_spec(gen_spec)
+        gen_spec.loader.exec_module(gen)
+        self.assertEqual(cg.vrm_licence_url(gen.vrm1(gen.VRM1_ALLOWED), "vrm1"), "https://vrm.dev/licenses/1.0/")
+        self.assertIsNone(cg.vrm_licence_url(gen.vrm1(dict(gen.VRM1_ALLOWED, licenseUrl="http://vrm.dev/licenses/1.0/")), "vrm1"))
+        self.assertIsNone(cg.vrm_licence_url(gen.vrm1({k: v for k, v in gen.VRM1_ALLOWED.items() if k != "licenseUrl"}), "vrm1"))
+        # 0.x keeps its URL under another name, and 1.0's key means nothing there
+        v0 = gen.vrm_both(dict(gen.VRM0_ALLOWED, otherLicenseUrl="https://example.invalid/l", licenseUrl="https://wrong.invalid/"),
+                          gen.VRM1_ALLOWED)
+        self.assertEqual(cg.vrm_licence_url(v0, "vrm0"), "https://example.invalid/l")
+
+    def test_dropping_the_vrm_spdx_rule(self):
+        rules = {k: v for k, v in cg.INDEX_RULES.items() if k != "licence-vrm-spdx"}
+        self.assertRedOn(Mutation("INDEX_RULES", rules), "index/models/licence-vrm-spdx")
+
+    def _with_schema(self, name, change, *names):
+        sch = cg.schema(name)
+        saved = copy.deepcopy(sch)
+        try:
+            change(sch["$defs"]["entry"])
+            rc, out = run_quiet()
+        finally:
+            sch.clear()
+            sch.update(saved)
+        self.assertEqual(rc, 1)
+        got = failed(out)
+        for n in names:
+            self.assertTrue(any(n in f for f in got), f"{n} did not fail; failed: {got}")
+
+    def test_a_schema_that_still_requires_a_thumbnail(self):
+        self._with_schema("commands-index-v1.schema.json", lambda e: e["required"].append("thumbnail"),
+                          "index/commands/no-thumbnail")
+
+    def test_a_schema_that_takes_null_for_absent(self):
+        self._with_schema("commands-index-v1.schema.json", lambda e: e["properties"].update(thumbnail={}),
+                          "index/commands/thumbnail-null")
+
+    def test_a_pack_listed_without_its_thumbnail(self):
+        self._with_schema("packs-index-v1.schema.json", lambda e: e["required"].remove("thumbnail"),
+                          "index/packs/no-thumbnail")
+
+    def test_a_publisher_that_serves_a_pin_to_nothing(self):
+        self.assertRedOn(Mutation("scenario_pins_listed", lambda sc, now, member: "accept"),
+                         "scenario/pins-pack-unlisted", "scenario/pins-character-unlisted")
+
+
+def _gen_module():
+    spec = importlib.util.spec_from_file_location("gendotpy_for_thumbnails", ROOT / "testdata/content/gen.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class ModelThumbnailIsAReEncoding(unittest.TestCase):
+    """common-v1.md §3.3.1: a model's thumbnail is the publisher's re-encoding of, first, the preview its
+    author uploaded with the version and, second, the picture its VRM meta names through a `bufferView`.
+    The checker cannot re-encode and cannot see an upload, so it holds two things: whatever the body, the
+    member may be there or not; and it is never the VRM meta's picture's own bytes."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.gen = _gen_module()
+        cls.bundle = (cg.DATA / "archives/valid/model-vrm-thumbnail.astrachar").read_bytes()
+        cls.plain_bundle = (cg.DATA / "archives/valid/model-aiko.astrachar").read_bytes()
+        cls.entry = cg.load_json("index/models/vrm-thumbnail.json")["signed"]["entries"][0]
+
+    def assertRedOn(self, mutation, *names):
+        RuleMutationsTurnTheRunRed.assertRedOn(self, mutation, *names)
+
+    def differ(self, raw, entry, kind_format="astra.character"):
+        e = dict(entry, format=kind_format)
+        return cg.facts_differ(e, cg.entry_facts("models", raw, e, {"members": ["thumbnail"]}), ["thumbnail"])
+
+    def bare(self, vrm, **over):
+        return self.differ(vrm, dict({"licence": {"spec": "vrm1"}}, **over), kind_format="vrm")
+
+    def picture_glb(self, gltf_over=None, meta=None, drop=(), drop_meta=()):
+        """A 1.0 VRM whose meta names image 0 in a bufferView, then ONE change to that."""
+        gen = self.gen
+        pic = gen.VRM_PICTURE
+        g = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(pic)}],
+             "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(pic)}],
+             "images": [{"bufferView": 0, "mimeType": "image/png"}],
+             "extensions": {"VRMC_vrm": {"specVersion": "1.0", "meta": {
+                 k: v for k, v in {**gen.VRM1_ALLOWED, "thumbnailImage": 0, **(meta or {})}.items() if k not in drop_meta}}}}
+        g.update(gltf_over or {})
+        for k in drop:
+            g.pop(k)
+        return gen.glb_bin(g, pic) if "buffers" in g else gen.glb(g)
+
+    # -- the source resolves, or the member is absent ---------------------------------------
+    def test_the_golden_resolves_to_the_pictures_bytes(self):
+        self.assertEqual(cg.vrm_meta_picture(self.gen.PICTURE_BODY), self.gen.VRM_PICTURE)
+        self.assertEqual(cg.vrm_meta_picture(self.picture_glb()), self.gen.VRM_PICTURE)  # the helper's control
+
+    def test_a_body_with_a_source_may_list_the_reencoding_or_omit_it(self):
+        self.assertEqual(self.entry["thumbnail"], self.gen.VRM_THUMBNAIL)
+        self.assertEqual(self.differ(self.bundle, self.entry), [])
+        self.assertEqual(self.differ(self.bundle, {k: v for k, v in self.entry.items() if k != "thumbnail"}), [])
+        self.assertEqual(self.bare(self.gen.PICTURE_BODY, thumbnail=self.gen.VRM_THUMBNAIL), [])  # format: vrm
+        self.assertEqual(self.bare(self.gen.PICTURE_BODY), [])
+
+    def test_a_body_with_no_source_may_still_list_the_uploaded_previews_reencoding(self):
+        # the first source is the author's upload, outside the artefact, which the checker cannot see
+        gen = self.gen
+        listed = dict(self.entry, thumbnail=gen.PREVIEW_THUMBNAIL)
+        self.assertEqual(self.differ(self.plain_bundle, listed), [], "model-aiko's VRM names no picture")
+        self.assertEqual(self.differ(self.plain_bundle, {k: v for k, v in listed.items() if k != "thumbnail"}), [])
+        self.assertEqual(self.bare(gen.vrm1(gen.VRM1_ALLOWED), thumbnail=gen.PREVIEW_THUMBNAIL), [])
+        self.assertEqual(self.bare(gen.vrm1(gen.VRM1_ALLOWED)), [])
+        # the golden for it, and the old rule ("a body without a readable picture MUST omit it") put back
+        self.assertEqual(cg.load_json("index/models/uploaded-preview.json")["signed"]["entries"][0]["thumbnail"],
+                         gen.PREVIEW_THUMBNAIL)
+        orig = cg.model_thumbnail_fact
+        self.assertRedOn(Mutation("model_thumbnail_fact",
+                                  lambda body: orig(body) if cg.vrm_meta_picture(body) is not None else None),
+                         "index/models/uploaded-preview: aiko-body")
+
+    def test_a_source_given_by_uri_is_no_source(self):
+        gen = self.gen
+        data = {"uri": "data:image/png;base64," + "iVBORw0KGgo="}
+        for image in (data, {"uri": "pic.png"}, {"uri": "https://example.invalid/p.png"}, dict(data, bufferView=0)):
+            v = self.picture_glb({"images": [image]})
+            self.assertIsNone(cg.vrm_meta_picture(v), image)
+            self.assertEqual(self.bare(v, thumbnail=gen.VRM_THUMBNAIL), [], f"no source: an upload's re-encoding may be listed ({image})")
+            self.assertEqual(self.bare(v), [], "absent is what it is, never a refusal")
+
+    def test_an_index_out_of_range_or_a_member_missing_is_no_source(self):
+        gen = self.gen
+        for name, meta in (("past the end", {"thumbnailImage": 1}), ("negative", {"thumbnailImage": -1}),
+                           ("a bool (False is 0)", {"thumbnailImage": False}), ("a string", {"thumbnailImage": "0"}),
+                           ("a float", {"thumbnailImage": 0.0}), ("null", {"thumbnailImage": None})):
+            v = self.picture_glb(meta=meta)
+            self.assertIsNone(cg.vrm_meta_picture(v), name)
+            self.assertEqual(self.bare(v, thumbnail=gen.VRM_THUMBNAIL), [], name)
+        self.assertIsNone(cg.vrm_meta_picture(self.picture_glb(drop_meta=("thumbnailImage",))))  # no such member
+        self.assertIsNone(cg.vrm_meta_picture(self.picture_glb(drop=("images",))))  # an array that is not there
+        self.assertIsNone(cg.vrm_meta_picture(self.picture_glb({"images": {"0": {"bufferView": 0}}})))  # not an array
+        self.assertIsNone(cg.vrm_meta_picture(self.picture_glb({"extensions": {"VRMC_vrm": {"meta": "x"}}})))  # no meta
+
+    def test_a_view_that_does_not_resolve_in_the_binary_chunk_is_no_source(self):
+        gen = self.gen
+        n = len(gen.VRM_PICTURE)
+        view = lambda **o: {"bufferViews": [dict({"buffer": 0, "byteOffset": 0, "byteLength": n}, **o)]}  # noqa: E731
+        for name, over in (("no such view", {"images": [{"bufferView": 1}]}), ("zero length", view(byteLength=0)),
+                           ("runs past the chunk", view(byteLength=n + 8)), ("starts past it", view(byteOffset=n)),
+                           ("another buffer", view(buffer=1)), ("buffer is a bool", view(buffer=False)),
+                           ("negative offset", view(byteOffset=-1)), ("float length", view(byteLength=float(n))),
+                           ("buffer 0 has a uri", {"buffers": [{"byteLength": n, "uri": "x.bin"}]})):
+            v = self.picture_glb(over)
+            self.assertIsNone(cg.vrm_meta_picture(v), name)
+            self.assertEqual(self.bare(v, thumbnail=gen.VRM_THUMBNAIL), [], name)
+        # no binary chunk at all: a JSON-only GLB whose view names bytes that are not there
+        no_chunk = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": n}], "images": [{"bufferView": 0}],
+                    "bufferViews": [{"buffer": 0, "byteLength": n}],
+                    "extensions": {"VRMC_vrm": {"specVersion": "1.0", "meta": dict(gen.VRM1_ALLOWED, thumbnailImage=0)}}}
+        self.assertIsNone(cg.vrm_meta_picture(gen.glb(no_chunk)))
+        # a second chunk that is not `BIN\0`
+        good = self.picture_glb()
+        self.assertIsNone(cg.vrm_meta_picture(good.replace(b"BIN\0", b"XYZ\0")))
+        # a binary chunk longer than the file
+        self.assertIsNone(cg.vrm_meta_picture(good[:-8]))
+
+    def test_a_view_at_an_offset_is_read_from_there(self):
+        gen = self.gen
+        pic = gen.VRM_PICTURE
+        v = gen.glb_bin({"asset": {"version": "2.0"}, "buffers": [{"byteLength": 4 + len(pic)}],
+                         "bufferViews": [{"buffer": 0, "byteLength": 4}, {"buffer": 0, "byteOffset": 4, "byteLength": len(pic)}],
+                         "images": [{"bufferView": 1}],
+                         "extensions": {"VRMC_vrm": {"specVersion": "1.0", "meta": dict(gen.VRM1_ALLOWED, thumbnailImage=0)}}},
+                        b"JUNK" + pic)
+        self.assertEqual(cg.vrm_meta_picture(v), pic)
+
+    def test_vrm0_names_it_through_a_texture(self):
+        gen = self.gen
+        pic = gen.VRM_PICTURE
+
+        def vrm0(texture, textures=({"source": 0},), **over):
+            g = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(pic)}],
+                 "bufferViews": [{"buffer": 0, "byteLength": len(pic)}], "images": [{"bufferView": 0}],
+                 "textures": list(textures),
+                 "extensions": {"VRM": {"meta": dict(gen.VRM0_ALLOWED, texture=texture)}}}
+            g.update(over)
+            return gen.glb_bin(g, pic)
+
+        self.assertEqual(cg.vrm_meta_picture(vrm0(0)), pic)
+        self.assertEqual(self.bare(vrm0(0), thumbnail=gen.VRM_THUMBNAIL, licence={"spec": "vrm0"}), [])
+        for name, v in (("texture -1 (UniVRM's `none`)", vrm0(-1)), ("past the end", vrm0(1)),
+                        ("its source past the end", vrm0(0, textures=({"source": 1},))),
+                        ("a texture without a source", vrm0(0, textures=({},))),
+                        ("a source that is a bool", vrm0(0, textures=({"source": True},))),
+                        ("an image by uri", vrm0(0, images=[{"uri": "data:image/png;base64,AA=="}]))):
+            self.assertIsNone(cg.vrm_meta_picture(v), name)
+        # 0.x's `texture` means nothing in a 1.0 meta, and 1.0's `thumbnailImage` nothing in a 0.x one
+        wrong = gen.glb_bin({"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(pic)}],
+                             "bufferViews": [{"buffer": 0, "byteLength": len(pic)}], "images": [{"bufferView": 0}],
+                             "textures": [{"source": 0}],
+                             "extensions": {"VRM": {"meta": dict(gen.VRM0_ALLOWED, thumbnailImage=0)}}}, pic)
+        self.assertIsNone(cg.vrm_meta_picture(wrong))
+
+    def test_a_body_with_both_metas_is_read_1_0_first(self):
+        gen = self.gen
+        pic = gen.VRM_PICTURE
+        both = lambda m1: gen.glb_bin({  # noqa: E731
+            "asset": {"version": "2.0"}, "buffers": [{"byteLength": len(pic)}],
+            "bufferViews": [{"buffer": 0, "byteLength": len(pic)}], "images": [{"bufferView": 0}],
+            "textures": [{"source": 0}], "extensions": {
+                "VRM": {"meta": dict(gen.VRM0_ALLOWED, texture=0)}, "VRMC_vrm": {"specVersion": "1.0", "meta": m1}}}, pic)
+        self.assertEqual(cg.vrm_meta_picture(both(dict(gen.VRM1_ALLOWED, thumbnailImage=0))), pic)
+        self.assertIsNone(cg.vrm_meta_picture(both(gen.VRM1_ALLOWED)), "a 1.0 meta without a picture is the answer: none")
+
+    def test_the_pictures_own_bytes_are_never_the_thumbnail(self):
+        gen = self.gen
+        raw_listed = dict(self.entry, thumbnail={"sha256": gen.sha(gen.VRM_PICTURE), "size": len(gen.VRM_PICTURE)})
+        self.assertTrue(self.differ(self.bundle, raw_listed))
+        self.assertTrue(self.bare(gen.PICTURE_BODY, thumbnail=raw_listed["thumbnail"]))
+
+    def test_the_schema_holds_the_one_mib_cap_and_the_member_is_not_required(self):
+        gen = self.gen
+        env = cg.load_json("index/models/vrm-thumbnail.json")
+        sch = cg.schema("models-index-v1.schema.json")
+        self.assertTrue(cg.schema_ok(env, sch)[0])
+        for size, ok in ((cg.MAX_THUMB, True), (cg.MAX_THUMB + 1, False), (0, False)):
+            e = copy.deepcopy(env)
+            e["signed"]["entries"][0]["thumbnail"] = {"sha256": gen.sha(b"x"), "size": size}
+            self.assertEqual(cg.schema_ok(e, sch)[0], ok, size)
+
+    # -- the whole run ------------------------------------------------------------------------
+    def test_a_publisher_that_lists_the_raw_picture(self):
+        gen = self.gen
+        env_pic = {"sha256": gen.sha(gen.VRM_PICTURE), "size": len(gen.VRM_PICTURE)}
+        orig = cg.load_json
+
+        def load(rel, *a, **kw):
+            doc = orig(rel, *a, **kw)
+            if rel == "index/models/vrm-thumbnail.json":
+                doc = copy.deepcopy(doc)
+                doc["signed"]["entries"][0]["thumbnail"] = env_pic
+            return doc
+        self.assertRedOn(Mutation("load_json", load), "index/models/vrm-thumbnail: aiko-body")
+
+
 class GenDeflateRoundTrips(unittest.TestCase):
     """gen.py's own `deflate()` round-trips through the real `zlib.decompress`
     (not its own inverse) and matches a fixed vector — see gen.py's

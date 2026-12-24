@@ -68,6 +68,9 @@ __all__ = [
 REGISTRY: Mapping[str, frozenset[str]] = {
     "SemanticSettings": frozenset({"mode", "llm_model_id", "memory_enabled"}),
     "AiSettings": frozenset({"use_thinking"}),
+    # A confirmation card used to expire after this many seconds. Astra retired it
+    # on 2026-11-18 (Astra #488): a card now waits until it is answered or stopped.
+    "SafetySettings": frozenset({"confirmation_timeout_seconds"}),
     "HotkeySettings": frozenset({"toggle_listen", "stop_speaking", "open_chat"}),
     # `api_key` is write-only by design: a saved AI endpoint's key reaches the
     # daemon through the settings path and never comes back, so no client can
@@ -85,6 +88,16 @@ REGISTRY: Mapping[str, frozenset[str]] = {
     "MoveOfferResponse": frozenset(
         {"mode", "offer_text", "consent_text", "problem", "pressed_at", "offer_sha256", "consent_sha256"}
     ),
+    # The shells' authority dialog for `dom_access` plugins, retired on 2026-12-05 (consent is
+    # given once, at install): its stamp of the plugins whose script ran in the sending window,
+    # and the lists and trust marks only that dialog read.
+    "SubmitUserMessageRequest": frozenset({"tainting_plugins"}),
+    "EditUserMessageRequest": frozenset({"tainting_plugins"}),
+    "RegenerateAssistantMessageRequest": frozenset({"tainting_plugins"}),
+    "SetPushToTalkRequest": frozenset({"tainting_plugins"}),
+    "SetVoicePendingImagesRequest": frozenset({"tainting_plugins"}),
+    "PluginUiContributionWithMeta": frozenset({"dom_access_trusted", "trusted_file_digests"}),
+    "AllUiContributionsResponse": frozenset({"dom_trusted_idle_plugin_ids", "dom_idle_plugin_ids"}),
 }
 
 

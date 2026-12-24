@@ -75,17 +75,22 @@ C25 — the plugins service is called from one place: the reusable workflow's
     refusal or outage fails an author's release run — is tested by running
     the job's own script, in tools/test_author_wake.py.
 
-C26 — the CLI holds no credential and calls no service.
+C26 — the CLI holds no credential and calls no service, but with an agent key.
 
     The one piece of this system that runs on the author's own machine, where
-    the GitHub token, the npm token and the login keychain all live. It
-    publishes by opening a browser at a form; it authenticates as nobody. Five
-    legs: no HTTP client or credential store in the lockfile and no second
-    path to `hyper`; no credential-shaped environment variable read outside
-    `#[cfg(test)]`; `minice.ai` and `/plugins/v1` only in `src/panel.yaml`;
-    no `Command::new` of `curl`, `wget` or `gh`, and `git ls-remote` spawned
-    from one file; and an inventory of every remaining URL literal, which the
-    first four legs are what make safe to call printed text.
+    the GitHub token, the npm token and the login keychain all live. Without
+    an agent key it publishes by opening a browser at a form and
+    authenticates as nobody. With one (contract ID-78) it makes two calls —
+    the key's exchange at minice-id, then one mint or one submission — and
+    `src/agent_key.rs` is where both live. Five legs: no HTTP client or
+    credential store in the lockfile but `ureq`, no TLS stack that needs a
+    system OpenSSL, `ureq` named in agent_key.rs alone, and no second path to
+    `hyper`; no credential-shaped environment variable read outside
+    `#[cfg(test)]` but `ASTRA_AGENT_KEY`, in agent_key.rs; `minice.ai` and
+    `/plugins/v1` only in `src/panel.yaml` and agent_key.rs; no `Command::new`
+    of `curl`, `wget` or `gh`, and `git ls-remote` spawned from one file; and
+    an inventory of every remaining URL literal outside agent_key.rs, which
+    the first four legs are what make safe to call printed text.
 
 C27 — `spec/reserved-ids.yaml` is astra-registry's reserved-id policy, still.
 
@@ -475,13 +480,11 @@ CALLER = re.compile(r"plugin-release\.yml@([0-9a-fA-F]{7,40})")
 #: page that loses its pin altogether passes all three, and these are what
 #: notices.
 #:
-#: The first three are the real counts at the commit that added this file.
-#: `FLOOR_DOCS_TOTAL` is deliberately not 7: the pin survives three times per
-#: locale — two `output` transcripts and the `uses:` example — and a floor of
-#: 7 is also what six deleted locales would leave.
+#: The count is the real one at the commit that added this file. There were two
+#: more, over the pins the author docs quoted: the one-page publishing path
+#: quotes none, so there is nothing there to lose. Legs 1 to 3 still read every
+#: file, and hold any pin a page states again.
 FLOOR_CALLERS = 6          # .github/workflows/release-*.yml
-FLOOR_DOCS_USES = 7        # the `uses:` example, one per locale
-FLOOR_DOCS_TOTAL = 21      # every documented occurrence of the pinned commit
 
 #: The odd one out, and it is a floor on the MACHINERY, not on the content:
 #: the real total is 52 and would be a fourth copy of four numbers that already
@@ -762,17 +765,6 @@ def rule_C24(fails: Fails) -> None:
     )
 
     # ── the floors ───────────────────────────────────────────────────────────
-    docs_uses = sum(
-        1
-        for path, text in files
-        if path.startswith("docs/")
-        for line in text.splitlines()
-        for m in CALLER.finditer(line)
-        if sha.startswith(m.group(1).lower())
-    )
-    docs_total = sum(
-        text.count(sha) for path, text in files if path.startswith("docs/")
-    )
     fails.check(
         callers >= FLOOR_CALLERS,
         f"C24 floor: {callers} caller workflow(s) pin the tag (>= {FLOOR_CALLERS})",
@@ -781,21 +773,6 @@ def rule_C24(fails: Fails) -> None:
         "Fewer callers than this means one stopped being checked, not that one was\n"
         "fixed.",
     )
-    fails.check(
-        docs_uses >= FLOOR_DOCS_USES,
-        f"C24 floor: {docs_uses} documented `uses:` example(s) (>= {FLOOR_DOCS_USES})",
-        "One per locale. A locale whose example lost its pin teaches an author to\n"
-        "write a workflow reference with no SHA in it.",
-    )
-    fails.check(
-        docs_total >= FLOOR_DOCS_TOTAL,
-        f"C24 floor: {docs_total} documented occurrence(s) of the pin "
-        f"(>= {FLOOR_DOCS_TOTAL})",
-        "The transcripts and the example, in seven locales. This floor is what\n"
-        "notices a locale quietly losing the number the page tells the reader to\n"
-        "compare against.",
-    )
-
     for e in exemptions:
         want = int(e["min"])
         fails.check(
@@ -1338,8 +1315,68 @@ HTTP_CRATES = {
 #: something else pulls it in is the day an HTTP client arrived by accident.
 HYPER_VIA = {"tonic", "hyper-util", "hyper-timeout"}
 
+#: The agent key's file (contract ID-78): the one place the CLI may speak HTTP,
+#: name a service's address or read a credential, and the one client it may
+#: use to do it. Everything this rule says about the rest of the CLI still holds
+#: for the rest of the CLI.
+AGENT_KEY_RS = "src/agent_key.rs"
+AGENT_KEY_CLIENT = "ureq"
+AGENT_KEY_ENV = "ASTRA_AGENT_KEY"
+
+#: `publish`'s reads of GitHub (the release of a tag, its workflow runs): the
+#: second file that may speak HTTP. GET only, one host, and the only other
+#: credential variables in the CLI, which raise the rate limit and nothing else.
+GITHUB_RS = "src/github.rs"
+GITHUB_HOST = "api.github.com"
+GITHUB_ENVS = {"GITHUB_TOKEN", "GH_TOKEN"}
+#: A request that changes something, or a body being sent with one.
+GITHUB_WRITES = re.compile(r"\.(?:post|put|patch|delete|send|send_json|send_form)\s*\(|Request::builder")
+
+#: The one file that pushes, and the only push it may make. An allowlist: a
+#: list of bad flags does not see a flag that arrives in a variable.
+RELEASE_RS = "src/commands/release.rs"
+GIT_PUSH = re.compile(r'\[\s*"push"[^\]]*\]')
+PUSH_ARGS = ['"push"', '"--no-follow-tags"', '"--recurse-submodules=no"', '"origin"', "&refspec"]
+PUSH_BINDINGS = {
+    "name": 'format!("refs/tags/{tag}")',
+    "refspec": 'format!("{name}:{name}")',
+}
+
+
+def push_faults(release: str) -> list[str]:
+    """Why `release.rs` does not make exactly the one expected push."""
+    faults = []
+    if (n := release.count('"push"')) != 1:
+        faults.append(f'{n} "push" literals, expected 1')
+    for found in GIT_PUSH.findall(release):
+        args = [a.strip() for a in found[1:-1].split(",") if a.strip()]
+        if args != PUSH_ARGS:
+            faults.append(f"the push's arguments are {args}")
+    if not GIT_PUSH.search(release):
+        faults.append("no push argument list")
+    for var, expected in PUSH_BINDINGS.items():
+        found = re.findall(rf"\blet (?:mut )?{var}\b[^=\n]*= ([^\n]*);", release)
+        if found != [expected]:
+            faults.append(f"`{var}` is bound to {found}, expected {expected}")
+    return faults
+
+
+#: Who asks a remote which refs it has: init-ci asks AstraPlugins for the
+#: workflow's tag, publish asks the author's `origin` for the release tag.
+LS_REMOTE_FILES = ["src/commands/init_ci.rs", RELEASE_RS]
+
+#: A TLS stack that links the system's OpenSSL. The release builds a static
+#: musl binary and a Windows one, and neither has one to link.
+SYSTEM_TLS = {"native-tls", "openssl", "openssl-sys", "schannel", "security-framework"}
+
+#: The client named as a path (`ureq::get`) or imported under any name
+#: (`use ureq as h;`, `use {ureq, x};`, `extern crate ureq as h;`). A bare word
+#: would also match the log filter's `"ureq"` string in main.rs, which names
+#: nothing; `ureq_proto` is a different word.
+UREQ_USE = re.compile(r"\bureq::|\b(?:use|crate)\s+(?:::)?\{?\s*ureq\b")
+
 #: An environment variable whose name looks like a credential.
-CREDENTIAL_ENV = re.compile(r"TOKEN|GH_|GITHUB_TOKEN|ACTIONS_ID_TOKEN|MINICE")
+CREDENTIAL_ENV = re.compile(r"TOKEN|GH_|GITHUB_TOKEN|ACTIONS_ID_TOKEN|MINICE|_KEY\b|SECRET|PASSWORD")
 
 ENV_READ = re.compile(r"env::var(?:_os)?\(\s*(\"[^\"]*\"|[A-Za-z_][A-Za-z0-9_]*)\s*\)")
 STR_CONST = re.compile(r'const\s+([A-Z_][A-Z0-9_]*)\s*:\s*&str\s*=\s*"([^"]*)"')
@@ -1348,6 +1385,11 @@ STR_CONST = re.compile(r'const\s+([A-Z_][A-Z0-9_]*)\s*:\s*&str\s*=\s*"([^"]*)"')
 #: fourth variable is somebody's business to justify, but finding zero means
 #: the scan broke, and a scan that finds nothing agrees with every rule here.
 FLOOR_ENV_READS = 3
+
+#: `pick("NAME", …)` / `pick(CONST, …)` in agent_key.rs: the closure that
+#: reads the two URL overrides through one `env::var(name)`.
+PICK_CALL = re.compile(r"\bpick\(\s*(\"[^\"]*\"|[A-Za-z_][A-Za-z0-9_]*)\s*,")
+PICK_PARAM = "name"
 
 SPAWN = re.compile(r'Command::new\(\s*"([^"]+)"')
 
@@ -1405,6 +1447,36 @@ def cli_sources() -> list[tuple[str, str]]:
     return out
 
 
+def env_reads(sources: list[tuple[str, str]], consts: dict[str, str]):
+    """Every `env::var(X)` as ([(file, line, name)], [unresolved description]).
+
+    `X` is a string literal, a `const` of this tree, or — in agent_key.rs only —
+    the parameter `name` of the `pick` closure, which stands for the first
+    argument of every `pick(` call in that file. Any other identifier cannot be
+    named by a regex, so it is reported rather than waved through: a later
+    `pick("GITHUB_TOKEN", …)` or `env::var(some_variable)` must not pass.
+    """
+    reads: list[tuple[str, int, str]] = []
+    unresolved: list[str] = []
+    for rel, text in sources:
+        picks = [
+            t[1:-1] if t.startswith('"') else consts.get(t, t)
+            for t in PICK_CALL.findall(text)
+        ]
+        for n, line in enumerate(text.splitlines(), 1):
+            for m in ENV_READ.finditer(line):
+                tok = m.group(1)
+                if tok.startswith('"'):
+                    reads.append((rel, n, tok[1:-1]))
+                elif tok in consts:
+                    reads.append((rel, n, consts[tok]))
+                elif rel == AGENT_KEY_RS and tok == PICK_PARAM and picks:
+                    reads.extend((rel, n, p) for p in picks)
+                else:
+                    unresolved.append(f"{rel}:{n}: env::var({tok})")
+    return reads, unresolved
+
+
 def lock_packages() -> dict[str, list[str]]:
     """`Cargo.lock` as {package: [dependency names]}. Hand-parsed; see C24."""
     if not CARGO_LOCK.is_file():
@@ -1436,7 +1508,22 @@ def lock_packages() -> dict[str, list[str]]:
 
 
 def rule_C26(fails: Fails) -> None:
-    """The CLI holds no credential and calls no service.
+    """The CLI holds no credential and calls no service, but with an agent key.
+
+    AMENDED for contract ID-78 (CLI after 0.5.2): an author may hand the CLI
+    an agent key, and with it — and only with it — the CLI exchanges the key
+    at minice-id and makes one mint or one submission at the plugins service.
+    The rule did not go; it narrowed to a named exception. One client
+    (`ureq`, rustls), one file that names it, one credential variable read in
+    that file, the two service addresses as that file's defaults. A second
+    HTTP client, a `ureq::` anywhere else, a second credential variable or an
+    address of the service in any other file is red exactly as before.
+
+    AMENDED again for the one-command `publish`: it pushes the release tag
+    with the author's own git (`commands/release.rs`, never by force, never a
+    delete) and reads that tag's release and workflow runs from GitHub
+    (`github.rs`, GET only, sending GITHUB_TOKEN/GH_TOKEN when set). It still
+    creates nothing through an API and stores no credential.
 
     ROLL-34's Check, and the reason it is a Check rather than a sentence: the
     CLI is the one piece of this system that runs on the author's own machine,
@@ -1457,10 +1544,11 @@ def rule_C26(fails: Fails) -> None:
     """
     # ── leg 1: no HTTP client is linked in, and hyper arrives only via tonic ─
     graph = lock_packages()
-    present = sorted(HTTP_CRATES & set(graph))
+    present = sorted((HTTP_CRATES - {AGENT_KEY_CLIENT}) & set(graph))
     fails.check(
         not present,
-        f"C26 no HTTP client or credential store in {CARGO_LOCK.relative_to(ROOT)}",
+        f"C26 no HTTP client or credential store in {CARGO_LOCK.relative_to(ROOT)} "
+        f"but {AGENT_KEY_CLIENT}",
         f"found {present}\nThe CLI speaks gRPC to a plugin on the loopback and "
         f"nothing else. An HTTP\nclient in this tree is either a call to a "
         f"service or the ability to make one.\nRead `rule_C26`'s docstring: this "
@@ -1475,29 +1563,69 @@ def rule_C26(fails: Fails) -> None:
         f"that arrived without anybody deciding to\nadd one.",
     )
 
+    system_tls = sorted(SYSTEM_TLS & set(graph))
+    fails.check(
+        not system_tls,
+        f"C26 no TLS stack that links a system OpenSSL in {CARGO_LOCK.relative_to(ROOT)}",
+        f"found {system_tls}\nThe release builds a static musl binary and a Windows one. "
+        f"{AGENT_KEY_CLIENT} uses\nrustls with webpki roots; keep its `native-tls` feature off.",
+    )
+
     sources = cli_sources()
+    named = sorted(
+        f"{rel}:{n}"
+        for rel, text in sources if rel not in (AGENT_KEY_RS, GITHUB_RS)
+        for n, line in enumerate(text.splitlines(), 1) if UREQ_USE.search(line)
+    )
+    fails.check(
+        not named,
+        f"C26 `{AGENT_KEY_CLIENT}::` is named in {AGENT_KEY_RS} and {GITHUB_RS} and nowhere else",
+        "\n".join(named)
+        + f"\nThe agent key's two calls and publish's two reads of GitHub are the CLI's only"
+        + "\nHTTP. A third caller of the client is another service the CLI talks to, which is"
+        + "\nthis rule's whole question.",
+    )
+    github = dict(sources).get(GITHUB_RS, "")
+    hosts_named = sorted(set(URL_LITERAL.findall(github)))
+    writes = [
+        f"{GITHUB_RS}:{n}: {line.strip()}"
+        for n, line in enumerate(github.splitlines(), 1) if GITHUB_WRITES.search(line)
+    ]
+    fails.check(
+        hosts_named == [GITHUB_HOST] and not writes,
+        f"C26 {GITHUB_RS} only reads, and only {GITHUB_HOST}",
+        f"hosts named: {hosts_named}\n" + "\n".join(writes)
+        + "\nIt is sent the author's GitHub token when one is set. Anything but a GET to"
+        + "\nthat host is the CLI acting as the author.",
+    )
     consts = {}
     for _, text in sources:
         consts.update(dict(STR_CONST.findall(text)))
 
     # ── leg 2: no credential-shaped environment variable is read ────────────
-    read_names: list[tuple[str, int, str]] = []
-    for rel, text in sources:
-        for n, line in enumerate(text.splitlines(), 1):
-            for m in ENV_READ.finditer(line):
-                tok = m.group(1)
-                name = tok[1:-1] if tok.startswith('"') else consts.get(tok, tok)
-                read_names.append((rel, n, name))
+    read_names, unresolved = env_reads(sources, consts)
+    fails.check(
+        not unresolved,
+        "C26 every environment read names its variable where the scan can see it",
+        "\n".join(unresolved)
+        + f"\nThe scan reads the variable's name from a string literal, a `const` or the"
+        + f"\n`{PICK_PARAM}` parameter of `pick` in {AGENT_KEY_RS}. Pass a literal or a"
+        + "\n`const NAME: &str = \"…\";` to env::var, or add the new indirection to"
+        + "\n`env_reads` so the names behind it are read too.",
+    )
     credentials = [
         f"{rel}:{n}: {name}" for rel, n, name in read_names
         if CREDENTIAL_ENV.search(name)
+        and not (rel == AGENT_KEY_RS and name == AGENT_KEY_ENV)
+        and not (rel == GITHUB_RS and name in GITHUB_ENVS)
     ]
     fails.check(
         not credentials,
-        "C26 the CLI reads no credential-shaped environment variable",
+        f"C26 the CLI reads no credential-shaped environment variable but "
+        f"{AGENT_KEY_ENV}, in {AGENT_KEY_RS}, and {sorted(GITHUB_ENVS)}, in {GITHUB_RS}",
         "\n".join(credentials)
-        + "\nA CLI that reads GITHUB_TOKEN is a CLI that can act as the author,"
-        + "\nand `publish` deliberately cannot: it opens a form in a browser.",
+        + f"\nA token is read only where it cannot be used to change anything: {GITHUB_RS},"
+        + "\nwhich the leg above holds to GET. `publish` pushes its tag with the author's git.",
     )
     fails.check(
         len(read_names) >= FLOOR_ENV_READS,
@@ -1523,13 +1651,15 @@ def rule_C26(fails: Fails) -> None:
             continue
     service: list[str] = []
     for rel, text in service_subjects:
+        if rel == AGENT_KEY_RS:
+            continue  # the agent key's two default base URLs (ID-78)
         for n, line in enumerate(text.splitlines(), 1):
             for lit in ("minice.ai", "/plugins/v1"):
                 if lit in line:
                     service.append(f"{rel}:{n}: {lit}")
     fails.check(
         not service,
-        f"C26 `minice.ai` and `/plugins/v1` appear only in {PANEL}",
+        f"C26 `minice.ai` and `/plugins/v1` appear only in {PANEL} and {AGENT_KEY_RS}",
         "\n".join(service)
         + f"\nThe only address of the service the CLI may carry is the panel URL"
         + f"\nAP-8 puts in {PANEL} — a link it prints for a human to open, not an"
@@ -1558,11 +1688,23 @@ def rule_C26(fails: Fails) -> None:
         rel for rel, text in sources if '"ls-remote"' in text
     )
     fails.check(
-        ls_remote == ["src/commands/init_ci.rs"],
-        "C26 `git ls-remote` is spawned from init_ci.rs and nowhere else",
-        f"found in {ls_remote}\nResolving the workflow tag is the ONE thing the "
-        f"CLI does that leaves the\nmachine. A second caller is a second network "
-        f"path, and the next one after\nthat is the one that carries a token.",
+        ls_remote == sorted(LS_REMOTE_FILES),
+        f"C26 `git ls-remote` is spawned from {sorted(LS_REMOTE_FILES)} and nowhere else",
+        f"found in {ls_remote}\nResolving the workflow tag and looking for the release tag on"
+        f"\n`origin` are the reasons the CLI asks a remote anything. Another caller is"
+        f"\nanother network path, and the next one after that carries a token.",
+    )
+    # Tests push to a bare repository of their own, from a file of their own.
+    pushers = sorted(
+        rel for rel, text in sources if GIT_PUSH.search(text) and not rel.endswith("_tests.rs")
+    )
+    faults = push_faults(dict(sources).get(RELEASE_RS, ""))
+    fails.check(
+        pushers == [RELEASE_RS] and not faults,
+        f"C26 only {RELEASE_RS} pushes, and only the one new tag",
+        f"pushes in {pushers}; {faults}\n"
+        "`publish` pushes one new tag. A moved or deleted tag is a release somebody\n"
+        "already built from, changed under them.",
     )
 
     # ── leg 5: every other URL literal is text the CLI prints ───────────────
@@ -1575,6 +1717,8 @@ def rule_C26(fails: Fails) -> None:
     hosts: dict[str, list[str]] = {}
     reachable: list[str] = []
     for rel, text in sources:
+        if rel in (AGENT_KEY_RS, GITHUB_RS):
+            continue  # fetched, on purpose: legs 1 to 3 are what bound them
         for n, line in enumerate(text.splitlines(), 1):
             for host in URL_LITERAL.findall(line):
                 host = host.rstrip(".")  # a URL at the end of an English sentence
@@ -4095,7 +4239,7 @@ def rule_C29(fails: Fails) -> None:
         f"C29 docs/en carries a keyed table row for every live name ({live - len(missing)}/{live})",
         "no row whose first cell is:\n  " + "\n  ".join(missing) + "\n"
         "From the cutover an author meets each of these in the panel; the author docs\n"
-        "(docs/en/5-publish/get-listed.md) explain each one in a table row that leads with\n"
+        "(docs/en/publishing.md) explain each one in a table row that leads with\n"
         "the name, and docs/tools/mirror.py carries that row to every locale.",
     )
     fails.check(not retired_present, "C29 docs/en carries no row for a retired name",

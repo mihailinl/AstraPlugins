@@ -30,6 +30,8 @@ Astra のコピーとバイト同一に保たれています — から生成さ
 | [`[platform]`](#platform) | いいえ | プラットフォーム要件 — `plugin.toml` 内の `[platform]`。 |
 | [`[build]`](#build) | いいえ | `astra-plugin build` が追加するビルドメタデータ。 |
 | [`[ui]`](#ui) | いいえ | plugin.toml で宣言される UI コントリビューションの定義。 |
+| [`[[native_widgets]]`](#native_widgets) | いいえ | Astra のバーとアイランドに描くウィジェット(`[[native_widgets]]`)。プラグインが動く前から設定に一覧されます。`capabilities.native_widgets` と組で使います。 |
+| [`[tools]`](#tools) | いいえ | **プラグインが自身のツールについて宣言する内容**（`[tools]`）。[`PluginManifest::tool_danger`] で読み取ります。 |
 
 この Astra が知らないセクションは**保持され、拒否されません** —
 セクションはリリースを重ねるごとに追加されており、古いデーモンはそれを
@@ -76,6 +78,7 @@ Astra のコピーとバイト同一に保たれています — から生成さ
 | `license` | string | いいえ | `""` | — |
 | `homepage` | string | いいえ | `""` | — |
 | `min_astra_version` [†](#何が拒否されるか) | string | いいえ | `""` | このプラグインが動作する最も古い Astra、semver バージョンとして(`"0.9.0"`)。 |
+| `target` [†](#何が拒否されるか) | array of strings | いいえ | 空 | The games this plugin is for: at most [`MAX_TARGETS`] game keys, spelled as Astra spells a game's key (`target = ["3527290"]`; [`crate::game_key`]). |
 | `call_timeout_secs` | integer | いいえ | なし | デーモンが `CallTool` / `ExecuteAction` を諦めるまで何秒待つか。 |
 
 † マニフェストを完全に拒否するルールを持つ — 条件とメッセージについて
@@ -92,6 +95,10 @@ Astra、semver バージョンとして(`"0.9.0"`)。空 = 要件なし。
 を必要とするプラグインは、一見きれいにインストールされてしまい、その
 機能を必要とする呼び出しでだけ失敗し、ユーザーはそれを「このプラグイン
 は壊れている」と読み取りました。
+
+**`plugin.target`.** The games this plugin is for: at most [`MAX_TARGETS`] game keys, spelled as Astra spells a game's key (`target = ["3527290"]`; [`crate::game_key`]). The daemon's Link server reads it: a plugin learns WHICH game sent a Link event only when `target` names that game, and only for that game. A game the user added by hand (`local-…`) has a key that differs from machine to machine, so a plugin never names one. Empty = no game.
+
+Validated by [`PluginManifest::validate`] everywhere, CLI included.
 
 **`plugin.call_timeout_secs`。** デーモンが `CallTool` /
 `ExecuteAction` を諦めるまで何秒待つか。`None` → デーモンの
@@ -145,7 +152,9 @@ Astra、semver バージョンとして(`"0.9.0"`)。空 = 要件なし。
 | `wakeword` | なし |
 | `ai_provider` | `AiComplete` |
 | `web_search` | `WebSearch` |
+| `image_provider` | `ImageGenerate` |
 | `music_provider` | `MusicSubscribe`, `MusicControl` |
+| `native_widgets` | `NativeWidgetSubscribe` |
 | `client` | `SendChatMessage` |
 | `actions` | `ExecuteAction`、`GetPluginActionTypes` |
 | `triggers` | `GetPluginTriggerTypes`、`FireTrigger` |
@@ -185,14 +194,21 @@ Astra、semver バージョンとして(`"0.9.0"`)。空 = 要件なし。
 | `set_theme_contribution` | `SetThemeContribution` | **あり** | **あり** | アプリ全体のスタイルを変更する。 |
 | `dom_access` | — | **あり** | **あり** | ユーザーの会話とすべての他プラグインのインターフェースへのアクセスを伴い、Astra ウィンドウ内でプラグイン自身のコードを実行する。 |
 | `client` | — | **あり** | **あり** | クライアントフロントエンド(独自のチャットサーフェス、独自のセッション)として振る舞う。 |
+| `read_ai_settings` | `GetAiSettings` | なし | なし | ユーザーのチャットのプロバイダー、モデル、エンドポイントを読む(キーは含まない)。 |
+| `speak` | `Speak`, `StopSpeaking` | **あり** | なし | プラグイン自身の言葉を Astra の声で読み上げる。 |
+| `read_user_identity` | `GetUserIdentity` | なし | なし | このインストールとサインイン中のアカウントの、このプラグイン専用に作られた仮名 ID(アカウント自身の id、名前、ハードウェアのシリアル番号であることは決してない)。 |
+| `receive_attachments` | — | **あり** | なし | ターンが応答するメッセージに人が添付した画像を、`wants_attachments` を宣言したこのプラグインのツールに渡す (`PluginCallToolRequest.attachments`)。 |
+| `request_settings_change` | `RequestSettingsChange` | なし | なし | Astra の設定の一部を変えるよう本人に「頼む」(頼めるのはアシスタント自身が変更できる設定だけ)。 |
+| `propose_commands` | `ProposeCommand` | **あり** | なし | 残してもらうコマンドを本人に「提案する」(ポータブルなコマンドで、Workshop のコマンドと同じように読まれる)。 |
 
 *Gates* は、[`spec/hooks.yaml`](../../../spec/hooks.yaml) から、その
 パーミッションなしではデーモンが拒否するホスト RPC です; パリティ
 ルール R6 は、この列を、`require_permission` が参照するテーブルである
 デーモン自身の `HOST_RPC_PERMISSIONS` と照合します。空のセルは、どの
-RPC もゲートしない**サーフェス**パーミッションです: `dom_access` は
-UI コントリビューションがどう描画されるかを決め、`client` はケーパビ
-リティの上限です。
+RPC もゲートしないパーミッションです: `dom_access` は UI コントリビュー
+ションがどう描画されるかを決め、`client` はケーパビリティの上限であり、
+`receive_attachments` はデーモンがツールに何を送るか
+(`PluginCallToolRequest.attachments`) を決めます。
 
 *Refused to a local import* は、ユーザーがストアからインストールする
 のではなく手動でインポートした `.astraplugin` ファイルに対する上限
@@ -257,6 +273,18 @@ UI コントリビューションがどう描画されるかを決め、`client`
 **`client`。** クライアントフロントエンド(独自のチャットサーフェス、
 独自のセッション)として振る舞う。**高リスク。**
 
+**`read_ai_settings`。** `PluginHostService.GetAiSettings` — ユーザーのチャットのプロバイダー、モデル、エンドポイントを読む(キーは含まない)。高リスクではなく、Tier 2 でも拒否されない: ユーザーのモデルを呼ぶプラグインが、Astra のファイルを読まずにその場所を知るための手段であり、高く値付けすれば誠実なプラグインを `settings.json` に押し戻してしまう。
+
+**`speak`。** `PluginHostService.Speak` / `StopSpeaking` — プラグイン自身の言葉を Astra の声で読み上げる。**高リスク:** それは Astra の言葉として聞こえる。Tier 2 でも拒否されない: アナウンスはプラグインが望むごく普通のことであり、チェックボックスがその判断である。
+
+**`read_user_identity`。** `PluginHostService.GetUserIdentity` — このインストールとサインイン中のアカウントの、このプラグイン専用に作られた仮名 ID(アカウント自身の id、名前、ハードウェアのシリアル番号であることは決してない)。高リスクではなく、Tier 2 でも拒否されない: マシンのシリアル番号に代わる誠実な手段であり、高く値付けすれば、人ごとに利用を制限するプラグインをシリアル番号へ押し戻してしまう。
+
+**`receive_attachments`。** ターンが応答するメッセージに人が添付した画像を、`wants_attachments` を宣言したこのプラグインのツールに渡します (`PluginCallToolRequest.attachments`)。ホスト RPC ではありません: デーモンが送るもので、会話が引き起こした呼び出しでだけ送られます。**高リスク:** 人の写真がサードパーティのコードに届きます。ティア 2 では拒否されません: `speak` と同じく、チェックボックスが判断です。
+
+**`request_settings_change`。** `PluginHostService.RequestSettingsChange` — Astra の設定の一部を変えるよう本人に「頼む」(頼めるのはアシスタント自身が変更できる設定だけ)。リクエストのたびに本人が応答するカードが出て、各設定の今の値と変更後の値、プラグインの理由を見せます。本人が許可しない限り何も変わりません。高リスクではなく、ティア 2 でも拒否されません: 毎回のカードそのものが同意であり、代わりに `settings.json` を書き換えていたプラグインは誰にも尋ねていなかったからです。
+
+**`propose_commands`。** `PluginHostService.ProposeCommand` — 残してもらうコマンドを本人に「提案する」(ポータブルなコマンドで、Workshop のコマンドと同じように読まれる)。提案のたびにカードが出て、コマンドが残されるのはそのシートからだけです。シートにはすべてのトリガーとすべての手順が表示されます。**高リスク:** 残されたコマンドは後で、そのトリガーによって、Astra の権限で実行されます — インストール時に専用のチェックボックスを設けるに値します。ティア 2 では拒否されません: 毎回のシートそのものが決定だからです。
+
 ## `[config]`
 
 プラグイン設定用の JSON Schema(設定 UI を自動生成)。
@@ -294,8 +322,7 @@ Astra がデーモンを出荷しているセットよりも広い範囲です: 
 
 `[platform] arch = [...]` が名指しできる `arch` の値。
 
-**`RESERVED_PLATFORM_KEYS`** — `linux-x64`、`windows-x64`、
-`linux-arm64`、`windows-arm64`、`macos-x64`、`macos-arm64`、`noarch`
+**`RESERVED_PLATFORM_KEYS`** — `linux-x64`、`windows-x64`、`macos-arm64`、`linux-arm64`、`windows-arm64`、`macos-x64`、`noarch`
 
 レジストリのスキーマが予約しているすべてのアーティファクトキーで、
 ジェネレータがそれらを発行すべき順序どおりです。
@@ -307,18 +334,13 @@ Astra がデーモンを出荷しているセットよりも広い範囲です: 
 がタイポ(`mac-arm64`、`linux-amd64`)を、どのデーモンも参照することの
 ないキーを書き込むのではなく拒否できるようにするためです。
 
-**予約されていることはサポートされていることを意味しません。** Astra
-のリリースワークフローは macOS デーモンも arm64 デーモンもビルドして
-いないため、`macos-x64`、`macos-arm64`、`linux-arm64`、
-`windows-arm64` の下で公開されたバンドルには実行するホストがありません。
-これらのいずれかを発行するジェネレータは、誰もインストールできない
-ファイルを公開していることになります。
+**予約されていることはサポートされていることを意味しません。** Astra は x86_64 の Linux と Windows、および 0.2.8 以降は Apple Silicon の macOS(`macos-arm64`)向けにデーモンを出荷します。Intel Mac や arm64 の Linux/Windows 向けのデーモンはビルドしないため、`macos-x64`、`linux-arm64`、`windows-arm64` の下で公開されたバンドルには実行するホストがありません。これらを出力するジェネレーターは、誰もインストールできないファイルを公開していることになります。
 
 `noarch` はインタプリタ型言語(TypeScript、Python)のケースです。ここでは
 バリデータのために予約されていますが、デーモンはこれを**参照しません**:
 バンドル仕様に従い、インデックスはサポートされているすべてのプラット
 フォームキーの下に同じ URL とダイジェストを書き込むため、`noarch`
-バンドルは他のものと同様に `linux-x64` / `windows-x64` の下で見つかり
+バンドルは他のものと同様に `linux-x64` / `windows-x64` / `macos-arm64` の下で見つかり
 ます。
 
 デーモンの実行時経路のどこもこのリストを読みません — これを消費する
@@ -366,6 +388,35 @@ plugin.toml で宣言される UI コントリビューションの定義。
 | `z_index` | integer | いいえ | `0` | — |
 | `props` | table of strings | いいえ | 空 | — |
 
+## `[[native_widgets]]`
+
+Astra のバーとアイランドに描くウィジェット(`[[native_widgets]]`)。プラグインが動く前から設定に一覧されます。`capabilities.native_widgets` と組で使います。
+
+プラグインが描く 1 つのウィジェット(`[[native_widgets]]`)。
+
+| キー | 型 | 必須 | デフォルト | 何であるか |
+|---|---|---|---|---|
+| `id` | string | **はい** | — | 小文字、数字、ハイフン。プラグイン内で一意。 |
+| `name` | string | **はい** | — | 設定での呼び名。 |
+| `formats` | array of strings | **はい** | — | [`NATIVE_WIDGET_FORMATS`] のうちから。`flyout` 以外を少なくとも 1 つ。 |
+
+## `[tools]`
+
+**プラグインが自身のツールについて宣言する内容**（`[tools]`）。[`PluginManifest::tool_danger`] で読み取ります。意図的に生の TOML として保持します。このビルドが理解できない値はエントリ単位で無視され、マニフェスト全体が解析不能になることはありません。`[tools.danger]` のタイプミスで失うのはその宣言ひとつであり、プラグインではありません。
+
+現在は 1 つのテーブル `[tools.danger]`（ツール名 → `"low"`）を持ちます。これは申告であり、ルールの半分にすぎません。デーモンが宣言された `low` を認めるのは、モデレーターがレビューしたカタログのリリースに限られます（マニフェストはレビュー済みバンドルに含まれるため、実行中のプラグインが後から申告を引き上げることはできません）。それ以外では、プラグインのツールはすべて `High` です。
+
+### `[tools.danger]`
+
+ツール名 → `"low"` のテーブル。`"low"` はプラグインが宣言できる唯一のレベルです。名前はプラグインが登録するツール名で、`plugin__<id>__` 接頭辞は付けません。
+
+```toml
+[tools.danger]
+read_board = "low"
+```
+
+意図的に寛容です。それ以外の値はそのエントリだけが無視され、ログに 1 行出力されますが、マニフェストは読み込まれます。`[tools]` の下のその他のキーは新しい Astra のもので、スキップされます。Astra が宣言されたレベルを認めるのはモデレーターがレビューしたカタログのリリースだけで、それ以外ではプラグインのツールはこれまでどおり確認を求めます。
+
 ## 何が拒否されるか
 
 `PluginManifest::validate` が生成し得るすべての拒否、それを引き起こす
@@ -380,6 +431,14 @@ plugin.toml で宣言される UI コントリビューションの定義。
 | `kind` が `"plugin"` 以外の文字列 ([予約済み](#予約済みのトップレベルキー)) | this item is a &lt;kind&gt;; this version of Astra installs plugins only. Update Astra to install it. |
 | `kind` が文字列でない ([予約済み](#予約済みのトップレベルキー)) | `kind` must be a string such as "plugin", not &lt;type&gt; |
 | `requires` が空でない ([予約済み](#予約済みのトップレベルキー)) | this item requires other items, and this version of Astra cannot install dependencies. Update Astra to install it. |
+| `target.len() > MAX_TARGETS` | plugin.target names {} games; at most {MAX_TARGETS} are allowed |
+| `target[..i].contains(key)` | plugin.target names '{key}' twice |
+| `matches!(spelling, Some(GameKeySpelling::Local))` | plugin.target '{key}' is a game added by hand; its key differs from machine to machine, so a plugin cannot name it |
+| `spelling.is_none() \|\| key.starts_with('0')` | plugin.target '{key}' is not a game key a plugin may name (expected {SPELLINGS}) |
+| `!id_ok` | native_widgets: id '{}' must be 1-32 lowercase letters, digits or hyphens |
+| `name.is_empty() \|\| name.chars().count() > 40` | native_widgets '{}': a name of 1-40 characters |
+| `let Some(bad) = self.formats.iter().find(\|f\| !NATIVE_WIDGET_FORMATS.contains(&f.as_str()))` | native_widgets '{}': unknown format '{bad}' (one of {}) |
+| `!self.formats.iter().any(\|f\| f != "flyout")` | native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.s, island.m, island.l) |
 | `self.plugin.id.is_empty()` | plugin.id is required |
 | `self.plugin.name.is_empty()` | plugin.name is required |
 | `self.plugin.version.is_empty()` | plugin.version is required |
@@ -387,6 +446,8 @@ plugin.toml で宣言される UI コントリビューションの定義。
 | `!self.plugin.id.chars().all(\|c\| c.is_ascii_lowercase() \|\| c.is_ascii_digit() \|\| c == '-')` | plugin.id must be lowercase alphanumeric with hyphens: '{}' |
 | `self.plugin.id.ends_with('.') \|\| self.plugin.id.ends_with(' ')` | plugin.id must not end with a dot or space: '{}' |
 | `is_reserved_device_name(&self.plugin.id)` | plugin.id '{}' is a reserved Windows device name |
+| `self.native_widgets.len() > 16` | at most 16 [[native_widgets]] |
+| `!seen.insert(widget.id.as_str())` | native_widgets: the id '{}' is declared twice |
 | `not (running >= required)` | Plugin '{}' requires Astra {} or newer, but this is Astra {}. Update Astra, or install a build of the plugin that supports {}. |
 | ``semver::Version::parse(required)` returns Err` | plugin.min_astra_version '{}' is not a semver version (expected e.g. "0.9.0") |
 

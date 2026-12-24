@@ -29,6 +29,8 @@
 | [`[platform]`](#platform) | нет | Требования к платформе — `[platform]` в `plugin.toml`. |
 | [`[build]`](#build) | нет | Метаданные сборки, добавляемые `astra-plugin build`. |
 | [`[ui]`](#ui) | нет | Определения UI-вкладов, объявленные в plugin.toml. |
+| [`[[native_widgets]]`](#native_widgets) | нет | Виджеты, которые он рисует на панели Astra и в острове (`[[native_widgets]]`); перечислены в настройках ещё до запуска плагина; вместе с `capabilities.native_widgets`. |
+| [`[tools]`](#tools) | нет | **Что плагин заявляет о своих инструментах** (`[tools]`), читается через [`PluginManifest::tool_danger`]. |
 
 Раздел, который эта Astra не знает, — **сохраняется, а не отклоняется** —
 разделы добавляются с релизами, и более старый демон должен уметь
@@ -105,6 +107,7 @@ string such as "plugin", not &lt;type&gt;.
 | `license` | строка | нет | `""` | — |
 | `homepage` | строка | нет | `""` | — |
 | `min_astra_version` [†](#что-отклоняется) | строка | нет | `""` | Самая старая Astra, на которой работает этот плагин, как версия semver (`"0.9.0"`). |
+| `target` [†](#что-отклоняется) | массив строк | нет | пусто | The games this plugin is for: at most [`MAX_TARGETS`] game keys, spelled as Astra spells a game's key (`target = ["3527290"]`; [`crate::game_key`]). |
 | `call_timeout_secs` | целое | нет | отсутствует | Сколько демон ждёт `CallTool` / `ExecuteAction`, прежде чем сдаться, в секундах. |
 
 † несёт правило, отклоняющее манифест безусловно — см.
@@ -120,6 +123,10 @@ string such as "plugin", not &lt;type&gt;.
 нуждающемуся в фиче демона, которой у хоста не было, устанавливался
 чисто, а затем проваливался ровно на том вызове, для которого она нужна, —
 пользователь читает это как «этот плагин сломан».
+
+**`plugin.target`.** The games this plugin is for: at most [`MAX_TARGETS`] game keys, spelled as Astra spells a game's key (`target = ["3527290"]`; [`crate::game_key`]). The daemon's Link server reads it: a plugin learns WHICH game sent a Link event only when `target` names that game, and only for that game. A game the user added by hand (`local-…`) has a key that differs from machine to machine, so a plugin never names one. Empty = no game.
+
+Validated by [`PluginManifest::validate`] everywhere, CLI included.
 
 **`plugin.call_timeout_secs`.** Сколько демон ждёт `CallTool` /
 `ExecuteAction`, прежде чем сдаться, в секундах. `None` → собственный
@@ -171,7 +178,9 @@ string such as "plugin", not &lt;type&gt;.
 | `wakeword` | нет |
 | `ai_provider` | `AiComplete` |
 | `web_search` | `WebSearch` |
+| `image_provider` | `ImageGenerate` |
 | `music_provider` | `MusicSubscribe`, `MusicControl` |
+| `native_widgets` | `NativeWidgetSubscribe` |
 | `client` | `SendChatMessage` |
 | `actions` | `ExecuteAction`, `GetPluginActionTypes` |
 | `triggers` | `GetPluginTriggerTypes`, `FireTrigger` |
@@ -210,13 +219,21 @@ Id, который эта Astra не знает, сохраняется и бе�
 | `set_theme_contribution` | `SetThemeContribution` | **да** | **да** | Переоформлять всё приложение. |
 | `dom_access` | — | **да** | **да** | Выполнять собственный код плагина внутри окна Astra, с доступом к беседам пользователя и интерфейсу любого другого плагина. |
 | `client` | — | **да** | **да** | Выступать фронтендом клиента (собственная поверхность чата, собственная сессия). |
+| `read_ai_settings` | `GetAiSettings` | нет | нет | Читать провайдера, модель и адрес чата пользователя (но не ключ). |
+| `speak` | `Speak`, `StopSpeaking` | **да** | нет | Произносить собственные слова плагина вслух голосом Astra. |
+| `read_user_identity` | `GetUserIdentity` | нет | нет | Псевдонимы этой установки и аккаунта, в который выполнен вход, созданные только для этого плагина (никогда не собственный id аккаунта, имя или серийный номер оборудования). |
+| `receive_attachments` | — | **да** | нет | Картинки, которые человек приложил к сообщению, на которое отвечает ход, — передаются инструментам этого плагина, объявившим `wants_attachments` (`PluginCallToolRequest.attachments`). |
+| `request_settings_change` | `RequestSettingsChange` | нет | нет | ПОПРОСИТЬ человека изменить некоторые настройки Astra (только те, что может менять сам ассистент). |
+| `propose_commands` | `ProposeCommand` | **да** | нет | ПРЕДЛОЖИТЬ человеку сохранить команду (переносимую команду, которая читается как команда Workshop). |
 
 *Закрывает* — это RPC хоста, который демон отклоняет без этого разрешения,
 из [`spec/hooks.yaml`](../../../spec/hooks.yaml); правило паритета R6
 сверяет эту колонку с собственным `HOST_RPC_PERMISSIONS` демона — таблицей,
-которую читает `require_permission`. Пустая ячейка — это разрешение
-**поверхности**, не закрывающее ни один RPC: `dom_access` определяет, как
-отрисовывается UI-вклад, а `client` — это потолок возможности.
+которую читает `require_permission`. Пустая ячейка — это разрешение, не
+закрывающее ни один RPC: `dom_access` определяет, как отрисовывается
+UI-вклад, `client` — это потолок возможности, а `receive_attachments`
+определяет, что демон присылает инструменту
+(`PluginCallToolRequest.attachments`).
 
 *Отклоняется для локального импорта* — это потолок для файла `.astraplugin`,
 который пользователь импортировал вручную, а не установил из каталога: эти
@@ -280,6 +297,18 @@ Astra. **Высокий риск.**
 **`client`.** Выступать фронтендом клиента (собственная поверхность чата,
 собственная сессия). **Высокий риск.**
 
+**`read_ai_settings`.** `PluginHostService.GetAiSettings` — прочитать провайдера, модель и адрес чата пользователя (но не ключ). Не высокорисковое и не отклоняется на уровне 2: оно позволяет плагину, который вызывает модель пользователя, узнать, где она находится, БЕЗ чтения файлов Astra, а высокая цена толкнула бы честный плагин обратно к `settings.json`.
+
+**`speak`.** `PluginHostService.Speak` / `StopSpeaking` — произносить собственные слова плагина вслух голосом Astra. **Высокий риск:** их слышат как слова Astra. Не отклоняется на уровне 2: объявить что-то вслух — обычное желание плагина, а решение — это чекбокс.
+
+**`read_user_identity`.** `PluginHostService.GetUserIdentity` — псевдонимы этой установки и аккаунта, в который выполнен вход, созданные только для этого плагина (никогда не собственный id аккаунта, имя или серийный номер оборудования). Не высокорисковое и не отклоняется на уровне 2: это честная альтернатива серийному номеру машины, а высокая цена толкнула бы плагин, ограничивающий использование на человека, обратно к нему.
+
+**`receive_attachments`.** Картинки, которые человек приложил к сообщению, на которое отвечает ход, — передаются инструментам этого плагина, объявившим `wants_attachments` (`PluginCallToolRequest.attachments`). Не RPC хоста: их присылает демон, и только при вызове, причиной которого стала беседа. **Высокий риск:** фотографии человека попадают в сторонний код. Не отклоняется на уровне 2: решение — это чекбокс, как и для `speak`.
+
+**`request_settings_change`.** `PluginHostService.RequestSettingsChange` — ПОПРОСИТЬ человека изменить некоторые настройки Astra (только те, что может менять сам ассистент). Каждый запрос — карточка, на которую он отвечает: каждая настройка, что в ней сейчас и что станет, и причина плагина; без его «Разрешить» ничего не меняется. Не высокий риск и не отклоняется на уровне 2: согласие — сама карточка, каждый раз, а плагин, который вместо этого переписывал `settings.json`, никого не спрашивал.
+
+**`propose_commands`.** `PluginHostService.ProposeCommand` — ПРЕДЛОЖИТЬ человеку сохранить команду (переносимую команду, которая читается как команда Workshop). Каждое предложение — карточка, а команда сохраняется только со своего листа, где видны все триггеры и все шаги. **Высокий риск:** сохранённая команда выполняется позже, по своим триггерам, с полномочиями Astra — это стоит отдельного флажка при установке. Не отклоняется на уровне 2: решение — сам лист, каждый раз.
+
 ## `[config]`
 
 JSON Schema для конфигурации плагина (авто-генерирует UI настроек).
@@ -316,8 +345,7 @@ JSON Schema для конфигурации плагина (авто-генер�
 
 Значения `arch`, которые может называть `[platform] arch = [...]`.
 
-**`RESERVED_PLATFORM_KEYS`** — `linux-x64`, `windows-x64`, `linux-arm64`,
-`windows-arm64`, `macos-x64`, `macos-arm64`, `noarch`
+**`RESERVED_PLATFORM_KEYS`** — `linux-x64`, `windows-x64`, `macos-arm64`, `linux-arm64`, `windows-arm64`, `macos-x64`, `noarch`
 
 Каждый ключ артефакта, зарезервированный схемой реестра, в порядке, в
 котором их должен выдавать генератор.
@@ -329,17 +357,13 @@ JSON Schema для конфигурации плагина (авто-генер�
 (`mac-arm64`, `linux-amd64`) вместо того, чтобы записать ключ, который
 демон никогда не станет искать.
 
-**Зарезервировано не значит поддерживается.** Workflow релиза Astra не
-собирает ни демон для macOS, ни для arm64, так что у бандла,
-опубликованного под `macos-x64`, `macos-arm64`, `linux-arm64` или
-`windows-arm64`, нет хоста для запуска. Генератор, выдающий такой ключ,
-публикует файл, который никто не может установить.
+**Зарезервировано не значит поддерживается.** Astra поставляет демон для Linux и Windows на x86_64 и, начиная с 0.2.8, для macOS на Apple Silicon (`macos-arm64`). Демона для Intel-Mac и для arm64 Linux/Windows нет, так что у бандла, опубликованного под `macos-x64`, `linux-arm64` или `windows-arm64`, нет хоста для запуска. Генератор, выдающий такой ключ, публикует файл, который никто не может установить.
 
 `noarch` — это случай интерпретируемого языка (TypeScript, Python). Он
 зарезервирован здесь для валидаторов, но демон его **не** ищет: согласно
 спецификации бандла индекс записывает один и тот же URL и дайджест под
 каждым *поддерживаемым* ключом платформы, так что `noarch`-бандл
-находится под `linux-x64` / `windows-x64`, как и любой другой.
+находится под `linux-x64` / `windows-x64` / `macos-arm64`, как и любой другой.
 
 Ничто в пути выполнения демона не читает этот список — его потребители —
 это генератор индекса в репозитории реестра, `check` CLI, и тест ниже,
@@ -386,6 +410,35 @@ JSON Schema для конфигурации плагина (авто-генер�
 | `z_index` | целое | нет | `0` | — |
 | `props` | таблица строк | нет | пусто | — |
 
+## `[[native_widgets]]`
+
+Виджеты, которые он рисует на панели Astra и в острове (`[[native_widgets]]`); перечислены в настройках ещё до запуска плагина; вместе с `capabilities.native_widgets`.
+
+Один виджет, который рисует плагин (`[[native_widgets]]`).
+
+| Ключ | Тип | Обязателен | По умолчанию | Что это |
+|---|---|---|---|---|
+| `id` | строка | **да** | — | Строчные латинские буквы, цифры и дефисы; уникален в плагине. |
+| `name` | строка | **да** | — | Как его называют настройки. |
+| `formats` | массив строк | **да** | — | Из [`NATIVE_WIDGET_FORMATS`]; хотя бы один, кроме `flyout`. |
+
+## `[tools]`
+
+**Что плагин заявляет о своих инструментах** (`[tools]`), читается через [`PluginManifest::tool_danger`]. Хранится как сырой TOML намеренно: значение, которое эта сборка не понимает, игнорируется запись за записью и никогда не делает весь манифест неразбираемым — опечатка в `[tools.danger]` должна стоить одного объявления, а не плагина.
+
+Сейчас там одна таблица, `[tools.danger]`: имя инструмента → `"low"`. Это ЗАЯВКА и только половина правила: демон учитывает заявленный `low` лишь для релиза из каталога, который проверили модераторы (манифест входит в проверенный пакет, поэтому работающий плагин не может потом повысить свою заявку). Во всех остальных случаях каждый инструмент плагина — `High`.
+
+### `[tools.danger]`
+
+Таблица имя инструмента → `"low"` — единственный уровень, который плагин может заявить. Имя — это инструмент так, как его регистрирует плагин, без префикса `plugin__<id>__`.
+
+```toml
+[tools.danger]
+read_board = "low"
+```
+
+Снисходительно намеренно: любое другое значение игнорируется только для этой записи, со строкой в журнале, и манифест всё равно загружается. Любой другой ключ под `[tools]` принадлежит более новой Astra и пропускается. Astra учитывает заявленный уровень только для релиза из каталога, который проверили модераторы; иначе каждый инструмент плагина, как и прежде, спрашивает подтверждение.
+
 ## Что отклоняется
 
 Каждый отказ, который может произвести `PluginManifest::validate`, с
@@ -401,6 +454,14 @@ JSON Schema для конфигурации плагина (авто-генер�
 | `kind` — строка, отличная от `"plugin"` ([зарезервирован](#зарезервированные-ключи-верхнего-уровня)) | this item is a &lt;kind&gt;; this version of Astra installs plugins only. Update Astra to install it. |
 | `kind` — не строка ([зарезервирован](#зарезервированные-ключи-верхнего-уровня)) | `kind` must be a string such as "plugin", not &lt;type&gt; |
 | `requires` не пуст ([зарезервирован](#зарезервированные-ключи-верхнего-уровня)) | this item requires other items, and this version of Astra cannot install dependencies. Update Astra to install it. |
+| `target.len() > MAX_TARGETS` | plugin.target names {} games; at most {MAX_TARGETS} are allowed |
+| `target[..i].contains(key)` | plugin.target names '{key}' twice |
+| `matches!(spelling, Some(GameKeySpelling::Local))` | plugin.target '{key}' is a game added by hand; its key differs from machine to machine, so a plugin cannot name it |
+| `spelling.is_none() \|\| key.starts_with('0')` | plugin.target '{key}' is not a game key a plugin may name (expected {SPELLINGS}) |
+| `!id_ok` | native_widgets: id '{}' must be 1-32 lowercase letters, digits or hyphens |
+| `name.is_empty() \|\| name.chars().count() > 40` | native_widgets '{}': a name of 1-40 characters |
+| `let Some(bad) = self.formats.iter().find(\|f\| !NATIVE_WIDGET_FORMATS.contains(&f.as_str()))` | native_widgets '{}': unknown format '{bad}' (one of {}) |
+| `!self.formats.iter().any(\|f\| f != "flyout")` | native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.s, island.m, island.l) |
 | `self.plugin.id.is_empty()` | plugin.id is required |
 | `self.plugin.name.is_empty()` | plugin.name is required |
 | `self.plugin.version.is_empty()` | plugin.version is required |
@@ -408,6 +469,8 @@ JSON Schema для конфигурации плагина (авто-генер�
 | `!self.plugin.id.chars().all(\|c\| c.is_ascii_lowercase() \|\| c.is_ascii_digit() \|\| c == '-')` | plugin.id must be lowercase alphanumeric with hyphens: '{}' |
 | `self.plugin.id.ends_with('.') \|\| self.plugin.id.ends_with(' ')` | plugin.id must not end with a dot or space: '{}' |
 | `is_reserved_device_name(&self.plugin.id)` | plugin.id '{}' is a reserved Windows device name |
+| `self.native_widgets.len() > 16` | at most 16 [[native_widgets]] |
+| `!seen.insert(widget.id.as_str())` | native_widgets: the id '{}' is declared twice |
 | `not (running >= required)` | Plugin '{}' requires Astra {} or newer, but this is Astra {}. Update Astra, or install a build of the plugin that supports {}. |
 | ``semver::Version::parse(required)` returns Err` | plugin.min_astra_version '{}' is not a semver version (expected e.g. "0.9.0") |
 

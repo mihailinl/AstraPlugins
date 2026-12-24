@@ -24,7 +24,7 @@
 
 ## 1. 語彙
 
-8 つの id、閉じた集合です(`astra-plugin-manifest/src/permissions.rs`、
+14 個の id、閉じた集合です(`astra-plugin-manifest/src/permissions.rs`、
 `PERMISSION_NAMES`、テストによって enum に固定されています)。レジス
 トリは、リスト掲載の id をこのリストに対して検証し、Astra のローカライズ
 されたラベルテーブルもこれをキーとしているため、ある場所には追加され
@@ -40,19 +40,57 @@
 | `set_theme_contribution` | `SetThemeContribution` | アプリ全体のスタイルを変更する | ● |
 | `dom_access` | *RPC なし* — **サーフェス** | ユーザーの会話とすべての他プラグインのインターフェースへのアクセスを伴い、Astra ウィンドウ内でプラグイン自身のスクリプトを実行する | ● |
 | `client` | *RPC なし* — **サーフェス** | クライアントフロントエンドとして振る舞う: 独自のチャットサーフェス、独自のセッション | ● |
+| `read_ai_settings` | `GetAiSettings` | チャットのプロバイダー、モデル、エンドポイントを読む — キー、他のロール、ユーザーが保存した他のエンドポイントは決して含まない | |
+| `speak` | `Speak`, `StopSpeaking` | プラグイン自身の言葉を Astra の声で読み上げ、それを止める。`Speak` はさらに Astra を利用できるアカウントを必要とする | ● |
+| `read_user_identity` | `GetUserIdentity` | このインストールとサインイン中のアカウントの、呼び出したプラグイン専用に作られた仮名 ID を読む — アカウント自身の id、名前、メールアドレス、ハードウェアのシリアル番号であることは決してない | |
+| `receive_attachments` | *RPC なし* — **配送** | `wants_attachments` を宣言したツールの中で、呼び出しが応答するメッセージに人が添付した画像を受け取る (`PluginCallToolRequest.attachments`) | ● |
+| `request_settings_change` | `RequestSettingsChange` | 本人が応答するカードで、Astra の設定の一部を変えるよう頼む — 頼めるのはアシスタント自身が変更できる設定だけ。本人が許可しない限り何も変わらない。さらに Astra を利用できるアカウントが必要 | |
+| `propose_commands` | `ProposeCommand` | 残してもらうポータブルなコマンドを 1 つ本人に提案する。Workshop のコマンドと同じように読まれ、使えるのは Astra の組み込みのアクションとトリガーと、呼び出したプラグイン自身のもの — 他のプラグインのものは決して使えない(`foreign_plugin`)。残されるのは、すべてのトリガーとすべての手順を見せる Workshop のシートからだけ。Astra を利用できるアカウントも必要 | ● |
 
-**●が付いた 5 つは高リスク**(`HIGH_RISK_PERMISSIONS`)であり、それぞれ
+**●が付いた 8 つは高リスク**(`HIGH_RISK_PERMISSIONS`)であり、それぞれ
 が独自の同意チェックボックスを得ます。計画の §4.3 は 4 つのチェック
 ボックスを詳述し `push_to_ui` を省略していますが、§5.6 は 5 つを一覧
 します。実装は**和集合**を取ります。なぜなら、この不一致は UI の段落と
 セキュリティのセクションの間のものであり、チェックボックスが多すぎる
 ことのコストはクリック 1 回ですが、少なすぎることのコストはその性質
 そのものだからです。
+`speak` は 2026-11-12 にこれに加わりました: プラグインの言葉が Astra の
+言葉として聞こえるからです。ティア 2 のインポートに対しては拒否されません
+(§5)— アナウンスはプラグインが望むごく普通のことであり、チェックボックスが
+その判断です。`receive_attachments` も同じ日に同じ条件で加わりました: 人の
+写真がサードパーティのコードに届くからです。
+`propose_commands` は 2026-11-13 に加わりました: 本人が残したコマンドは、
+それをもたらした提案のずっと後に、そのトリガーによって、本人自身のコマンドと同じ全面的な信頼では決して実行されず、Astra は危険な操作（たとえばシェルコマンド）の前に毎回本人に尋ね、その AI の手順は信頼された自動化として扱われないからです。これもティア 2 のインポートに対しては拒否されません —
+提案のたびにカードが出て、コマンドが残されるのは Workshop のシートから
+だけで、シートはすべてのトリガーを完全な値で、すべての手順をそれが
+できることと共に見せます。毎回のシートそのものが判断です。デーモンが
+これに応えるのは `plugin-requests` ビルド機能付きでビルドされたときだけで
+(まだどのリリースにもありません)、それ以外では `not_compiled` として
+拒否します。
+
+`speak` は 2 つの RPC をゲートする唯一の id です: 自分の発話を止めることは
+話すことの一部だからです。`read_ai_settings` と `read_user_identity` は意図的に
+高リスクでもなく、ティア 2 で拒否されることもありません — どちらも、そうで
+なければプラグインが Astra のファイルやマシンそのものから取ってしまう情報への
+誠実な道であり、誠実な道を不誠実な道より高く値付けすれば、プラグインを誤った
+方向へ押しやります。
+
+`request_settings_change` もどちらでもありませんが、理由は別です: リクエストのたびに本人が応答するカードが出て、プラグイン名、各設定の今の値と変更後の値、プラグインの理由を見せます — 同意は毎回求められるので、インストール時のチェックボックスを足しても何も加わりません。これが作られるきっかけになったプラグインは、`settings.json` を自分で書き換え、誰にも尋ねていませんでした。デーモンは `plugin-requests` ビルド機能付きでビルドされたときだけこれに応え(まだどのリリースにもありません)、そうでなければ `not_compiled` として拒否します。
 
 **`dom_access` と `client` はどの RPC もゲートしません**。これがまさに
 これらに 2 つ目の強制ポイントが必要な理由です: これらは、呼び出しが
 応答される場所ではなく、*サーフェス*が渡される場所(§4.2)で強制され
 ます。
+
+**`receive_attachments` も RPC をゲートしません**が、向きが逆です: プラグイン
+が呼ぶものではなく、デーモンが*送る*ものです。`CallTool` が組み立てられる
+場所で強制され、何かを送るのは `plugin-provider-slots` ビルドフィーチャー付き
+でビルドされたデーモンだけです — まだどのリリースにもありません。画像が
+送られるのは `PluginToolDef.wants_attachments` が立っているツールにだけ、人が
+会話の中で送ったメッセージに応答する途中の呼び出しでだけ、そしてそのメッセージ
+の画像だけです: 最大 4 枚 (`image_input_max_images`、`spec/limits.yaml`)、
+20 MiB まで、新しいものが残されます。送られなかったものがあるときは、ツール
+の結果のあとでモデルに伝えられます; プラグインには何も伝えられません。
 
 ### 1.1 パーミッションの引数
 
@@ -86,6 +124,13 @@ set_variable     = { scopes = ["plugin"] }
 パーミッションが閉じるために存在する穴です: フィルタなしの購読者は、
 ユーザーが言うすべての言葉である `speech_recognized` を受信して
 しまいます。
+
+**許可リストは、ストリームの冒頭にも、それに続くものにも適用されます。** サブスクリプションは、
+今まさに成り立っていることのスナップショットで始まります: `lock_state_changed`(`locked`、
+`passcode_set`)、続いて `previous` が `current` と等しい `state_changed` です。それぞれがライブの
+イベントと同じ検査を通ります — 付与された `types`、プラグイン自身のフィルター、そして Astra が
+ロックされている間 `state_changed` を保留するロックのフィルターです。2 つの状態が等しい
+`state_changed` は今の状況を伝えるもので、遷移ではありません。スナップショットは Astra 0.2.9 以降です; 0.2.8 ではストリームは無音で始まります。
 
 ### 1.2 未知の id は保持され、拒否されません
 
@@ -136,6 +181,12 @@ Astra が知らない何かを要求していることが伝えられます。
 | `SetVariable` | `set_variable` |
 | `SetThemeContribution` | `set_theme_contribution` |
 | `PushToUi` | `push_to_ui` |
+| `GetAiSettings` | `read_ai_settings` |
+| `Speak` | `speak` |
+| `StopSpeaking` | `speak` |
+| `GetUserIdentity` | `read_user_identity` |
+| `RequestSettingsChange` | `request_settings_change` |
+| `ProposeCommand` | `propose_commands` |
 
 `GetDaemonInfo` は、計画の 3 つのリストへの 1 つの追加であり、見落とし
 ではなく意思決定です: これは `version`、`state`、`grpc_port`、
@@ -145,6 +196,11 @@ Astra が知らない何かを要求していることが伝えられます。
 ボックスをユーザーの前に置くことになり、何も守らないチェックボックス
 こそが、ユーザーがチェックボックスにチェックを入れることを学習する
 原因です。
+
+5 つ目のフィールド `core_state` は、register のレスポンスが運んでいなかったもの — 音声コアの
+状態 — を開示するので、無償ではありません: 同じことを自分の `SubscribeEvents` ストリームから読める
+プラグイン(§1.1)、つまり Astra がロックされていない間に `state_changed` を付与されたプラグインにだけ
+値が入り、それ以外には空文字列が返ります。`state` はデーモンのプロセスで、常に `running` です。`core_state` は Astra 0.2.9 以降にあります; 0.2.8 ではこのフィールドは存在せず、空文字列として読めます。
 
 **`client_session_token` はすべてのプラグインに発行されます。** この
 トークンは*認証*(誰が呼び出しているか)であり、*認可*(その人が何を
@@ -261,10 +317,13 @@ true` — プラグイン自身のディレクトリ内のファイルの 1 行 
    インストールごとの答え;
 2. **上限(ceiling)** — どんなレコードも買い越せない出所ごとのルール。
 
-`require_permission` は、パーミッションをゲートする 6 つのホスト RPC
+`require_permission` は、パーミッションをゲートする 12 個のホスト RPC
 — `SubscribeEvents`、`SendChatMessage`、`FireTrigger`、
-`SetVariable`、`SetThemeContribution`、`PushToUi` — に対して 1 つ目
-を尋ねます。残りの 4 つ(`Register`、`GetPluginSelfConfig`、
+`SetVariable`、`SetThemeContribution`、`PushToUi`、`GetAiSettings`、`Speak`、
+`StopSpeaking`、`GetUserIdentity`、`RequestSettingsChange`、`ProposeCommand`
+— に対して 1 つ目を尋ねます(`SendChatMessage`、`FireTrigger`、`Speak`、
+`RequestSettingsChange`、`ProposeCommand` はさらに Astra を利用できるアカウントを必要とします。
+`require_authorized_plugin`)。残りの 4 つ(`Register`、`GetPluginSelfConfig`、
 `PluginLog`、`GetDaemonInfo`)は `HOST_RPC_PERMISSIONS` の中で `None`
 を運び、常に許可されます; §2 に表と理由があります。
 `ceiling_admits` は、*サーフェス*が渡されるあらゆる場所 —
@@ -300,9 +359,9 @@ directory」バッジを求めています; **そのバッジは今日 UI には
 ください。
 
 ティア 2 の拒否リストは `TIER2_REFUSED_PERMISSIONS` です — 意図的に
-`HIGH_RISK_PERMISSIONS` と**同じリストではありません**: `push_to_ui`
-はチェックボックスに値するものの、ユーザーが選んでインポートしたファイル
-を拒否するには値しません。この 4 つは §5.5 から引用されたものであり、
+`HIGH_RISK_PERMISSIONS` と**同じリストではありません**: `push_to_ui`、
+`speak`、`receive_attachments`、`propose_commands` はチェックボックスに値するものの、ユーザーが選んでインポートしたファイル
+を拒否するには値しません。拒否される 4 つは §5.5 から引用されたものであり、
 推測されたものではありません。
 
 **ティア 3 はティア 2 に素敵なバッジを付けたものではありません。** この

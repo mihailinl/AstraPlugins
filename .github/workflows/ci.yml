@@ -207,7 +207,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      # protoc from the GitHub release, not apt: this job's `apt-get install
+      # protobuf-compiler` went red on every leg when azure.archive.ubuntu.com
+      # stopped resolving (run 43037132256). Same pinned action and version as
+      # plugin-release.yml's protoc step.
+      - uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3
+        with:
+          version: "27.5"
+          repo-token: ${{ github.token }}
       - run: cargo install --path astra-plugin-cli --locked
       - name: Scaffold and build every backend/frontend pair
         shell: bash
@@ -274,7 +281,10 @@ jobs:
           curl -sSL -o al.tar.gz \
             "https://github.com/rhysd/actionlint/releases/download/v${ver}/actionlint_${ver}_linux_amd64.tar.gz"
           tar xzf al.tar.gz actionlint
-          ./actionlint -color .github/workflows/*.yml
+          # The template `astra-plugin init-ci` writes into authors' repositories
+          # is a workflow like these, and its placeholders sit inside quoted
+          # scalars and comments, so it reads as one without being rendered.
+          ./actionlint -color .github/workflows/*.yml astra-plugin-cli/resources/init-ci/author-owned.yml
 
   # ══ PROTO ══════════════════════════════════════════════════════════════════
 
@@ -1200,7 +1210,7 @@ jobs:
         if: env.MODE == 'full'
         with:
           node-version: "20"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: env.MODE == 'full'
         with:
           workspaces: ${{ env.ASTRA_ROOT }}/tools/proto-slice
@@ -1680,6 +1690,10 @@ jobs:
         if: ${{ !cancelled() && steps.registry.outcome == 'success' }}
         run: python3 tools/check-registry-mirrors.py --rules C36 --registry-dir _registry
 
+      - name: C41 the README limit is the registry's own
+        if: ${{ !cancelled() && steps.registry.outcome == 'success' }}
+        run: python3 tools/check-example-pages.py --registry-dir _registry
+
       # C27, C31 — the reserved-id mirror and the binding-line corpus, compared
       # with astra-registry itself: at the commit each copy says it was taken
       # from, and at the registry's head. Both modes, one step: neither rule
@@ -1903,6 +1917,194 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
+  # ══ the release workflow's tooling pin, and its macOS leg ═════════════════
+
+  # `plugin-release.yml` packs every bundle with the CLI built at
+  # ASTRA_TOOLING_REF, not with the CLI in this checkout. A pin older than the
+  # CLI change that added a target means a release leg dies "Unknown target"
+  # in a foreign repository, `publish` is skipped, and the WHOLE release (every
+  # platform) stays a draft. Every job that builds the CLI from the branch
+  # passes while that is true. This builds the CLI at the PIN and requires it
+  # to know every target the workflow's matrix and TARGETS name.
+  release-tooling-pin:
+    name: release workflow's pinned CLI knows every target
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.99.1" # the same exact version plugin-release.yml uses
+      - uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3
+        with:
+          version: ${{ env.PROTOC_VERSION }}
+          repo-token: ${{ github.token }}
+      - name: build the CLI at ASTRA_TOOLING_REF
+        run: |
+          set -euo pipefail
+          ref=$(sed -n 's/^ *ASTRA_TOOLING_REF: *"\([0-9a-f]\{40\}\)".*/\1/p' .github/workflows/plugin-release.yml)
+          test -n "$ref"
+          git worktree add --detach "$RUNNER_TEMP/pinned" "$ref"
+          cargo build --release --locked --manifest-path "$RUNNER_TEMP/pinned/astra-plugin-cli/Cargo.toml" --target-dir "$RUNNER_TEMP/pin-target"
+      - name: it knows every target the workflow builds and indexes
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, subprocess, sys
+          wf = open(".github/workflows/plugin-release.yml").read()
+          want = set(re.findall(r'\{"target": "([a-z0-9-]+)"', wf))
+          m = re.search(r"TARGETS = \(([^)]*)\)", wf)
+          want |= set(re.findall(r'"([a-z0-9-]+)"', m.group(1)))
+          assert {"linux-x64", "windows-x64", "macos-arm64", "noarch"} <= want, want
+          r = subprocess.run([os.environ["RUNNER_TEMP"] + "/pin-target/release/astra-plugin", "build", "/nonexistent", "--target", "bogus"],
+                             capture_output=True, text=True)
+          out = r.stdout + r.stderr
+          m = re.search(r"Valid targets: ([a-z0-9, -]+)", out)
+          if not m:
+              sys.exit(f"could not read the pinned CLI's target list from:\n{out}")
+          have = {t.strip() for t in m.group(1).split(",")}
+          missing = sorted(want - have)
+          if missing:
+              sys.exit(f"::error::the CLI at ASTRA_TOOLING_REF does not know {missing} (it knows {sorted(have)}). "
+                       "A release would fail 'Unknown target' and leave EVERY platform's bundle a draft. Bump the pin.")
+          print("ok: the pinned CLI knows", sorted(want))
+          PY
+
+  # plugin-release.yml's macos-arm64 leg had never run on a macOS runner when it
+  # was written. This runs the leg's own commands on `macos-15` with the PINNED
+  # CLI (the one a release would use): pack one native example, then execute
+  # the very `run:` text of the release workflow's macOS gate, lifted out of
+  # the file, not a copy. If the gate is edited, this runs the edit; if the
+  # step is renamed or removed, the extraction fails loudly.
+  macos-release-leg:
+    name: macos-arm64 release leg (macos-15)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.99.1" # the same exact version plugin-release.yml uses
+      - uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3
+        with:
+          version: ${{ env.PROTOC_VERSION }}
+          repo-token: ${{ github.token }}
+
+      - name: this runner is Apple Silicon
+        run: |
+          set -euo pipefail
+          test "$(uname -sm)" = "Darwin arm64"
+
+      - name: build the CLI at ASTRA_TOOLING_REF (what a release uses)
+        run: |
+          set -euo pipefail
+          ref=$(sed -n 's/^ *ASTRA_TOOLING_REF: *"\([0-9a-f]\{40\}\)".*/\1/p' .github/workflows/plugin-release.yml)
+          test -n "$ref"
+          git worktree add --detach "$RUNNER_TEMP/pinned" "$ref"
+          cargo install --path "$RUNNER_TEMP/pinned/astra-plugin-cli" --locked --force
+
+      # release-cli.yml runs only on a `cli-v*` tag, so its macOS leg is run
+      # here, from its own steps: stage, strip and re-sign, run, archive, check.
+      - name: release-cli.yml's macOS archive steps, on this tree
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target aarch64-apple-darwin \
+            --manifest-path astra-plugin-cli/Cargo.toml
+          python3 - <<'PY'
+          import os, re, subprocess, sys, tomllib
+          ver = tomllib.load(open("astra-plugin-cli/Cargo.toml", "rb"))["package"]["version"]
+          wf = open(".github/workflows/release-cli.yml").read()
+          stem = f"astra-plugin-{ver}-macos-arm64"
+          env = dict(os.environ, VERSION=ver, RUST_TARGET="aarch64-apple-darwin",
+                     EXE="astra-plugin", STEM=stem, ASSET=f"{stem}.tar.gz")
+          for name, cwd in [
+              ("Stage the archive contents", "astra-plugin-cli"),
+              ("Strip and re-sign (macOS)", "."),
+              ("Assert the staged binary reports the version on the tag", "."),
+              ("Archive (tar.gz)", "."),
+              ("Assert the tarball contains what it promises", "."),
+              ("Digest", "."),
+          ]:
+              m = re.search(r"- name: " + re.escape(name) + r"\n(?:        .*\n)*?        run: \|\n((?:          .*\n|\n)+)", wf)
+              if not m:
+                  sys.exit(f"could not lift the step '{name}' out of release-cli.yml")
+              script = "\n".join(line[10:] for line in m.group(1).split("\n"))
+              print(f"── {name}", flush=True)
+              subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=cwd, env=env, check=True)
+          PY
+
+      - name: pack examples/dice-roller for macos-arm64
+        working-directory: examples/dice-roller
+        run: |
+          set -euo pipefail
+          astra-plugin build . --target macos-arm64 --reproducible --no-sign
+          astra-plugin verify ./*-macos-arm64.astraplugin
+
+      - name: lift the release workflow's macOS gate and the noarch gate
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import re, sys, os
+          tmp = sys.argv[1]
+          wf = open(os.environ["GITHUB_WORKSPACE"] + "/.github/workflows/plugin-release.yml").read()
+          def lift(name, out):
+              m = re.search(r"- name: " + re.escape(name) + r"\n(?:        .*\n)*?        run: \|\n((?:          .*\n|\n)+)", wf)
+              if not m:
+                  sys.exit(f"could not lift the step '{name}' out of plugin-release.yml")
+              open(f"{tmp}/{out}", "w").write("\n".join(l[10:] for l in m.group(1).split("\n")))
+          lift("Assert the macOS binaries are signed arm64 Mach-O", "gate.sh")
+          lift("Assert a noarch bundle holds no native binary", "noarch.sh")
+          floor = re.search(r'^\s*MACOS_MIN_OS_MAX: "([0-9.]+)"', wf, re.M).group(1)
+          open(f"{tmp}/gate.env", "w").write(f"export MACOS_MIN_OS_MAX={floor}\n")
+          PY
+          grep -q 'codesign --verify --strict' "$RUNNER_TEMP/gate.sh"
+
+      - name: unpack it and run the gate
+        working-directory: examples/dice-roller
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/unpacked"; mkdir -p "$RUNNER_TEMP/unpacked"
+          python3 -c 'import sys,glob,zipfile; zipfile.ZipFile(glob.glob("*-macos-arm64.astraplugin")[0]).extractall(sys.argv[1])' "$RUNNER_TEMP/unpacked"
+          . "$RUNNER_TEMP/gate.env"
+          bash -e "$RUNNER_TEMP/gate.sh"
+
+      - name: the gate refuses what it should (it is not a rubber stamp)
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/gate.env"
+          t="$RUNNER_TEMP/t.c"; u="$RUNNER_TEMP/unpacked"
+          printf 'int main(void){return 0;}\n' > "$t"
+          printf 'int f(void){return 1;}\n' > "$RUNNER_TEMP/l.c"
+          refuse() { # name, then a command that fills $u with ONE bad file
+            rm -rf "$u"; mkdir -p "$u"; "$@"
+            if bash -e "$RUNNER_TEMP/gate.sh" >/dev/null 2>&1; then
+              echo "::error::the gate accepted: $REFUSE_WHAT"; exit 1
+            fi
+            echo "refused as it should: $REFUSE_WHAT"
+          }
+          x86() { cc -arch x86_64 -o "$u/b" "$t"; }
+          unsigned() { cc -arch arm64 -o "$u/b" "$t"; codesign --remove-signature "$u/b"; }
+          newos() { cc -arch arm64 -mmacosx-version-min=15.0 -o "$u/b" "$t"; }
+          absdylib() { cc -arch arm64 -dynamiclib -o "$RUNNER_TEMP/libabs.dylib" "$RUNNER_TEMP/l.c"; cc -arch arm64 -o "$u/b" "$t" "$RUNNER_TEMP/libabs.dylib"; }
+          missingrpath() { cc -arch arm64 -dynamiclib -install_name @rpath/libgone.dylib -o "$RUNNER_TEMP/libgone.dylib" "$RUNNER_TEMP/l.c"; cc -arch arm64 -o "$u/b" "$t" "$RUNNER_TEMP/libgone.dylib"; }
+          REFUSE_WHAT="an x86_64 binary";            refuse x86
+          REFUSE_WHAT="an unsigned arm64 binary";    refuse unsigned
+          REFUSE_WHAT="a binary needing macOS 15 (floor $MACOS_MIN_OS_MAX)"; refuse newos
+          REFUSE_WHAT="a binary loading a dylib by absolute path"; refuse absdylib
+          REFUSE_WHAT="a binary loading an @rpath dylib that is not in the bundle"; refuse missingrpath
+
+      - name: the noarch gate refuses a Mach-O
+        run: |
+          set -euo pipefail
+          u="$RUNNER_TEMP/unpacked"; rm -rf "$u"; mkdir -p "$u"
+          printf 'int main(void){return 0;}\n' > "$RUNNER_TEMP/t.c"
+          cc -arch arm64 -o "$u/addon.node" "$RUNNER_TEMP/t.c"
+          if bash -e "$RUNNER_TEMP/noarch.sh" >/dev/null 2>&1; then
+            echo "::error::the noarch gate accepted a Mach-O"; exit 1
+          fi
+
   # ══ SDKs ═══════════════════════════════════════════════════════════════════
 
   sdk-rust:
@@ -1922,7 +2124,7 @@ jobs:
         with:
           version: ${{ env.PROTOC_VERSION }}
           repo-token: ${{ github.token }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: astra-plugin-sdk
           key: sdk-rust-${{ matrix.os }}
@@ -2186,7 +2388,7 @@ jobs:
         with:
           version: ${{ env.PROTOC_VERSION }}
           repo-token: ${{ github.token }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: astra-plugin-sdk
           key: examples-${{ matrix.os }}
@@ -2204,9 +2406,9 @@ jobs:
       # uses WASAPI, so windows-2022 needs nothing installed here.
       - name: "apt: pkg-config libasound2-dev libssl-dev"
         if: matrix.os == 'ubuntu-24.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libssl-dev
+        uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev libssl-dev
 
       # E3 — a committed lockfile that nothing resolves against is not a record
       # of anything.
@@ -2347,7 +2549,7 @@ jobs:
         with:
           python-version: "3.10"
 
-      # Both examples are built against the SDKs in THIS tree, not the
+      # Every example here is built against the SDKs in THIS tree, not the
       # registries. The registries hold the last release (json-tools' bun.lock
       # takes its SDK from npm), so building against them would test that
       # release instead of the SDK this change touches; this is the only way
@@ -2388,6 +2590,29 @@ jobs:
           # and the harness testing it share one copy.
           bun run test
           echo "ok   json-tools' reference suite passes against the in-repo SDK"
+
+      - name: examples/system-load (TypeScript)
+        working-directory: examples/system-load
+        run: |
+          set -euo pipefail
+          # As json-tools above: `overrides` points the declared range at the
+          # in-repo SDK, in this disposable checkout only.
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            p.overrides = { "astra-plugin-sdk": "file:" + process.env.SDK_TGZ };
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
+          '
+          bun install
+          bunx tsc --noEmit
+          bun run build
+          test -f dist/index.js
+          echo "ok   system-load type-checks and bundles against the in-repo SDK"
+          # The native widget through the SDK's harness (the first set Astra
+          # reads, then a second of real sampling), and the trees for a fixed
+          # reading against the design and Astra's limits.
+          bun run test
+          echo "ok   system-load's suite passes against the in-repo SDK"
 
       - name: examples/text-utils (Python)
         run: |
@@ -2433,6 +2658,15 @@ jobs:
           # DuckDuckGo, so this cannot flake on the network or on their markup.
           (cd examples/duckduckgo-search && python -m pytest tests -q)
           echo "ok   duckduckgo-search's offline suite passes against the in-repo SDK"
+
+      - name: examples/water-tracker (Python)
+        run: |
+          set -euo pipefail
+          # The native widget through the SDK's Harness: the first set Astra
+          # reads, clicks and wheel turns through the real servicer, and a date
+          # the test moves by hand — no clock, no daemon.
+          (cd examples/water-tracker && python -m pytest tests -q)
+          echo "ok   water-tracker's suite passes against the in-repo SDK"
 
   # ══ THE AUTHOR'S FIRST FIVE MINUTES ════════════════════════════════════════
 
@@ -2516,7 +2750,7 @@ jobs:
         with:
           version: ${{ env.PROTOC_VERSION }}
           repo-token: ${{ github.token }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: astra-plugin-cli
           key: scaffold-${{ matrix.os }}
@@ -3024,7 +3258,7 @@ jobs:
         with:
           version: ${{ env.PROTOC_VERSION }}
           repo-token: ${{ github.token }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: astra-plugin-cli
           key: scaffold-registries
@@ -3133,7 +3367,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
             astra-plugin-cli
@@ -3215,7 +3449,7 @@ jobs:
         with:
           version: ${{ env.PROTOC_VERSION }}
           repo-token: ${{ github.token }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: astra-plugin-cli
           key: docgen
@@ -3310,7 +3544,7 @@ jobs:
           version: ${{ env.PROTOC_VERSION }}
           repo-token: ${{ github.token }}
       - uses: oven-sh/setup-bun@v2
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: astra-plugin-cli
           key: docs
@@ -3407,7 +3641,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
             astra-plugin-cli
@@ -3491,12 +3725,12 @@ jobs:
           # it never named.
           #
           # The floor is not a count. These three loops already enumerate every
-          # expected report — 4 examples, 9 Rust templates, 9 templates in two
+          # expected report — 5 examples, 11 Rust templates, 11 templates in two
           # more languages — so each one asserts its own, by name, and a loss
           # is reported against the thing that failed to produce it rather than
           # as a total lower than some guess. Same reason `docs/tools/doctest.py`
           # checks its roots individually.
-          for example in dice-roller mock-stt tone-tts companion; do
+          for example in dice-roller mock-stt tone-tts companion focus-timer; do
             echo "::group::astra-plugin test examples/$example"
             "$CLI" test "examples/$example" --report "_conformance/$example.json"
             test -s "_conformance/$example.json" || {
@@ -3506,7 +3740,7 @@ jobs:
             echo "::endgroup::"
           done
 
-      # Every template, scaffolded and driven. `astra-plugin new` offers nine
+      # Every template, scaffolded and driven. `astra-plugin new` offers eleven
       # starting points; a starting point that does not pass the project's own
       # conformance suite is a starting point that teaches the wrong thing on
       # day one. The `[patch.crates-io]` is the unpublished-SDK workaround
@@ -3519,7 +3753,7 @@ jobs:
           SDK="$PWD/astra-plugin-sdk"
           MACROS="$PWD/astra-plugin-macros"
           WORK="$(mktemp -d)"
-          for template in tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank; do
+          for template in tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank native-widget; do
             echo "::group::astra-plugin new --template $template"
             "$CLI" new "t-$template" --lang rust --template "$template" --output "$WORK/$template"
             # printf, not a heredoc: a heredoc terminator inside a YAML block
@@ -3557,7 +3791,7 @@ jobs:
           set -euo pipefail
           CLI="$PWD/astra-plugin-cli/target/release/astra-plugin"
           WORK="$(mktemp -d)"
-          for template in tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank; do
+          for template in tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank native-widget; do
             for lang in python typescript; do
               echo "::group::astra-plugin new --lang $lang --template $template"
               proj="$WORK/$lang-$template"
@@ -3995,6 +4229,38 @@ jobs:
       - name: C22, C27, C31, C35 and the manifest-crate check read a tree from another repository through its own checkout, never one that encloses it
         run: python3 tools/test_checkouts.py
 
+      # C26 — the scans that keep the agent key's file the CLI's only HTTP and
+      # only environment reads (tools/test_c26_agent_key.py): `pick(name)` and
+      # `use ureq as h;` each got past the first version of the rule.
+      - name: C26 sees the variable behind `pick(name)` and the client behind an alias
+        run: python3 tools/test_c26_agent_key.py
+
+      # install.sh and install.ps1 against a fixture release on localhost
+      # (tools/test_install.py): the version they pick, and that a checksum
+      # mismatch or a truncated download installs nothing.
+      - name: the one-line installers
+        run: python3 tools/test_install.py
+
+      # The release workflow's `plan` step, run as GitHub runs it
+      # (tools/test_plugin_release_plan.py). Its Python lives in a heredoc in
+      # a YAML `run:` block, so nothing could execute it, and it planned all
+      # three native legs for a Windows-only plugin whatever `[platform] os`
+      # said. The test cuts the heredoc out of plugin-release.yml itself, runs
+      # it on scratch plugins, and holds `publish`'s file-set check to the
+      # same legs, so the two cannot disagree about how many there are.
+      - name: the release plan builds the legs `[platform] os` names, and publish accepts exactly those
+        run: python3 tools/test_plugin_release_plan.py
+
+      # The same decision, written a second time. `astra-plugin init-ci` writes
+      # a workflow the author owns by default (astra-plugin-cli/resources/
+      # init-ci/author-owned.yml), and its `plan` step picks the builds a tag
+      # starts exactly as the one above does. Two files that must agree: this
+      # runs the second's heredoc the way GitHub does, then gives both the same
+      # plugins and compares the legs and file names, and holds every action pin
+      # in the new file to the commit plugin-release.yml pins it at.
+      - name: the author-owned workflow plans the legs the reusable one does
+        run: python3 tools/test_init_ci_author_owned.py
+
       # C24 — every documented `plugin-release/v1` SHA is that tag's commit.
       #
       # The bug: `init-ci` teaches an author to check their build by reading
@@ -4079,6 +4345,11 @@ jobs:
       # lockfile is also the stricter reading — it cannot exclude dev- and
       # build-dependencies, and an HTTP client vendored for a test fixture is
       # still one somebody will reach for.
+      #
+      # Amended for the agent key (contract ID-78): with a key the user hands
+      # it, and only then, the CLI exchanges it at minice-id and makes one
+      # mint or one submission. The rule now holds that to one client (ureq,
+      # rustls), one file (src/agent_key.rs), one variable (ASTRA_AGENT_KEY).
       - name: C26 the CLI holds no credential and calls no service
         run: python3 tools/check-registry-mirrors.py --rules C26
 
@@ -4286,6 +4557,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/check-attestation-commands.py --live
 
+      # C41 — an example plugin's page fits into what the catalogue keeps of it.
+      # telegram-client 0.6.2's notice about a leaked token stood past the cut.
+      - name: C41 no example's README is longer than the catalogue keeps
+        run: python3 tools/check-example-pages.py
+      - name: C41 is red one byte over, on a moved limit and on an empty tree
+        run: python3 tools/test_example_pages.py
+
       - name: C2-C11 the couplings nothing else checks
         run: |
           set -euo pipefail
@@ -4407,8 +4685,8 @@ jobs:
           # the catalogue refuses every listing that declares it.
           CAPABILITIES = {
               "tools", "tts", "stt", "wakeword", "ai_provider", "web_search",
-              "music_provider", "client", "actions", "triggers",
-              "ui_contributions", "event_handlers", "dom_access",
+              "image_provider", "music_provider", "client", "actions", "triggers",
+              "ui_contributions", "event_handlers", "dom_access", "native_widgets",
           }
           check(vocab == CAPABILITIES,
                 f"C5 the CLI knows exactly the {len(CAPABILITIES)} capabilities this check names",
@@ -4870,6 +5148,8 @@ jobs:
       - games-spec
       - content-spec
       - couplings
+      - release-tooling-pin
+      - macos-release-leg
     runs-on: ubuntu-24.04
     steps:
       - name: every job succeeded

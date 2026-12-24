@@ -36,10 +36,11 @@ additions needs one (merged §2.2; R12 in §1 of the merged plan keeps
 engine-only foundations on schema 1 with a mandatory `[target].engine`, never
 the schema-2 the earlier marketplace plan proposed).
 
-**No new `${var}` placeholder.** A manifest that references one answers
-`unknown-placeholder` at Play (`v0.3.1:src/launch.rs:142,210`), so nothing
-below introduces one; the AI-facing data (`[integration.link]`) travels over
-the Astra Link socket instead, never through `[launch].args`.
+**No new `${var}` placeholder in the tables below.** A manifest that references
+one answers `unknown-placeholder` at Play (`v0.3.1:src/launch.rs:142,210`), so
+nothing in §2.1–§2.8 introduces one; the AI-facing data (`[integration.link]`)
+travels over the Astra Link socket instead, never through `[launch].args`. The
+one destination placeholder this document does add is a `[[files]]` one, §2.9.
 
 ## 2. The five new tables
 
@@ -73,13 +74,14 @@ version = "0.8.1"
 engine = "unity-mono"
 
 [integration.link]
-context = true
+context = "astra/context.json"
 shares_other_players = false
 skill = "astra/SKILL.md"
 [[integration.link.tools]]
 name = "drop_item"
 description = "Drop the item the player holds"
 params = "astra/tools/drop_item.json"
+result = "astra/tools/drop_item.result.json"
 [[integration.link.triggers]]
 name = "boss_spawned"
 label = "A boss appears"
@@ -222,14 +224,80 @@ on this foundation, not something an installing user needs.
 
 The full grammar, limits and the wire protocol it drives are normative in
 [`link-v1.md`](link-v1.md) (**DRAFT** — may freeze as late as 0.2.8.x; see
-that document's status note). This table's shape in the TOML is exactly the
-example in §2 above: `context`, `shares_other_players`, an optional `skill`
-path, and the three repeatable arrays `tools`, `triggers`, `events`. Limits
-enforced by `gi-probe check`, unchanged from the earlier marketplace plan:
-at most 16 tools, 16 triggers and 32 events; every named JSON Schema file
-(`params`/`data`) may use only a local `$ref` and only linear-time regex
-patterns (§6 of `link-v1.md` gives the exact restricted profile and its own
-schema).
+that document's status note). This table's shape in the TOML is the example
+in §2 above: an optional `context` schema path, `shares_other_players`, an
+optional `skill` path, and the three repeatable arrays `tools`, `triggers`,
+`events`. Limits enforced by `gi-probe check`: at most 16 tools, 16 triggers
+and 32 events, as in the earlier marketplace plan, except that a GI with a
+`game` tool may have up to 24 tools (semantic rule
+`tools-over-16-without-game`): while it plays, the game agent's turns put only
+that GI's tools on the wire (`link-v1.md` §5 "The game agent"), so there is room
+for the actions a game needs; every named
+JSON Schema file (`context`, `params`, `result`, `data`) may use only a local `$ref`
+and only linear-time regex patterns (§6 of `link-v1.md` gives the exact
+restricted profile and its own schema).
+
+- **`context`** names the schema of what the GI tells the AI about the game
+  right now. It is a path, like `params` and `data`. The values are names
+  from an `enum`, numbers and booleans, never text (the AI profile,
+  `link-v1.md` §6). Absent means the GI sends no context.
+- **`skill`** names a Markdown file put into the game agent's prompt: what
+  the game tells it and how to use each tool, in the game's terms. The game
+  agent is Astra's game companion with the GI on top (`link-v1.md` §5 "The
+  game agent"), so a skill does not give Astra a persona, a name or a role
+  (the person sets theirs for the game, and it is read after the skill), does
+  not tell her to remember or to keep notes (the campaign notes are Astra's
+  own) and does not describe the screen (she takes a screenshot when asked).
+- **An event's `name`** is one word of `link-v1.md` §5's closed list
+  ("Event words"): `session_started`, `session_ended`, `player_hurt`,
+  `player_fell`, `player_died`, `player_revived`, `goal_reached`,
+  `work_ended`. Any other name is refused. Its `data` schema follows the AI
+  profile too. `work_ended` is declared only by a GI with a `game` tool and
+  never with `speaks = true` (semantic rule `work-ended-misdeclared`), and its
+  `data` schema also passes the work-ended profile (`link-v1.md` §6).
+- **A tool's `name`** is at most 32 characters of `[a-z0-9_]`, so its exposed
+  name `game_<entryhash8>_<name>` stays inside the 64 characters AI providers
+  accept.
+- **A tool's `result`** is required: the path of the schema its result is
+  checked against before the model sees it (the AI profile; `link-v1.md` §5,
+  "A tool's result").
+
+Seven optional keys say how far the GI's AI-facing surface reaches. What each
+one allows is normative in `link-v1.md` §5.
+
+| key | where | value | absent means |
+|---|---|---|---|
+| `talk` | the table | boolean: the GI may send `talk`, the user's voice key pressed on the companion | `false` |
+| `knowledge` | the table | the path of a folder of Markdown files: the game agent's knowledge base (`link-v1.md` §5 "Knowledge"); at most 256 `.md` files, each at most 256 KiB, together at most 4 MiB | no knowledge base |
+| `knowledge_licence` | the table | the knowledge base's licence: an SPDX id or text, at most 128 characters. Required with `knowledge` (semantic rule `knowledge-without-licence`) | — |
+| `danger` | a `[[integration.link.tools]]` entry | `"low"`, `"game"` or `"high"`: `game` is an action in the player's own game, when they ask, in a world where they are alone (`link-v1.md` §5 "Actions in the game") | `"high"` |
+| `stops` | a `[[integration.link.tools]]` entry | boolean: the tool ends all of her `game` work. A GI with a `game` tool must have one, and it must be `low` (`link-v1.md` §5 "Actions in the game") | `false` |
+| `companion` | a `[[integration.link.tools]]` entry | boolean: the tool moves, turns or shows the companion, so the daemon refuses it while the game does not hold her | `false` |
+| `speaks` | a `[[integration.link.events]]` entry | boolean: the event may start a short turn of its own (`link-v1.md` §5) | `false` |
+
+```toml
+[integration.link]
+context = "astra/context.json"
+shares_other_players = false
+talk = true
+
+[[integration.link.tools]]
+name = "come_here"
+description = "Walk to the player"
+params = "astra/tools/come_here.json"
+result = "astra/tools/come_here.result.json"
+danger = "low"
+companion = true
+
+[[integration.link.events]]
+name = "goal_reached"
+data = "astra/events/goal_reached.json"
+speaks = true
+```
+
+All seven are in the table, so all seven are in the digest (§2.6.1): a
+changed `danger`, `stops`, `companion`, `speaks`, `talk`, `knowledge` or
+`knowledge_licence` asks the player to consent again.
 
 #### 2.6.1 The link digest
 
@@ -247,8 +315,9 @@ its catalogue entry (games-index-v1.md §2.1). The catalogue's ingest and
      before step 3, and a CRLF checkout gives the same digest as an LF one
      (vectors `crlf`, `crlf-as-lf`).
    - **No default is added** for a key the table leaves out. An absent
-     optional key (`skill`, `tools`, `triggers`, `events`) is absent, never
-     `false`, `[]` or `null`.
+     optional key (`context`, `skill`, `talk`, `tools`, `triggers`, `events`,
+     and a tool's `danger`, `stops` or `companion`, an event's `speaks`) is absent,
+     never `false`, `"high"`, `[]` or `null`.
    - Writing a default out explicitly therefore changes the digest. That
      asks the player to consent again, which is the conservative reading:
      no two implementations ever have to agree on what a default is.
@@ -263,9 +332,10 @@ its catalogue entry (games-index-v1.md §2.1). The catalogue's ingest and
 
 A GI with no `[integration.link]` table has `link: null` and no digest. The
 digest covers the table's text only. The bytes of the files it names are
-covered separately: `link.skill_digest` covers the skill file, and
-`schema_digests` covers every `params`/`data` schema. A client asks for
-consent again when any of the three changes.
+covered separately: `link.skill_digest` covers the skill file,
+`link.knowledge_digest` the knowledge folder, and `schema_digests` every
+`context`/`params`/`result`/`data` schema. A client asks for consent again
+when any of the four changes.
 
 **What asks for consent again on an update**, all of it read from the
 catalogue entry (games-index-v1.md §2.1), so a client can be tested against
@@ -275,7 +345,8 @@ two entries that differ in one member:
 |---|---|
 | `link.digest` | the `[integration.link]` table differs in any way (the rule above) |
 | `link.skill_digest` | the skill file's bytes differ |
-| `schema_digests` | a `params`/`data` schema is added, removed or differs |
+| `link.knowledge_digest` | a file of the knowledge folder is added, removed or differs (its part digest) |
+| `schema_digests` | a `context`/`params`/`result`/`data` schema is added, removed or differs |
 | `capabilities` | the list differs as a set: a capability added, removed or replaced (§2.3) |
 
 ### 2.7 `[[integration.content]]` — this GI's own animations, models, art and audio
@@ -557,7 +628,7 @@ probes, the names, the sizes and the 32 MiB budget, Stored-only types, the
 raw read, the manifest and its digests), step 10 (every GLB and `.gltf` in
 it, by the rules above), step 11 (the licence verdict on **every** GLB and
 `.gltf` in it, not only the body) and step 12's rule that every file is in
-exactly one part. Two steps have nothing to run on here: step 9 is the
+exactly one part. A GI-embedded pack whose `animpack.toml` has at least one `[[clips]]` row, every one `file = "builtin:…"`, passes step 10's animset-holds-a-clip rule (ingest-v1.md §3 step 10; golden `animset-builtin-only-in-gi`); a mixed pack still does not. Two steps have nothing to run on here: step 9 is the
 server's blocklist, which this gate does not hold, and step 12's
 parts-mismatch half compares declared part digests, which a game
 integration does not declare. A refusal **refuses the release with
@@ -766,6 +837,135 @@ Reserving the key now means a schema that specifies it later does not have
 to ask "did anyone already ship something under this name, and what did
 they mean by it."
 
+### 2.9 `${astra_accessories}` — things she can wear
+
+**Launcher 0.8.0 / Astra 0.2.9 — not in a released Astra yet.** It sits beside
+`${astra_pack_inbox}` (launcher 0.5, Astra 0.2.8: an integration's own
+animation packs, placed in the player's pack inbox); both are resolved by the
+launcher, which is told the player's user pack root by the Astra that runs it.
+
+```toml
+[[files]]
+from = "accessories/armor/**"
+to   = "${astra_accessories}/armor/"
+```
+
+- **Resolves to** `<user pack root>/accessories/`, so the example places the
+  folder at `<user pack root>/accessories/armor/`. The pack id is the folder's
+  name (`[a-z0-9._-]`, 1–64 characters, not dot-led); the game then puts an item
+  on her by `<pack>/<item>` (the bridge's `wear` / `unwear` / `outfit`, in
+  astra-bepinex's `docs/PROTOCOL.md`; the pack format is its
+  `docs/INTEGRATION-PACKS.md`).
+- **Which keys may name it:** `[[files]]` `to` only; no other table takes it.
+- **What may go in the folder:** `accessories.toml` and the `.glb` / `.vrm`
+  files it names; nothing else.
+- **Refused:** a folder the person made, or another integration placed, under
+  that name. The launcher only ever writes a folder it owns.
+- **Uninstall** removes the folder.
+- **Needs Astra 0.2.9.** A release that uses it states `min_astra = "0.2.9"` in
+  its catalogue entry ([`games-index-v1.md`](games-index-v1.md)); an older launcher
+  answers `unknown-placeholder`, so the floor keeps it from them.
+
+### 2.10 `[integration.description]` — what it gives in this game
+
+```toml
+[integration.description]
+en = "Climb ledges together: she calls out the next hold and cheers when you reach the summit."
+ru = "Лазайте вместе: она подсказывает следующую зацепку и радуется, когда вы на вершине."
+```
+
+A table of locale to string, shown on the integration's card. It is the
+author's own words for what the player gets **in this game**; it is not
+`[integration.notes]`, which is what changed in one release.
+
+- **Keys:** the same locale keys as `[integration.notes]` (the per-release
+  "what changed" table that becomes the entry's `notes`, same locale-to-string
+  shape): `^[a-z]{2}(-[A-Z]{2})?$`, for example `en`, `ru`, `pt-BR`. **`en` is required** once the table exists; a
+  client without the player's locale falls back to it.
+- **Each text:** at most 600 code points, plain text (no Markdown, no HTML); newlines allowed, no other C0 control character, DEL or bidi override/isolate (U+202A–U+202E, U+2066–U+2069). At most 32 locales.
+  Newlines are allowed; three paragraphs at most is a guideline.
+- **Write what the player gets:** features, voice commands, what she can do or
+  notice in this game. Never the generic "acts in the game", "talks about what
+  happens", "knows the game": those already show as tags from `capabilities`.
+- **Old clients ignore it**, because `[integration]` has no key check (§1).
+- **Catalogue:** ingest copies it into the entry's `description`
+  ([`games-index-v1.md`](games-index-v1.md) §2.1). `gi-probe check` refuses a
+  missing `en`, a malformed locale key and an over-long text; those rules are
+  schema rules, carried by `manifest.schema.json` (§4's goldens).
+
+### 2.11 `[[integration.third_party]]` — a mod by someone else, from its author
+
+**Launcher 0.10 (merged as `260ae9f`, not released yet) / Astra 0.2.9. Astra's own
+integrations only** (§4.1).
+
+```toml
+[[integration.third_party]]
+id = "some-mod"
+name = "Some Mod"
+author = "someone"
+license = "MIT"
+page = "https://github.com/someone/some-mod/releases/tag/v1.2.0"
+url = "https://github.com/someone/some-mod/releases/download/v1.2.0/SomeMod-1.2.0.zip"
+version = "1.2.0"
+sha256 = "<64 hex digits>"
+size = 2878615
+folder = "red4ext/plugins/SomeMod"
+keep_if_others_in = ["red4ext/plugins"]
+
+[integration.third_party.why]
+en = "Petting needs Some Mod."
+ru = "Для поглаживания нужен Some Mod."
+```
+
+A free mod by someone else that **one feature** of the integration needs: Astra in
+Cyberpunk 2077's petting needs psiberx's Codeware, and everything else in that integration
+works without it. It is never in the release zip. Whoever hands out a copy distributes it,
+so the player's machine downloads it from the author's own GitHub release, after the
+install and with the player's consent. There is no mirror, no cache, no fallback and no
+other host. When it cannot be had, the player is told and given the author's page to
+install it by hand.
+
+| key | meaning |
+|---|---|
+| `id` | `[a-z0-9._-]`, 1 to 64 characters, not dot-led; named once per manifest |
+| `name`, `author`, `version` | shown on the consent sheet |
+| `license` | the mod's licence, shown on the consent sheet; never allowlist-checked (unlike `[integration] license`) |
+| `url` | the author's release asset, exactly `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>`. Each segment is ASCII letters, digits, `.`, `_`, `+`, `-`, never `.` or `..` alone: no `%`, `?`, `#`, `@` or `:` a URL could be bent with. Otherwise `third-party-source{field, reason=not-https\|host\|path}` |
+| `page` | a page of the same repository, `https://github.com/<owner>/<repo>[/…]` (owner and repository in any letter case): where the player installs it by hand. Otherwise `third-party-source{field, reason=other-repo\|…}` |
+| `sha256`, `size` | the archive's digest (64 hex digits) and size (1 byte to 256 MiB), both checked before a byte of it is read |
+| `folder` | where the mod lives, relative to `${game_root}` and written without the placeholder. Every file of the archive lies below it, and every folder entry is on the way to it or below it (`zip-unsafe-entry{reason=outside-folder}`). No root, drive, `\`, `.` or `..` segment, or `${…}` (`path-escapes`). No two entries' folders one inside the other, and no `[[game_files]]` destination in a folder or on its way (`manifest-invalid`) |
+| `keep_if_others_in` | folders, the same rules as `folder`, where anything that is not this install's means another mod may need this one; uninstall then keeps it whole. May be empty |
+| `why` | language tag → one sentence: why the integration needs it. `en` is required. A tag is 2–3 lower-case letters, then subtags of 1–8 letters or digits (`pt-BR`, `zh-Hans`) |
+
+- **Every key is required.** The table acts, so a key it does not know is `unknown-key`, as
+  in `[integration.loader]`.
+- **Old clients ignore it** (§1): a launcher before 0.10 installs the integration without
+  the mod, and the feature that needs it stays off. A release may carry the table before
+  its players have a launcher that reads it.
+- **What the launcher does with it** (`astra-game-launcher` `src/third_party.rs` is the
+  definition):
+  - **plan:** `InstallPlan.third_party` is what the consent sheet shows beside Install
+    (what, whose, which licence, from where, why), and `present` when the folder already
+    holds the player's own copy, which is used and never downloaded or recorded;
+  - **install:** a step of its own after a successful install, so the integration works
+    whatever happens there. The launcher downloads from `url` only. Redirects may go only to
+    `objects.githubusercontent.com` or `release-assets.githubusercontent.com`, over https on
+    every hop. It verifies, unpacks the archive as the author ships it (licence files
+    included) into a temporary folder, records it in the ledger (schema 8) and moves it into
+    place. It never writes over anything. A failure leaves nothing behind and reports
+    `unavailable` with the author's page;
+  - **update:** the same `id` and `folder` is carried over whatever the digest. A new digest
+    replaces our copy, but only while every file of it is ours and unchanged. A copy the
+    player changed is left alone (`third-party-changed`);
+  - **uninstall:** the mod is kept whole while a `keep_if_others_in` folder holds anything
+    that is not this install's. Otherwise the files that still have our digest go, then the
+    folders they leave empty.
+- **No real mod in this repository.** The goldens (`testdata/games/manifests/*/third-party*`)
+  name a fictional one.
+- **Catalogue:** ingest copies nothing from the table yet. gi-probe built from launcher 0.10
+  reports `community-limit{rule=third-party}` for a community release (§4.1); gi-probe 0.9.1
+  ignores the table.
+
 ## 3. Reserved names and ids
 
 **An `[integration] id` is 1 to 100 characters of `[A-Za-z0-9._-]`**
@@ -868,9 +1068,9 @@ every other semantic rule in this document.
 A release from any repository that is not one of Astra's own
 (`astra-games-catalogue`'s `first-party.json`) is checked as
 `gi-probe check <zip> --provenance community`, and the launcher plans its
-install the same way. Five refusals apply, from four checks, and every one is read from
+install the same way. Six refusals apply, from five checks, and every one is read from
 the manifest alone. They are the launcher's, and its code is the definition:
-[`astra-game-launcher` `src/plan.rs`, `community_limits`](https://github.com/mihailinl/astra-game-launcher/blob/ede231babfc101df6c57e4a56bd4e346d233efb7/src/plan.rs#L402-L423).
+[`astra-game-launcher` `src/plan.rs`, `community_limits`](https://github.com/mihailinl/astra-game-launcher/blob/260ae9f8db67fce942c6fac15c043453ff0c6f8e/src/plan.rs#L473-L536).
 `gi-probe check` reports every one it finds. The install refuses with the
 first. Astra's own integrations are not asked.
 
@@ -881,6 +1081,7 @@ first. Astra's own integrations are not asked.
 | `community-limit{rule=launch-env}` | any `[launch] env` | none for a community release; pass what you need as a `[launch]` argument |
 | `community-limit{rule=launch-override, field}` | a Proton DLL override for a DLL that this manifest's own `[[game_files]]` does not place directly beside the program, or any value other than `native,builtin` / `n,b` | override only the proxy you place beside the program, and only with `native,builtin` |
 | `community-limit{rule=launch-arg-path, field}` | a `[launch]` argument holding a path outside `${profile}/` and `${game}/` | keep every path argument under one of the two |
+| `community-limit{rule=third-party, id}` | any `[[integration.third_party]]` entry (§2.11), launcher 0.10 and later | none for a community release: tell the player in your description which mod to install and link its page |
 
 A first-party manifest is not a template for a community one. Astra's own
 BepInEx integrations place `winhttp.dll` without `[integration.loader]`,

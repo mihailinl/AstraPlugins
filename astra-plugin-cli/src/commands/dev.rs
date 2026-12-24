@@ -86,6 +86,9 @@ pub async fn run(path: &str, daemon_addr: Option<&str>, standalone: bool) -> Res
         .await
         .map_err(|s| daemon::explain("Sideloading the plugin", s))?;
     report_status(&status);
+    for line in widgets_hint(&manifest) {
+        println!("{line}");
+    }
 
     let watch_id = if status.id.is_empty() {
         plugin_id.clone()
@@ -158,6 +161,54 @@ fn report_status(status: &daemon::PluginStatus) {
     if !status.error.is_empty() {
         println!("  Daemon reported an error: {}", status.error);
     }
+}
+
+/// Where a plugin's native widgets show while it is being written. Astra draws one only once the
+/// person put it on the bar, so a widget the author never turned on looks like a widget that does
+/// not work; and a tree Astra refuses is explained in the plugin's log, which this loop prints.
+fn widgets_hint(manifest: &toml::Value) -> Vec<String> {
+    let Some(widgets) = manifest.get("native_widgets").and_then(|w| w.as_array()) else {
+        return Vec::new();
+    };
+    let plugin = manifest
+        .get("plugin")
+        .and_then(|p| p.get("name"))
+        .and_then(|n| n.as_str())
+        .unwrap_or_default();
+    let mut lines = Vec::new();
+    let (mut bar, mut island) = (false, false);
+    for widget in widgets {
+        let name = widget
+            .get("name")
+            .and_then(|n| n.as_str())
+            .unwrap_or_default();
+        let formats: Vec<&str> = widget
+            .get("formats")
+            .and_then(|f| f.as_array())
+            .map(|f| f.iter().filter_map(|f| f.as_str()).collect())
+            .unwrap_or_default();
+        bar |= formats.iter().any(|f| f.starts_with("bar."));
+        island |= formats.iter().any(|f| f.starts_with("island."));
+        lines.push(format!(
+            "  Widget: «{name} · {plugin}» ({})",
+            formats.join(", ")
+        ));
+    }
+    let mut places = Vec::new();
+    if bar {
+        places.push("on the bar: Settings → Astra taskbar → On the bar");
+    }
+    if island {
+        places.push("on the island's Home: right-click Home → Add");
+    }
+    if !places.is_empty() {
+        lines.push(format!(
+            "  Astra draws a widget once it is placed {}. \
+             Each reload redraws it there; a tree Astra refuses is explained in the log below.",
+            places.join(", or ")
+        ));
+    }
+    lines
 }
 
 /// Fetch the log tail and print whatever is new since last time.
@@ -364,6 +415,47 @@ mod tests {
     use crate::commands::validate::reserved_key_fixtures::{
         FUTURE_ITEM, KIND_REFUSAL, dir_with, plugin_with,
     };
+
+    #[test]
+    fn a_plugin_with_widgets_is_told_where_they_show() {
+        let manifest: toml::Value = toml::from_str(
+            r#"
+[plugin]
+id = "focus"
+name = "Focus"
+
+[[native_widgets]]
+id = "timer"
+name = "Focus timer"
+formats = ["bar.m", "flyout"]
+"#,
+        )
+        .unwrap();
+        let hint = widgets_hint(&manifest);
+        assert_eq!(hint[0], "  Widget: «Focus timer · Focus» (bar.m, flyout)");
+        assert!(hint[1].contains("Settings → Astra taskbar"), "{hint:?}");
+        assert!(!hint[1].contains("island"), "{hint:?}");
+
+        let both: toml::Value = toml::from_str(
+            r#"
+[plugin]
+id = "focus"
+name = "Focus"
+
+[[native_widgets]]
+id = "focus"
+name = "Focus timer"
+formats = ["bar.m", "island.s"]
+"#,
+        )
+        .unwrap();
+        let hint = widgets_hint(&both);
+        assert!(hint[1].contains("Settings → Astra taskbar"), "{hint:?}");
+        assert!(hint[1].contains("island's Home"), "{hint:?}");
+
+        let plain: toml::Value = toml::from_str("[plugin]\nid = \"x\"\nname = \"X\"\n").unwrap();
+        assert!(widgets_hint(&plain).is_empty());
+    }
 
     /// **`dev` refuses another kind before it builds or asks the daemon
     /// anything.** An item with no `[plugin]` used to stop at "plugin.id not

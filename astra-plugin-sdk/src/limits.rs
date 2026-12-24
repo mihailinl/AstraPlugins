@@ -16,7 +16,7 @@
 //! One rule beats a per-key type table that can drift on its own.
 
 /// SHA-256 of the `spec/limits.yaml` these constants were generated from.
-pub const SPEC_SHA256: &str = "ec2dc1e63fb9cf91aa03fdcaaffcc9e7699058d41f2c12ebc1b8313efc78853b";
+pub const SPEC_SHA256: &str = "52fc7ea1404c048bb56b333142726c48a340742ff059672065f06051a4c95f33";
 
 /// Capacity of the audio channel that carries streaming-STT chunks from the
 /// daemon's voice pipeline into the plugin process, in chunks.
@@ -124,3 +124,50 @@ pub const MUSIC_SNAPSHOT_MAX_SESSIONS: u64 = 16;
 /// The widget shows ten; the AI reads fewer. Twenty leaves room without letting a
 /// provider hand back a whole catalogue page per keystroke.
 pub const MUSIC_SEARCH_MAX_ITEMS: u64 = 20;
+
+/// The largest gRPC message either end of the plugin protocol accepts, in bytes
+/// (64 MiB). The daemon decodes what a plugin sends up to this
+/// (`plugins::client::MAX_PLUGIN_MESSAGE_BYTES`), and every SDK's capability
+/// server receives what the daemon sends up to this. Must stay well above
+/// `plugin_image_request_max_bytes`: the pictures are not the whole request.
+pub const PLUGIN_MAX_MESSAGE_BYTES: u64 = 67_108_864;
+
+/// The most picture bytes the daemon puts in one `AiComplete` request, in bytes
+/// (20 MiB). The newest pictures of the conversation are kept within it, and the
+/// message text notes one that was left out
+/// (`plugins::capability_bridge::PLUGIN_IMAGE_REQUEST_MAX_BYTES`).
+pub const PLUGIN_IMAGE_REQUEST_MAX_BYTES: u64 = 20_971_520;
+
+/// The longest text one `host.speak()` may carry, in characters (Unicode scalar
+/// values, about twenty seconds spoken). A longer text is REFUSED with
+/// `BAD_ARGUMENTS`, never cut short (`plugins::speech::SPEAK_TEXT_MAX_CHARS`).
+/// A plugin's speaking time is budgeted in characters on top of this, so a
+/// backlog never holds the person's own reply past the speech queue's wait limit.
+pub const SPEAK_TEXT_MAX_CHARS: u64 = 300;
+
+/// The most pictures one tool call is handed: `generate_image` editing what the
+/// person attached, and a plugin tool that declared `wants_attachments`
+/// (`PluginCallToolRequest.attachments`). The newest are kept, within
+/// `plugin_image_request_max_bytes`, and a picture left out is counted, never
+/// dropped in silence (`ai::turn_attachments::MAX_IMAGES`).
+pub const IMAGE_INPUT_MAX_IMAGES: u64 = 4;
+
+/// The most settings one `host.requestSettingsChange()` may ask for, each path
+/// once. All of them change or none (`ai::tools::settings_tools::MAX_CHANGES`,
+/// the assistant's own bound).
+pub const SETTINGS_CHANGE_MAX_CHANGES: u64 = 8;
+
+/// The longest reason one `host.requestSettingsChange()` may give the person, in
+/// characters: it is shown on the card whole, so a longer one is REFUSED, never
+/// cut (`plugins::settings_request::REASON_MAX_CHARS`).
+pub const SETTINGS_CHANGE_REASON_MAX_CHARS: u64 = 140;
+
+/// The most JSON one `host.proposeCommand()` may carry, in bytes (1 MiB): a
+/// Workshop command artefact's own bound, past which it is REFUSED with
+/// `too_large` (`plugins::command_proposal::MAX_BYTES`).
+pub const PROPOSE_COMMAND_MAX_BYTES: u64 = 1_048_576;
+
+/// The longest reason one `host.proposeCommand()` may give the person, in
+/// characters: it is shown on the card whole, so a longer one is REFUSED, never
+/// cut (`plugins::command_proposal::REASON_MAX_CHARS`).
+pub const PROPOSE_COMMAND_REASON_MAX_CHARS: u64 = 140;

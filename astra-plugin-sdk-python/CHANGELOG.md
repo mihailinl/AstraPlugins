@@ -15,6 +15,285 @@ than two minors and one quarter; a deprecation note names its replacement; and a
 what replaced it. Deprecations live under `### Deprecated`, with the release they
 are removable in.
 
+## [0.6.7] — unreleased
+
+Nothing yet. The version is open so that the next change has an entry to land under: couplings C4
+wants each CHANGELOG's newest entry to be the version its manifest names.
+
+## [0.6.6] — 2026-12-18
+
+### Added
+
+- **Model hints: `max_output_tokens` and `reasoning_efforts`, and an opt-in to `max_tokens` 0**
+  (Astra's `PluginAiModelHints` fields 4 and 5, `PluginRegisterRequest.max_tokens_zero_is_default`).
+  `AiModelHints.max_output_tokens` is the most the model writes in one reply; Astra never asks for
+  more. `reasoning_efforts` lists the levels the person can pick for it, in the words
+  `AiCompleteRequest.reasoning_effort` carries (`REASONING_EFFORTS`: `"off"`, `"low"`, `"medium"`,
+  `"high"`, `"max"`); a model that cannot reason lists just `"off"`, and none listed leaves it to
+  Astra, which decides from the model's name as before. The words go on the wire as written: Astra
+  reads them case-insensitively and takes a provider's spelling as the nearest level (`"none"`,
+  `"minimal"`, `"xhigh"`), and `astra-plugin test` fails on a word it would ignore. A new method,
+  `Plugin.ai_max_tokens_zero_is_default()`, `False` by default: a plugin whose `ai_complete` leaves
+  `max_tokens` out of the upstream request when it is `0` returns `True`, and is then sent `0`
+  ("use your provider's default limit") instead of 4096 when the person set no limit, so a long
+  reply (a whole file written through a tool call) is no longer cut at 4096 tokens. The SDK never
+  opts in for you, so a plugin that forwards `max_tokens` as it is keeps receiving a number; an
+  OpenAI-style API answers `max_tokens: 0` with a 400. Only `True` itself opts in, and an
+  `async def` override is awaited first: a coroutine is truthy, so `async def …: return False`
+  read as-is would have opted in. `HostClientBootstrap.register` takes it as the keyword
+  `max_tokens_zero_is_default`.
+  Read by no Astra release yet: the change is on Astra's `main` and ships with its next
+  release. An Astra that predates the three fields
+  ignores them and keeps sending 4096.
+- **Native widgets** (`[capabilities] native_widgets`, `[[native_widgets]]`): widgets Astra
+  draws on its taskbar and island from trees of GPUI's building blocks, with clicks and wheel
+  turns coming back. `astra_plugin_sdk.native_widget`: `div`, `text`, `img`, `icon`, `canvas`,
+  `progress`, `clock`, the style methods with GPUI's names, `relative`, `linear_gradient`,
+  `Widget` and `NativeWidgetPublisher`; `Plugin.native_widgets` (publish the whole set) and the
+  `native_widget_action(action)` hook; harness `native_widgets()` / `native_widget_action(...)`.
+  One tree is written the same way by all three SDKs
+  (`testdata/native-widget/kitchen-sink.json`). Formats: `bar.s` / `bar.m` / `bar.l` (the taskbar), `island.s` / `island.m` / `island.l` (2 × 2, 4 × 2 and 4 × 4 cells of the island's Home grid) and `flyout`. Astra reads the trees from its `main`, in no Astra release yet; they ship with its next release.
+- **`AstraEvent.character_wardrobe_changed`** (`CharacterWardrobeChangedEvent`, field 58): the
+  worn character's wardrobe moved. A doorbell like `character_library_changed`: a plugin gets the
+  `generation` alone (`0` means "refetch"), never a part, outfit or garment name. No typed hook;
+  it reaches `on_event` as `character_wardrobe_changed`. Astra `9c4080508`, on Astra's `main`, in
+  no Astra release yet.
+
+### Changed (Astra `28c5682b3` — #782, no SDK change needed)
+
+**The snapshot and `core_state` are from Astra 0.2.9.** On 0.2.8 the stream starts
+silent — wait for events — and `core_state` is absent (it reads as `""`). A plugin that
+needs the snapshot can set `min_astra_version = "0.2.9"`.
+
+- **A subscription opens with what is true now.** `subscribe_events` used to say
+  nothing until something changed, so a plugin waiting for "the core is ready and
+  Astra is unlocked" waited for ever: with the microphone idle nothing changes,
+  and without a passcode `lock_state_changed` never comes. It now begins with a
+  snapshot — first `lock_state_changed` (`locked`, `passcode_set`), then
+  `state_changed` with `previous` **equal to** `current` — and begins with one
+  again after every reconnect. The snapshot passes the same filters as a live
+  event: the granted `types`, the plugin's own filter and the lock filter, so
+  while Astra is locked only the lock event arrives. **A `state_changed` whose
+  two states are equal is not a transition**, and `on_state_changed` now runs
+  once at start: a handler that acts on every call acts on the snapshot too.
+  `lock_state_changed` has no typed hook and reaches `on_event`.
+- **`get_daemon_info().core_state` (field 5) is the voice core's state**, in
+  `state_changed`'s words: `stopped`, `ready`, `listening`, `capturing`,
+  `processing`, `speaking`, `error`. It is empty unless the plugin is granted
+  `state_changed` in its `subscribe_events` types, and empty while Astra is
+  locked — the stream's own rule. `state` is the daemon process and is always
+  `"running"`; it never was the voice core's, and a plugin that read it as such
+  now finds `running` for ever.
+- **`ready` is not "idle".** While the microphone is on and waiting, the core is
+  in `listening`: Astra starts in `ready` and moves to `listening` when its
+  microphone opens, so a plugin that waits for `ready` to mean "idle, waiting
+  for the user" is waiting for the wrong word. This is not new in #782 — Astra
+  0.2.8 already behaves so — and is written down now because the snapshot hands
+  a plugin the core's state the moment it subscribes.
+- Documented in [`docs/en/3-reference/permissions.md`](../docs/en/3-reference/permissions.md),
+  the SDK pages and the docstrings of `get_daemon_info`, `subscribe_events` and
+  `on_state_changed`.
+
+## [0.6.5] — 2026-11-14
+
+**What the powers do, as Astra's `main` enforces them (Astra PR #190, 2026-11-14).** `fire_trigger` fires only the calling plugin's own triggers, a bare name meaning its own `plugin__<id>__<name>`, and a built-in type (`text`, `hotkey`, `reminder`, `calendar_event`, `schedule`, `random_result`) or another plugin's trigger is refused; a command offered with `propose_commands` and kept never runs at the person's own full trust — Astra asks before each dangerous action it takes, and its AI steps are not trusted automation; `request_settings_change` cannot ask for `ai.system_prompt`, and its card shows every value whole, a value over 2,000 characters being refused before any card. The protocol itself did not change in that PR.
+
+### Added
+
+- `HostClient.get_ai_settings()` — the user's chat provider, model and endpoint
+  (`PluginAiSettings`: `provider`, `model`, `api_base_url`, `is_loopback`), never
+  a key. Needs the new `read_ai_settings` permission. For a plugin that calls the
+  user's model itself, so it never reads Astra's files for it. An Astra older
+  than the call answers `UNIMPLEMENTED`. `testing.RecordingHost.ai_settings`
+  sets what the recording host answers; the wire mock answers a loopback Ollama.
+  Additive: Python has no `Host` base class to implement, only the concrete
+  `HostClient`, so a new method on it breaks no existing code.
+- **An AI provider's model list is asked for again, with hints.** Astra (from
+  `17587566b`) calls `AiGetModels` when the plugin starts and on the AI page's
+  refresh, and offers the list in its model picker; the chosen model arrives on
+  `AiCompleteRequest.model` (`""` = `default_model`). New: `AiModelHints`
+  (`tool_loading` `""`/`"all"`, `accepts_images`, `context_window`),
+  `AiModelInfo.hints`, `AiModelList(models, default_model, provider_hints)` and
+  `AiImage` — the pictures on the new `AiMessage.images`. `ai_get_models` may
+  return an `AiModelList`, the `(models, default_model)` tuple it always took,
+  or a `(models, default_model, provider_hints)` triple; existing plugins are
+  unaffected. **Hints change only Astra's turns on that model, and only in a
+  daemon built with the `plugin-provider-slots` feature.** `testing.Harness`
+  gained `ai_models()`.
+- **The capability server receives messages up to
+  `limits.PLUGIN_MAX_MESSAGE_BYTES` (64 MiB)** (`grpc.max_receive_message_length`),
+  where gRPC's default was 4 MiB: a model whose hints say `accepts_images` is
+  sent up to `limits.PLUGIN_IMAGE_REQUEST_MAX_BYTES` (20 MiB) of pictures in one
+  `AiComplete`, which the default would refuse as `RESOURCE_EXHAUSTED`.
+- **A plugin can speak in Astra's voice** (Astra `d6fc58808`):
+  `HostClient.speak(text)` → `PluginSpeakResponse`, whose `outcome` is
+  `PLUGIN_SPEECH_OUTCOME_SPOKEN`, `…_STOPPED` (silence was asked for — **not an
+  error**) or `…_NOT_SPOKEN` with `error` (a `PluginError`) saying why:
+  `PLUGIN_ERROR_BAD_ARGUMENTS` (empty, or longer than
+  `limits.SPEAK_TEXT_MAX_CHARS` = 300 characters — refused, never cut),
+  `PLUGIN_ERROR_RATE_LIMITED` with `retry_after_ms` (450 characters of airtime
+  at once, then 3 a second, each call costing at least 20), `PLUGIN_ERROR_UNAVAILABLE` (voice off, Astra
+  locked, no voice). The call lasts as long as the speech.
+  `HostClient.stop_speaking()` stops everything this plugin queued. Both need
+  the new **`speak`** permission — **high-risk**, its own consent checkbox, not
+  refused to a local import — and `speak` also an account that opens Astra and
+  the person's reply voice on. The SDK checks no limit itself.
+- **`HostClient.get_user_identity()`** → `PluginUserIdentity` (`install_id`,
+  `signed_in`, `authorized`, `account_id`): pseudonyms for this installation and
+  the signed-in account, made for this plugin alone — never the account's own
+  id, a name, an email or a hardware serial. Needs the new `read_user_identity`
+  permission (not high-risk, not refused to a local import). An Astra older than
+  any of the three answers `UNIMPLEMENTED`. Additive, as `get_ai_settings` was.
+- Testing: `RecordingHost.speak_response` (heard by default),
+  `RecordingHost.user_identity`, `spoken()` and `stop_count()`; the wire mock's
+  `MockDaemon.speak_response` / `user_identity`, `spoken()` and `stop_count()`,
+  and denying `Speak` on it refuses `StopSpeaking` too, as the daemon does.
+- **A tool can receive the pictures the person attached** (Astra `4b5d3081f`;
+  **in no Astra release yet** — the daemon sends them only when built with the
+  `plugin-provider-slots` build feature). A tool declares it with
+  `@tool("…", wants_attachments=True)` (keyword-only, default `False`) or
+  `ToolDef(..., wants_attachments=True)` — sent as
+  `PluginToolDef.wants_attachments` in `ListTools` — and its handler reads
+  `astra_plugin_sdk.current_attachments()` → `list[AiImage]` (`mime_type`,
+  `data`, `filename`): the pictures on the new
+  `PluginCallToolRequest.attachments`, beside `current_invocation()`; an empty
+  list everywhere else. Astra sends them only to a tool that declared the flag,
+  of a plugin granted the new permission **`receive_attachments`** —
+  **high-risk**, its own consent checkbox, not refused to a local import — on a
+  call made while answering a message the person sent in a conversation; only
+  that message's pictures, at most `limits.IMAGE_INPUT_MAX_IMAGES` (4, new in
+  `spec/limits.yaml`) and 20 MiB, the newest kept, each under its bare file
+  name. When some were not sent, the model is told, after the result; the
+  plugin just gets fewer. Today Astra's chat composer scales every attached
+  picture to at most 768 px JPEG, keeping the original file name. Testing:
+  `Harness.call_tool(name, conversation_id, attachments, **args)` (the
+  `_conversation_id` / `_attachments` parameters) and `WireHarness.call_tool`
+  with the same two. Additive: every existing `@tool` and `ToolDef` is
+  unchanged.
+- **A plugin can draw pictures: the `image_provider` capability** (Astra
+  `21790d761`, branch `feat/plugin-api-gaps`; **in no Astra release yet** — the
+  daemon asks only when built with the `plugin-provider-slots` build feature).
+  Override `image_generate(self, request)` (`ImageGenerate`, the required hook)
+  and, optionally, `image_get_models(self)` (`ImageGetModels`; un-overridden it
+  answers `UNIMPLEMENTED`, "no list"). New: `ImageRequest` (`prompt`,
+  `aspect_ratio`, `model`, `input_images: list[AiImage]`), `ImageResponse`
+  (`ImageResponse.drawn(data, mime_type="", caption="")` — the type read from
+  the bytes by `image_mime_type` when omitted — and
+  `ImageResponse.refuse(code, message, retry_after_secs=0)`, which checks the
+  code), `ImageErrorCode` (`QUOTA`, `RATE_LIMITED`, `NOT_CONFIGURED`,
+  `UNAVAILABLE`, `REFUSED`), `ImageModelInfo(id, name,
+  accepts_input_images=False)`, `ImageModelList(models, default_model)` and
+  `IMAGE_ASPECT_RATIOS`. `image_generate` may also return the picture's bytes;
+  `image_get_models` may return the `(models, default_model)` tuple. A refusal
+  is an answer in `error_code`, as `web_search`'s is: `REFUSED` (the prompt was
+  declined) ends the call, the other four let Astra try the person's own image
+  provider; raising is a status, which Astra reads as a broken plugin. Astra
+  asks for ONE picture per call, checks it by its bytes (PNG, JPEG or WEBP),
+  and sends `input_images` only to a model the list marks
+  `accepts_input_images`. A plugin that overrides `image_generate` registers
+  `image_provider` when no manifest list is passed. Testing:
+  `Harness.image_generate(prompt, aspect_ratio=…, model=…, input_images=…)` and
+  `Harness.image_models()`. Additive. Guide: `docs/en/image-provider-plugins.md`.
+
+- **A plugin can ask the person to change a setting** (Astra `8c36a7033`,
+  branch `feat/plugin-api-gaps`; **in no Astra release yet** — an Astra built
+  with the `plugin-requests` build feature takes requests, a newer one without it
+  answers `REFUSED` with the code `not_compiled`, and an older one fails the call
+  with `UNIMPLEMENTED`):
+  `HostClient.request_settings_change(changes, reason)` →
+  `PluginSettingsChangeResponse`. `changes` is `{path: value}` or `(path, value)`
+  pairs, each value any JSON value, serialised into `value_json` by the new
+  `host_client.settings_change_request(changes, reason)` — a value JSON cannot
+  hold (`NaN`, infinity, an object `json` cannot encode) raises before anything
+  is sent. Only the settings the assistant itself may change can be asked for;
+  the person sees a card naming the plugin, each setting as it is and as it
+  would be, and `reason`, and all of them change or none. `outcome` is
+  `PLUGIN_SETTINGS_CHANGE_OUTCOME_APPLIED`, `…_UNCHANGED` (nobody was asked),
+  `…_DECLINED` (now, or before — do not ask again unasked), `…_TIMED_OUT`, or
+  `…_REFUSED` with `code` (`not_compiled`, `locked`, `invalid`, `too_many`,
+  `reason_too_long`, `busy`, `rate_limited`, `not_assistant_editable`,
+  `invalid_value`, `unknown_choice`, `needs_api_key`, `needs_stt_provider`,
+  `provider_unreachable`, `stale`, `stopped`, `write_refused`), `refused_path`
+  and `error` — `retry_after_ms` with `rate_limited` (a burst of two requests, then
+  one every two minutes). The current values are never returned. **The call
+  lasts until the person answers or the card expires** (Astra's confirmation
+  timeout, at least 30 s, 120 s by default); the SDK puts no deadline on it. At
+  most `limits.SETTINGS_CHANGE_MAX_CHANGES` (8) changes and a reason of
+  `limits.SETTINGS_CHANGE_REASON_MAX_CHARS` (140) characters, both new rows of
+  `spec/limits.yaml` — the SDK checks neither; the daemon is the authority,
+  refuses past them and never cuts. Needs the new **`request_settings_change`**
+  permission (not high-risk, not refused to a local import: each request is a
+  card the person answers) and an account that opens Astra. Testing:
+  `RecordingHost.settings_change_response` (applied by default) and
+  `settings_change_requests()`; `MockDaemon.settings_change_response` and
+  `settings_change_requests()`. Additive.
+
+- **A plugin can offer the person a command to keep** (Astra `c42d091b2`, branch
+  `feat/plugin-api-gaps`; **in no Astra release yet** — an Astra built with the
+  `plugin-requests` build feature takes offers, a newer one without it answers
+  `REFUSED` with the code `not_compiled`, and an older one fails the call with
+  `UNIMPLEMENTED`): `HostClient.propose_command(key, command, reason)` →
+  `PluginProposeCommandResponse`. `command` is ONE portable command — a dict,
+  serialised compactly by the new `host_client.propose_command_request(..)` (a
+  value JSON cannot hold, `NaN` or infinity, raises before anything is sent), or
+  a str that is already its JSON, sent as it is. The daemon reads it with the
+  Workshop's own reader and allows Astra's built-in actions and triggers and
+  this plugin's own — never another plugin's (`foreign_plugin`); `key` is the
+  plugin's own name for it (1-64 of `a-z A-Z 0-9 . _ -`), and the same key
+  offered again updates the same command. The person keeps it only from Astra's
+  Workshop sheet — every trigger and step shown, an Enable switch. `outcome` is
+  `PLUGIN_PROPOSE_COMMAND_OUTCOME_SAVED` (with `enabled`: whether the command is
+  on after it was kept), `…_UNCHANGED` (what is kept under the key came from
+  this very offer, also after the person edited it; nobody was asked),
+  `…_DECLINED` (now, or this very command before, until Astra restarts — record
+  it and do not offer it again unasked), `…_TIMED_OUT`, or `…_REFUSED` with
+  `code` (`not_compiled`, `locked`, `invalid_key`, `reason_too_long`,
+  `too_large`, `invalid_command`, `foreign_plugin`, `busy`, `rate_limited`,
+  `stopped`, `stale`, `write_refused`) and `error` — `retry_after_ms` with
+  `rate_limited` (a burst of two offers, then one every two minutes). **The call
+  lasts until the person answers or the card expires**; the SDK puts no deadline
+  on it. Offer one command at a time: a second offer while one waits is `busy`.
+  At most `limits.PROPOSE_COMMAND_MAX_BYTES` (1 MiB) of JSON and a reason of
+  `limits.PROPOSE_COMMAND_REASON_MAX_CHARS` (140) characters, both new rows of
+  `spec/limits.yaml` — the SDK checks neither. Needs the new
+  **`propose_commands`** permission (**high-risk**: its own consent checkbox,
+  because a kept command runs later, on its triggers, never at the person's own full trust: Astra asks before each dangerous action it takes (a shell command, say); not refused
+  to a local import) and an account that opens Astra. New helper
+  **`commands_from_astra_file(text)`** (exported from `astra_plugin_sdk`) → a
+  list of dicts: the commands of a `.astra` file Astra exported
+  (`"astra-commands"` or `"astra-group"`, `version` a number), each without
+  `source_id` and the portable command's local members; any other shape raises
+  `ValueError`. Held to `testdata/astra-file/vectors.json`, shared with the Rust
+  and TypeScript SDKs (`tests/test_command_offer.py`). Testing:
+  `RecordingHost.command_offer_response` (saved and switched on by default) and
+  `command_offers()`; `MockDaemon.command_offer_response` and
+  `command_offers()`. Additive.
+### Changed (Astra `d6fc58808`, no SDK change needed)
+
+- **`auth_changed` is narrowed.** A plugin granted the event used to receive the
+  account's own id, the person's display name and their plan. It now gets
+  `authenticated`, `authorized`, `timestamp` and `account_id` — this plugin's
+  pseudonym for the account, the value `get_user_identity()` answers, and `""`
+  unless the plugin holds `read_user_identity` and the account opens Astra.
+  `user_id` and `user_name` arrive as `null` and `subscription_tier` as `""`,
+  so a parser written for the old shape keeps parsing; none carries a value.
+
+### Deprecated
+
+- **`DaemonClient`**, removable in **0.8.0** at the earliest: constructing one
+  now emits a `DeprecationWarning`. It has done nothing since SDK 0.5.0 — Astra
+  accepts a plugin's session token on `PluginHostService` only, so every call it
+  makes is refused. Use `self.host`: `send_chat_message`, `speak`,
+  `subscribe_events`, `get_user_identity`. Nothing is removed; the SDK still
+  builds `self.daemon` for a `client` plugin and silences its own construction's
+  warning (and only that one).
+
+### Un-deprecated
+
+- `ai_get_models` — called "deprecated" because no daemon asked. Astra asks
+  now; the hook stays (the dict form of its models is still the deprecated
+  `dict`-for-a-dataclass path, removable from 0.7.0).
+
 ## [0.6.4] — 2026-10-24
 
 Generated code only: the protocol slice is re-synced with Astra's

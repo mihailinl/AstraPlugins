@@ -112,8 +112,8 @@ a repository and a tag, so there is no credential to store and none to leak.
 
 ## What the permission gate does
 
-The daemon enforces `[permissions]` at one place: `require_permission`, on six
-of the ten `PluginHostService` RPCs. The other four — `Register`,
+The daemon enforces `[permissions]` at one place: `require_permission`, on twelve
+of the sixteen `PluginHostService` RPCs. The other four — `Register`,
 `GetPluginSelfConfig`, `PluginLog` and `GetDaemonInfo` — are **always allowed**
 and run no permission check at all; they are `(…, None)` in the daemon's
 `HOST_RPC_PERMISSIONS` table and there is no `require_permission` call in their
@@ -145,10 +145,19 @@ its own permissions by editing its own `plugin.toml` between restarts, up to the
 whole vocabulary. That is one more reason Developer Mode is a developer tool and
 not an install path.
 
-Five permissions are high-risk and each gets its own consent checkbox:
+Eight permissions are high-risk and each gets its own consent checkbox:
 `send_chat_message`, `push_to_ui`, `set_theme_contribution`, `dom_access`,
-`client`. `dom_access` gets a second screen. Details, including how to write a
+`client`, `speak`, `receive_attachments`, `propose_commands`. `dom_access` gets a second screen. Details, including how to write a
 `reason` that is worth reading: [permissions](../3-reference/permissions.md).
+
+A `dom_access` script can also run **trusted**: Astra then does not ask the
+person in a system dialog about each action the page takes. Only a release
+installed from the Registry, from a `verified` or `astra_team` publisher and
+marked reviewed by moderators, gets it, and only while the `ui/` files the
+window loads are the reviewed bytes. If the window loads a changed, unlisted or
+unreadable `ui/` file, it asks before privileged actions until the page is
+reloaded. A file the page never requests changes nothing, and a missing file is
+just a 404.
 
 ## Where a plugin came from decides its ceiling
 

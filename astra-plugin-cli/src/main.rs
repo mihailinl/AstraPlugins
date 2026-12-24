@@ -21,6 +21,17 @@
 //! credential, and calls no service: the token is public text in a file, and
 //! the panel is a page `publish` opens in the author's own browser.
 //!
+//! **Amended 2026-12-01, the agent key (contract 6.46.0, ID-78).** From this
+//! version the last sentence holds with one exception, and only when the user
+//! asks for it with `--agent-key`, the key in `ASTRA_AGENT_KEY` or on stdin.
+//! Then, and only then, it calls two services: minice-id, to
+//! exchange the key for an access token of at most five minutes, and the
+//! plugins service, to do one of the two things a key can do — mint a binding
+//! (`init-ci --agent-key`) or submit a release (`publish --agent-key`). It
+//! still stores nothing: no key file, no token cache, no login. Both calls and
+//! the key's handling are `src/agent_key.rs`, and C26 now holds the HTTP client to
+//! that one file. Without a key, everything above is still exactly true.
+//!
 //! # `--json` and exit codes
 //!
 //! Every subcommand takes `--json` and prints exactly one document. Exit codes
@@ -32,10 +43,13 @@
 //! so every `tracing` event this CLI and its dependencies emitted went nowhere.
 //! `main` installs one.
 
+mod agent_key;
 mod binding;
 mod bundle;
 mod commands;
 mod daemon;
+mod git;
+mod github;
 mod locales;
 mod output;
 mod panel;
@@ -112,8 +126,8 @@ enum Commands {
         ui: String,
 
         /// Capabilities (comma-separated: tools, tts, stt, wakeword, ai_provider, web_search,
-        /// music_provider, client, actions, triggers, ui_contributions, event_handlers,
-        /// dom_access).
+        /// image_provider, music_provider, client, actions, triggers, ui_contributions,
+        /// event_handlers, dom_access, native_widgets).
         /// Overrides whatever --template implies.
         #[arg(short, long, alias = "caps")]
         capabilities: Option<String>,
@@ -152,7 +166,7 @@ enum Commands {
         #[arg(short, long)]
         output: Option<String>,
 
-        /// Platform this bundle is for: linux-x64, windows-x64, or noarch.
+        /// Platform this bundle is for: linux-x64, windows-x64, macos-arm64, or noarch.
         /// Defaults to the host for native plugins and noarch for
         /// TypeScript/Python.
         #[arg(long)]
@@ -289,27 +303,37 @@ enum Commands {
         tag: Option<String>,
     },
 
-    /// Write .github/workflows/release.yml, pinned to a commit of the Astra
-    /// reusable workflow. Re-run it to upgrade the pin; it keeps your inputs.
+    /// Write .github/workflows/release.yml: a short workflow you own that builds
+    /// and releases on a tag. --reusable writes a pinned caller of the Astra
+    /// reusable workflow instead.
     InitCi {
         /// Path to plugin directory (default: current directory)
         #[arg(default_value = ".")]
         path: String,
 
-        /// A 40-hex commit to pin (used verbatim, no network), or a ref name
-        /// to resolve. Default: the released workflow tag, else the default
-        /// branch head.
+        /// Implies --reusable: a 40-hex commit to pin (used verbatim, no
+        /// network), or a ref name to resolve. Default: the released workflow
+        /// tag, else the default branch head.
         #[arg(long = "ref")]
         workflow_ref: Option<String>,
 
-        /// Set the linux-packages input, e.g. "libasound2-dev pkg-config".
-        /// Omitted, an existing file's value is kept.
+        /// Set the extra apt packages the Linux build needs, e.g.
+        /// "libasound2-dev pkg-config". With --reusable, omitted, an existing
+        /// file's value is kept.
         #[arg(long)]
         linux_packages: Option<String>,
 
-        /// Never touch the network: keep the pin already in the file.
+        /// Implies --reusable: never touch the network, keep the pin already
+        /// in the file.
         #[arg(long)]
         offline: bool,
+
+        /// Write the caller of the Astra reusable workflow, pinned to a commit
+        /// of it, instead of a workflow you own. Re-run it to upgrade the pin;
+        /// it keeps your inputs. A file that already calls the reusable
+        /// workflow stays that way on a re-run without this flag.
+        #[arg(long, conflicts_with_all = ["binding", "agent_key"])]
+        reusable: bool,
 
         /// Write `astra-binding: <TOKEN>` as the first line of the repository
         /// root's `.well-known/astra-plugin-owner`, removing every earlier
@@ -317,6 +341,14 @@ enum Commands {
         /// panel minted. No network.
         #[arg(long, value_name = "TOKEN", conflicts_with_all = ["workflow_ref", "linux_packages", "offline"])]
         binding: Option<String>,
+
+        /// Mint the binding token with an agent key, for the `origin`
+        /// repository, and write its line as `--binding` would. Takes no value:
+        /// the key comes from ASTRA_AGENT_KEY, else one line of stdin. Calls
+        /// minice-id and the plugins service (ASTRA_ID_URL, ASTRA_PLUGINS_URL
+        /// override them).
+        #[arg(long, conflicts_with_all = ["workflow_ref", "linux_packages", "offline", "binding"])]
+        agent_key: bool,
     },
 
     /// Set the version in plugin.toml and every other manifest at once
@@ -334,13 +366,16 @@ enum Commands {
         allow_downgrade: bool,
     },
 
-    /// Get a release listed: preflight it, or open the panel's submission page.
+    /// Release this version and submit it: check, tag, wait, submit.
     ///
-    /// Uploads nothing and holds no credential — the registry reads the
-    /// attested bundles off your GitHub Release and verifies every one of them
-    /// from scratch, so a submission carries only your repository and a tag.
-    /// You submit it in the panel, signed in to the Minice account the
-    /// repository is bound to.
+    /// Runs the local checks, tags HEAD and pushes that one tag if origin does
+    /// not have it (it asks first), waits for your workflow's GitHub Release,
+    /// then opens the panel's submission page. It commits nothing, pushes no
+    /// branch and never moves a tag; run it again to resume. It uploads no
+    /// bundle: the registry reads them off your GitHub Release and verifies
+    /// each one. You submit in the panel, signed in to the Minice account the
+    /// repository is bound to — or, with an agent key, the CLI submits for you
+    /// and holds the key only for the run.
     Publish {
         /// Path to plugin directory (default: current directory)
         #[arg(default_value = ".")]
@@ -351,12 +386,6 @@ enum Commands {
         #[arg(long)]
         dry_run: bool,
 
-        /// No longer needed, and removed in the next minor release: the
-        /// registry detects a new tag by itself. Prints that, then opens the
-        /// same submission page.
-        #[arg(long)]
-        notify: bool,
-
         /// Source repository as `owner/name`. Default: the `origin` remote.
         #[arg(long)]
         repo: Option<String>,
@@ -365,9 +394,30 @@ enum Commands {
         #[arg(long)]
         tag: Option<String>,
 
-        /// Print the URL and do not open a browser.
+        /// Only print the submission page's URL: no checks, no tag, no push,
+        /// no wait, no browser.
         #[arg(long)]
         print_url: bool,
+
+        /// Tag and push without asking. Needed where there is no terminal.
+        #[arg(long)]
+        yes: bool,
+
+        /// Do not wait for the GitHub Release; go to the submission at once.
+        #[arg(long)]
+        no_wait: bool,
+
+        /// Minutes to wait for the GitHub Release.
+        #[arg(long, default_value_t = 30, value_name = "MINUTES")]
+        timeout: u64,
+
+        /// Submit the release with an agent key instead of opening the panel.
+        /// Takes no value: the key comes from ASTRA_AGENT_KEY, else one line of
+        /// stdin; the variable alone never submits. Calls minice-id and the
+        /// plugins service (ASTRA_ID_URL, ASTRA_PLUGINS_URL override them).
+        /// --dry-run still wins: no network.
+        #[arg(long, conflicts_with = "print_url")]
+        agent_key: bool,
     },
 
     /// Generate the OPTIONAL Ed25519 keypair `astra-plugin sign` uses.
@@ -467,6 +517,13 @@ enum LocaleCommands {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // Before clap: clap's "unexpected value '…'" and publish's "Invalid path:
+    // …" both print the argument back, and an agent key typed into argv must
+    // not be printed a second time. Exit 2, a bad command line.
+    if agent_key::argv_holds_key(std::env::args_os().skip(1)) {
+        eprintln!("Error: {}", agent_key::KEY_IN_ARGV);
+        return ExitCode::from(2);
+    }
     let cli = Cli::parse();
     output::set_json(cli.json);
     init_tracing();
@@ -490,11 +547,32 @@ async fn main() -> ExitCode {
 /// `--json` exists — a trace line on stdout corrupts the document.
 fn init_tracing() {
     use tracing_subscriber::EnvFilter;
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
+        .finish()
+        .with(tracing_subscriber::filter::filter_fn(|meta| {
+            !hides_secrets(meta.target(), *meta.level())
+        }))
         .try_init();
+}
+
+/// The HTTP stack's DEBUG and TRACE events, which no `RUST_LOG` turns on.
+///
+/// `ureq_proto` at TRACE prints every byte it writes and reads, 16 to a row,
+/// ASCII beside the hex — the agent key in the exchange's form body, the
+/// access token in the `Authorization` header. ID-78 forbids the key in a log,
+/// and a `RUST_LOG=trace` a user pastes into a bug report is a log. A
+/// directive in `RUST_LOG` cannot re-enable them: this filter sits beside the
+/// env filter, and both must say yes.
+fn hides_secrets(target: &str, level: tracing::Level) -> bool {
+    let wire = ["ureq", "ureq_proto", "rustls"]
+        .iter()
+        .any(|c| target == *c || target.starts_with(&format!("{c}::")));
+    wire && level > tracing::Level::INFO
 }
 
 async fn dispatch(cli: Cli) -> Result<Verdict> {
@@ -593,9 +671,9 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
             // attaches Rejected as a context *object*, which `anyhow`'s
             // `chain()` does not yield, so the classification would be
             // invisible to `code_for`.
-            Err(e) if std::path::Path::new(&file).is_file() => Err(output::Rejected::err(
-                format!("the bundle did not verify: {e:#}"),
-            )),
+            Err(e) if std::path::Path::new(&file).is_file() => Err(output::Rejected::err(format!(
+                "the bundle did not verify: {e:#}"
+            ))),
             Err(e) => Err(e),
         },
         Commands::Test {
@@ -648,26 +726,34 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
             // The command an author runs before they publish, so it is the one
             // that answers for the registry's rules while a rename is free.
             gate: commands::validate::Gate::Check,
+            emit: true,
         }),
         Commands::InitCi {
             path,
             workflow_ref,
             linux_packages,
             offline,
+            reusable,
             binding,
+            agent_key,
         } => {
-            commands::init_ci::run(commands::init_ci::InitCiOptions {
+            let minted = commands::init_ci::run(commands::init_ci::InitCiOptions {
                 path: &path,
                 workflow_ref: workflow_ref.as_deref(),
                 linux_packages: linux_packages.as_deref(),
                 offline,
                 binding: binding.as_deref(),
+                agent_key,
+                reusable,
             })?;
-            output::emit(
-                "init-ci",
-                &Verdict::Pass,
-                serde_json::json!({ "path": path, "binding": binding.is_some() }),
-            );
+            let mut doc = serde_json::json!({
+                "path": path,
+                "binding": binding.is_some() || minted.is_some(),
+            });
+            if let Some(minted) = minted {
+                doc["minted"] = serde_json::Value::Object(minted);
+            }
+            output::emit("init-ci", &Verdict::Pass, doc);
             Ok(Verdict::Pass)
         }
         Commands::Version {
@@ -690,24 +776,57 @@ async fn dispatch(cli: Cli) -> Result<Verdict> {
         Commands::Publish {
             path,
             dry_run,
-            notify,
             repo,
             tag,
             print_url,
+            yes,
+            no_wait,
+            timeout,
+            agent_key,
         } => {
-            let url = commands::publish::run(commands::publish::PublishOptions {
+            let done = commands::publish::run(commands::publish::PublishOptions {
                 path: &path,
                 repo: repo.as_deref(),
                 tag: tag.as_deref(),
                 dry_run,
-                notify,
                 print_url,
+                agent_key,
+                yes,
+                no_wait,
+                timeout: std::time::Duration::from_secs(timeout.saturating_mul(60)),
             })?;
-            output::emit(
-                "publish",
-                &Verdict::Pass,
-                serde_json::json!({ "path": path, "dry_run": dry_run, "url": url }),
-            );
+            let mut doc = serde_json::json!({ "path": path, "dry_run": dry_run, "url": done.url });
+            if let Some((tag, released)) = done.release {
+                doc["tag"] = tag.into();
+                doc["commit"] = released.commit.into();
+                doc["pushed_tag"] = released.pushed.into();
+                doc["release_url"] = released.release_url.into();
+                doc["failed_workflow_url"] = released.failed_run.into();
+            }
+            if let Some(answer) = done.submission {
+                // The service's answer, member for member, beside the three
+                // keys every document carries and the ones above — which win.
+                let obj = doc.as_object_mut().expect("a json! object");
+                for (k, v) in answer {
+                    if !matches!(
+                        k.as_str(),
+                        "command"
+                            | "ok"
+                            | "exit_code"
+                            | "path"
+                            | "dry_run"
+                            | "url"
+                            | "tag"
+                            | "commit"
+                            | "pushed_tag"
+                            | "release_url"
+                            | "failed_workflow_url"
+                    ) {
+                        obj.entry(k).or_insert(v);
+                    }
+                }
+            }
+            output::emit("publish", &Verdict::Pass, doc);
             Ok(Verdict::Pass)
         }
         Commands::Keygen { force } => {

@@ -70,6 +70,12 @@ SRC = {
 #: could draw a table for — so a NEW one is an error below, never a guess.
 RESERVED_KEYS = ("kind", "requires")
 
+#: Sections the crate keeps as a raw `toml::Value` on purpose, so that a value an
+#: older build does not understand costs one entry rather than the manifest. Each
+#: has its own branch in `_render_section`; a new free value has to be added here,
+#: so docgen never renders a section it knows nothing about.
+FREE_VALUE_SECTIONS = ("tools",)
+
 #: Rust type -> what an author writes in TOML.
 TOML_TYPES = {
     "String": "string",
@@ -89,6 +95,7 @@ TOML_TYPES = {
     "PluginMeta": "table",
     "EntryConfig": "table",
     "Vec<UiContributionDef>": "array of tables",
+    "Vec<NativeWidgetDecl>": "array of tables",
 }
 
 
@@ -329,6 +336,7 @@ def render() -> str:
             "Permissions",
             "PermissionRequest",
             "PlatformRequirements",
+            "NativeWidgetDecl",
         ):
             found = rustsrc.item(text, "struct", struct)
             if found is not None:
@@ -362,7 +370,7 @@ def render() -> str:
         if f.name in RESERVED_KEYS:
             reserved.append(f)
             continue
-        if "toml::Value" in f.ty:
+        if "toml::Value" in f.ty and f.name not in FREE_VALUE_SECTIONS:
             raise DocgenError(
                 f"{SRC['manifest']}: `PluginManifest.{f.name}` is `{f.ty}`, a free value and not "
                 f"a section. If it is another reserved top-level key, add it to RESERVED_KEYS in "
@@ -379,11 +387,11 @@ def render() -> str:
     for section in sections:
         summary = (
             first_sentence(section.doc)
-            or _struct_summary(structs, section.struct)
+            or _struct_summary(structs, _element(section.struct))
             or f"A {toml_type(section.struct)}, with no schema of its own."
         )
         out.append(
-            f"| [`[{section.key}]`](#{section.key}) | "
+            f"| [`{_header(section)}`](#{section.key}) | "
             f"{'**yes**' if section.required else 'no'} | {cell(summary)} |"
         )
     out += [
@@ -404,6 +412,18 @@ def render() -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
+def _element(struct: str) -> str:
+    """The struct of one entry of an array-of-tables section (`Vec<X>` → `X`), else itself."""
+    return re.sub(r"^Vec<(.+)>$", r"\1", struct)
+
+
+def _header(section: "Section") -> str:
+    """How the section is written in TOML: `[key]`, or `[[key]]` for an array of tables."""
+    if _element(section.struct) != section.struct:
+        return f"[[{section.key}]]"
+    return f"[{section.key}]"
+
+
 def _struct_summary(structs: dict[str, rustsrc.Item], name: str) -> str:
     item = structs.get(name)
     return first_sentence(item.doc) if item else ""
@@ -416,7 +436,7 @@ def _render_section(
     doc: dict,
     refused: set[str],
 ) -> list[str]:
-    out = [f"## `[{section.key}]`", ""]
+    out = [f"## `{_header(section)}`", ""]
     if section.doc:
         out += [paragraphs(section.doc), ""]
 
@@ -426,6 +446,8 @@ def _render_section(
         return out + _render_permissions(structs, src, doc)
     if section.key == "platform":
         return out + _render_platform(structs, src)
+    if section.key == "tools":
+        return out + _render_tools(src)
     if section.key == "dependencies":
         return out + [
             "A free table of `name = \"version requirement\"`. Both halves are strings and "
@@ -436,7 +458,7 @@ def _render_section(
             "",
         ]
 
-    struct = structs.get(section.struct)
+    struct = structs.get(_element(section.struct))
     if struct is None:
         raise DocgenError(
             f"{SRC['manifest']}: `[{section.key}]` is `{section.struct}`, which docgen could "
@@ -453,6 +475,34 @@ def _render_section(
             out += [paragraphs(contribution.doc), ""]
         out += _field_table(contribution, src["manifest"], "ui.contributions")
     return out
+
+
+def _render_tools(src: dict[str, str]) -> list[str]:
+    m = re.search(r'pub const DECLARABLE_TOOL_DANGER: &str = "([^"]+)";', src["manifest"])
+    if m is None:
+        raise DocgenError(
+            f"{SRC['manifest']}: `[tools]` is documented from DECLARABLE_TOOL_DANGER, which "
+            f"docgen could not find. The constant moved or changed type."
+        )
+    level = m.group(1)
+    return [
+        "### `[tools.danger]`",
+        "",
+        f"A table of tool name → `\"{level}\"`, the one level a plugin may declare. The "
+        "name is the tool as the plugin registers it, without the `plugin__<id>__` prefix.",
+        "",
+        "```toml",
+        "[tools.danger]",
+        f'read_board = "{level}"',
+        "```",
+        "",
+        "Lenient by design: any other value is ignored for that entry alone, with a line in "
+        "the log, and the manifest still loads. Any other key under `[tools]` belongs to a "
+        "newer Astra and is skipped. Astra honours a declared level only for a catalogue "
+        "release that the moderators reviewed; otherwise every plugin tool asks for "
+        "confirmation as before.",
+        "",
+    ]
 
 
 def _render_capabilities(
@@ -536,11 +586,14 @@ def _render_permissions(
             f"{SRC['permissions']}: HIGH_RISK_PERMISSIONS / TIER2_REFUSED_PERMISSIONS not found."
         )
 
-    gates = {
-        h["permission"]: h["rpc"]
-        for h in doc["hooks"]
-        if h["service"] == "PluginHostService" and h.get("permission", "none") != "none"
-    }
+    # permission -> every host RPC it gates, in spec order. A list, not one
+    # name: `speak` gates both `Speak` and `StopSpeaking`, and a dict keyed on
+    # the permission kept only the LAST row — the page then said `speak`
+    # gated `StopSpeaking` alone.
+    gates: dict[str, list[str]] = {}
+    for h in doc["hooks"]:
+        if h["service"] == "PluginHostService" and h.get("permission", "none") != "none":
+            gates.setdefault(h["permission"], []).append(h["rpc"])
 
     out = [
         "Each key is a permission id and each value is a table.",
@@ -559,8 +612,9 @@ def _render_permissions(
             raise DocgenError(
                 f"{SRC['permissions']}: `Permission::{variant.name}` has no arm in `fn id`."
             )
+        gated = ", ".join(code(rpc) for rpc in gates.get(wire, [])) or code("")
         out.append(
-            f"| `{wire}` | {code(gates.get(wire, ''))} | "
+            f"| `{wire}` | {gated} | "
             f"{'**yes**' if variant.name in high_risk else 'no'} | "
             f"{'**yes**' if variant.name in tier2 else 'no'} | "
             f"{cell(_permission_summary(variant.doc))} |"
@@ -570,8 +624,10 @@ def _render_permissions(
         "*Gates* is the host RPC the daemon refuses without the permission, from "
         "[`spec/hooks.yaml`](../../../spec/hooks.yaml); parity rule R6 checks that column "
         "against the daemon's own `HOST_RPC_PERMISSIONS`, the table `require_permission` "
-        "reads. An empty cell is a **surface** permission that gates no RPC: `dom_access` "
-        "decides how a UI contribution is rendered, and `client` is a capability ceiling.",
+        "reads. An empty cell is a permission that gates no RPC: `dom_access` "
+        "decides how a UI contribution is rendered, `client` is a capability ceiling, "
+        "and `receive_attachments` decides what the daemon sends a tool "
+        "(`PluginCallToolRequest.attachments`).",
         "",
         "*Refused to a local import* is the ceiling on a `.astraplugin` file the user "
         "imported by hand rather than installed from the store: those ids are dropped "
@@ -593,12 +649,13 @@ def _render_permissions(
 
 
 def _permission_summary(doc: str) -> str:
-    """A variant's doc, minus the leading `Service.Rpc —` it usually opens with.
+    """A variant's doc, minus the leading `Service.Rpc —` it usually opens with
+    (or `Service.Rpc` / `Rpc —`, for a permission that gates two RPCs).
 
     The RPC is already its own column, and repeating it there would push the
     sentence that says what the permission *grants* off the end of the row.
     """
-    text = re.sub(r"^`[\w.]+`\s*[—-]\s*", "", first_sentence(doc))
+    text = re.sub(r"^`[\w.]+`(?:\s*/\s*`[\w.]+`)*\s*[—-]\s*", "", first_sentence(doc))
     return text[:1].upper() + text[1:] if text else text
 
 

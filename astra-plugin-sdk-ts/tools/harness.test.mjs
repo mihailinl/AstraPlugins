@@ -123,6 +123,255 @@ test("the recording host records, and can be told to fail", async () => {
   await assert.rejects(() => h.plugin.ctx().fireTrigger("on_echo"), /daemon said no/);
 });
 
+test("ctx.getAiSettings() reaches a host that implements it", async () => {
+  const host = new RecordingHost("demo");
+  host.aiSettings = { provider: "ollama", model: "m", apiBaseUrl: "http://127.0.0.1:1", isLoopback: true };
+  const h = await Harness.create(demo().app).withHost(host).start();
+  assert.deepEqual(await h.plugin.ctx().getAiSettings(), host.aiSettings);
+});
+
+test("ctx.getAiSettings() says plainly when the host predates the call", async () => {
+  // `Host.getAiSettings` is optional (the change is additive); the author
+  // never writes `?.()`: the context throws instead.
+  const host = new RecordingHost("demo");
+  host.getAiSettings = undefined;
+  const h = await Harness.create(demo().app).withHost(host).start();
+  await assert.rejects(() => h.plugin.ctx().getAiSettings(), /does not implement getAiSettings/);
+});
+
+test("ctx.getAiSettings() without a host is the usual no-host error", async () => {
+  const quiet = plugin({ triggers: { on_echo: { label: "Echoed" } } });
+  const h = await Harness.create(quiet).withoutHost().start();
+  await assert.rejects(() => h.plugin.ctx().getAiSettings(), /not registered with one/);
+});
+
+test("ctx.speak() reaches the recording host, which records the text and answers SPOKEN", async () => {
+  const host = new RecordingHost("demo");
+  const h = await Harness.create(demo().app).withHost(host).start();
+  assert.deepEqual(await h.plugin.ctx().speak("The kettle has boiled."), { outcome: "SPOKEN" });
+  await h.plugin.ctx().stopSpeaking();
+  assert.deepEqual(host.spoken(), ["The kettle has boiled."]);
+  assert.equal(host.stopCount(), 1);
+});
+
+test("a NOT_SPOKEN answer surfaces its error to the plugin, and the text is still recorded", async () => {
+  const host = new RecordingHost("demo");
+  host.speakResult = {
+    outcome: "NOT_SPOKEN",
+    error: {
+      code: "PLUGIN_ERROR_RATE_LIMITED",
+      message: "this plugin has used its speaking time",
+      hint: "",
+      configField: "",
+      retryAfterMs: 1500,
+      docUrl: "",
+    },
+  };
+  const h = await Harness.create(demo().app).withHost(host).start();
+  const said = await h.plugin.ctx().speak("Again.");
+  assert.equal(said.outcome, "NOT_SPOKEN");
+  assert.equal(said.error.code, "PLUGIN_ERROR_RATE_LIMITED");
+  assert.equal(said.error.retryAfterMs, 1500);
+  assert.deepEqual(host.spoken(), ["Again."]);
+});
+
+test("ctx.getUserIdentity() round-trips what the recording host answers", async () => {
+  const host = new RecordingHost("demo");
+  host.userIdentity = { installId: "install-x", signedIn: true, authorized: false, accountId: "" };
+  const h = await Harness.create(demo().app).withHost(host).start();
+  assert.deepEqual(await h.plugin.ctx().getUserIdentity(), host.userIdentity);
+});
+
+test("ctx.speak / stopSpeaking / getUserIdentity say plainly when the host predates them", async () => {
+  // All three are optional on `Host` (additive); the context throws instead of
+  // an author writing `?.()`.
+  const host = new RecordingHost("demo");
+  host.speak = undefined;
+  host.stopSpeaking = undefined;
+  host.getUserIdentity = undefined;
+  const h = await Harness.create(demo().app).withHost(host).start();
+  await assert.rejects(() => h.plugin.ctx().speak("x"), /does not implement speak \(Speak\)/);
+  await assert.rejects(() => h.plugin.ctx().stopSpeaking(), /does not implement stopSpeaking/);
+  await assert.rejects(() => h.plugin.ctx().getUserIdentity(), /does not implement getUserIdentity/);
+});
+
+test("a denied speak grant is a rejection, not an outcome", async () => {
+  const host = new RecordingHost("demo");
+  host.failAlways("speak", new Error("permission denied: speak"));
+  const h = await Harness.create(demo().app).withHost(host).start();
+  await assert.rejects(() => h.plugin.ctx().speak("x"), /permission denied: speak/);
+  assert.deepEqual(host.spoken(), []);
+});
+
+test("ctx.requestSettingsChange() reaches the recording host, which records it and answers APPLIED", async () => {
+  const host = new RecordingHost("demo");
+  const h = await Harness.create(demo().app).withHost(host).start();
+  const asked = await h.plugin.ctx().requestSettingsChange(
+    [
+      { path: "ai.model", value: "gpt-4.1" },
+      { path: "voice.tts_speed", value: 1.2 },
+    ],
+    "tuned for this model"
+  );
+  assert.deepEqual(asked, { outcome: "APPLIED", code: "", refusedPath: "" });
+  assert.deepEqual(host.settingsChangeRequests(), [
+    {
+      changes: [
+        { path: "ai.model", value: "gpt-4.1" },
+        { path: "voice.tts_speed", value: 1.2 },
+      ],
+      reason: "tuned for this model",
+    },
+  ]);
+});
+
+test("a REFUSED settings answer surfaces its code, path and wait, and the request is still recorded", async () => {
+  const host = new RecordingHost("demo");
+  host.settingsChangeResult = {
+    outcome: "REFUSED",
+    code: "rate_limited",
+    refusedPath: "ai.model",
+    error: {
+      code: "PLUGIN_ERROR_RATE_LIMITED",
+      message: "this plugin asked too often",
+      hint: "",
+      configField: "",
+      retryAfterMs: 90000,
+      docUrl: "",
+    },
+  };
+  const h = await Harness.create(demo().app).withHost(host).start();
+  const asked = await h.plugin.ctx().requestSettingsChange([{ path: "ai.model", value: "m" }], "why");
+  assert.equal(asked.outcome, "REFUSED");
+  assert.equal(asked.code, "rate_limited");
+  assert.equal(asked.refusedPath, "ai.model");
+  assert.equal(asked.error.retryAfterMs, 90000);
+  assert.equal(host.settingsChangeRequests().length, 1);
+});
+
+test("the recording host keeps a deep copy of what was asked, as the daemon would read it", async () => {
+  const host = new RecordingHost("demo");
+  const value = { a: [1, "two"] };
+  await host.requestSettingsChange([{ path: "x.obj", value }], "why");
+  value.a.push(3);
+  assert.deepEqual(host.settingsChangeRequests()[0].changes, [{ path: "x.obj", value: { a: [1, "two"] } }]);
+});
+
+test("ctx.proposeCommand() reaches the recording host, which records it and answers SAVED", async () => {
+  const host = new RecordingHost("demo");
+  const h = await Harness.create(demo().app).withHost(host).start();
+  const offered = await h.plugin.ctx().proposeCommand(
+    "morning",
+    { name: "Good morning", triggers: [{ type: "text", phrases: ["good morning"] }], actions: [] },
+    "reads you the news"
+  );
+  assert.deepEqual(offered, { outcome: "SAVED", enabled: true, code: "" });
+  assert.deepEqual(host.commandOffers(), [
+    {
+      key: "morning",
+      commandJson: '{"name":"Good morning","triggers":[{"type":"text","phrases":["good morning"]}],"actions":[]}',
+      reason: "reads you the news",
+    },
+  ]);
+});
+
+test("a REFUSED offer surfaces its code and wait, and the offer is still recorded", async () => {
+  const host = new RecordingHost("demo");
+  host.commandOfferResult = {
+    outcome: "REFUSED",
+    enabled: false,
+    code: "rate_limited",
+    error: {
+      code: "PLUGIN_ERROR_RATE_LIMITED",
+      message: "too many command offers",
+      hint: "",
+      configField: "",
+      retryAfterMs: 120000,
+      docUrl: "",
+    },
+  };
+  const h = await Harness.create(demo().app).withHost(host).start();
+  const offered = await h.plugin.ctx().proposeCommand("morning", '{"name":"x"}', "why");
+  assert.equal(offered.outcome, "REFUSED");
+  assert.equal(offered.code, "rate_limited");
+  assert.equal(offered.enabled, false);
+  assert.equal(offered.error.retryAfterMs, 120000);
+  assert.deepEqual(host.commandOffers(), [{ key: "morning", commandJson: '{"name":"x"}', reason: "why" }]);
+});
+
+test("ctx.proposeCommand says plainly when the host predates it", async () => {
+  const host = new RecordingHost("demo");
+  host.proposeCommand = undefined;
+  const h = await Harness.create(demo().app).withHost(host).start();
+  await assert.rejects(
+    () => h.plugin.ctx().proposeCommand("k", { name: "x" }, "why"),
+    /does not implement proposeCommand \(ProposeCommand\)/
+  );
+});
+
+test("a denied propose_commands grant is a rejection, not an outcome", async () => {
+  const host = new RecordingHost("demo");
+  host.failAlways("proposeCommand", new Error("permission denied: propose_commands"));
+  const h = await Harness.create(demo().app).withHost(host).start();
+  await assert.rejects(
+    () => h.plugin.ctx().proposeCommand("k", { name: "x" }, "why"),
+    /permission denied: propose_commands/
+  );
+  assert.deepEqual(host.commandOffers(), []);
+});
+
+test("a command JSON cannot hold is refused before anything is recorded or sent", async () => {
+  const host = new RecordingHost("demo");
+  for (const command of [
+    { name: "x", priority: Number.NaN },
+    { name: "x", nested: { n: Number.POSITIVE_INFINITY } },
+    { name: "x", tags: ["a", undefined] },
+    { name: "x", tags: [() => 1] },
+    [{ name: "x" }],
+    undefined,
+    null,
+    42,
+  ]) {
+    await assert.rejects(
+      () => host.proposeCommand("k", command, "why"),
+      (e) => e instanceof TypeError && /command/.test(e.message)
+    );
+  }
+  assert.deepEqual(host.commandOffers(), []);
+});
+
+test("ctx.requestSettingsChange says plainly when the host predates it", async () => {
+  const host = new RecordingHost("demo");
+  host.requestSettingsChange = undefined;
+  const h = await Harness.create(demo().app).withHost(host).start();
+  await assert.rejects(
+    () => h.plugin.ctx().requestSettingsChange([{ path: "ai.model", value: "m" }], "why"),
+    /does not implement requestSettingsChange \(RequestSettingsChange\)/
+  );
+});
+
+test("a denied request_settings_change grant is a rejection, not an outcome", async () => {
+  const host = new RecordingHost("demo");
+  host.failAlways("requestSettingsChange", new Error("permission denied: request_settings_change"));
+  const h = await Harness.create(demo().app).withHost(host).start();
+  await assert.rejects(
+    () => h.plugin.ctx().requestSettingsChange([{ path: "ai.model", value: "m" }], "why"),
+    /permission denied: request_settings_change/
+  );
+  assert.deepEqual(host.settingsChangeRequests(), []);
+});
+
+test("a value JSON cannot hold is refused before anything is recorded or sent", async () => {
+  const host = new RecordingHost("demo");
+  for (const value of [Number.NaN, Number.POSITIVE_INFINITY, undefined, () => 1, { nested: Number.NaN }]) {
+    await assert.rejects(
+      () => host.requestSettingsChange([{ path: "voice.tts_speed", value }], "why"),
+      (e) => e instanceof TypeError && /voice\.tts_speed/.test(e.message)
+    );
+  }
+  assert.deepEqual(host.settingsChangeRequests(), []);
+});
+
 test("without a host, a handler that reaches for the daemon says so", async () => {
   // Not a silent no-op: the convenience wrappers on `Plugin` swallow a missing
   // host, and a trigger that did not fire and said nothing is the failure that
@@ -226,6 +475,95 @@ test("AiComplete terminates the stream even when the author forgot to", async ()
   assert.deepEqual(chunks, [{ textDelta: "one" }, { textDelta: "two" }, { done: true }]);
 });
 
+test("AiGetModels carries each model's hints, the provider's hints, and absence as absence", async () => {
+  let asked = 0;
+  const app = plugin({
+    ai: {
+      async *complete() {},
+      // A function of the context, as a provider that fetches its list would write it.
+      models: async () => {
+        asked += 1;
+        return {
+          models: [
+            {
+              id: "vision",
+              name: "Vision",
+              hints: {
+                acceptsImages: true,
+                contextWindow: 128000,
+                maxOutputTokens: 32768,
+                // As written: the daemon reads the words, and `astra-plugin test` names one
+                // ("ludicrous") it would ignore.
+                reasoningEfforts: ["low", "high", "ludicrous"],
+              },
+            },
+            { id: "text", name: "Text" },
+          ],
+          defaultModel: "text",
+          providerHints: { toolLoading: "all" },
+        };
+      },
+    },
+  });
+  const h = await Harness.create(app).start();
+  const list = await h.aiGetModels();
+  assert.equal(asked, 1);
+  assert.equal(list.defaultModel, "text");
+  assert.deepEqual(list.models[0], {
+    id: "vision",
+    name: "Vision",
+    hints: {
+      toolLoading: "",
+      acceptsImages: true,
+      contextWindow: 128000,
+      maxOutputTokens: 32768,
+      reasoningEfforts: ["low", "high", "ludicrous"],
+    },
+  });
+  assert.equal(list.models[1].hints, null, "absent = the provider's hints, never an empty message");
+  assert.deepEqual(list.providerHints, {
+    toolLoading: "all",
+    acceptsImages: false,
+    contextWindow: 0,
+    maxOutputTokens: 0,
+    reasoningEfforts: [],
+  });
+
+  // A plain list works too, and a provider that states no hints sends none.
+  const plain = plugin({
+    ai: { async *complete() {}, models: { models: [{ id: "m", name: "M" }] } },
+  });
+  const p = await Harness.create(plain).start().then((x) => x.aiGetModels());
+  assert.deepEqual(p, { models: [{ id: "m", name: "M", hints: null }], defaultModel: "", providerHints: null });
+});
+
+test("AiComplete hands the pictures on a message to the provider", async () => {
+  let seen;
+  const app = plugin({
+    ai: {
+      async *complete(req) {
+        seen = req.messages[0].images;
+        yield "ok";
+      },
+    },
+  });
+  const h = await Harness.create(app).start();
+  await h.aiComplete({
+    messages: [
+      {
+        role: "user",
+        content: "what is this?",
+        images: [{ mimeType: "image/png", data: Buffer.from([1, 2, 3]), filename: "a.png" }],
+      },
+    ],
+  });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].mimeType, "image/png");
+  assert.equal(seen[0].filename, "a.png");
+  assert.ok(Buffer.isBuffer(seen[0].data));
+  assert.deepEqual([...seen[0].data], [1, 2, 3]);
+});
+
 test("an AiComplete failure travels in-band, with the structured detail", async () => {
   const app = plugin({
     ai: {
@@ -271,6 +609,19 @@ test("the object form claims only the hooks the definition supplies", async () =
   const caps = await rich.discoverCapabilities();
   assert.deepEqual([...caps].sort(), ["ai_provider", "stt"]);
   assert.deepEqual(await bare.discoverCapabilities(), []);
+});
+
+test("a model list that fails cannot stop the plugin starting", async () => {
+  // `models: async (ctx) => fetch(...)` runs before registration, with no config:
+  // a throw there used to be an unhandled rejection, and the process exited.
+  const failing = async () => {
+    throw new Error("401 before the key arrived");
+  };
+  const provider = plugin({ ai: { models: failing, async *complete() {} } }).instance;
+  assert.deepEqual(await provider.discoverCapabilities(), ["ai_provider"]);
+  // Without `complete`, a failing list is simply no list — and no capability.
+  const listOnly = plugin({ ai: { models: failing } }).instance;
+  assert.deepEqual(await listOnly.discoverCapabilities(), []);
 });
 
 test("the firehose fixture reaches onConversationEvent", async () => {

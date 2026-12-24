@@ -162,6 +162,27 @@ dessen `fireTrigger` / `pushToUi` einen JSON-**String** nehmen. `ctx.host`
 ist auch, wo `getConfig()`, `getDaemonInfo()`, `subscribeEvents()` und
 `getPluginId()` leben.
 
+`ctx.host?.getDaemonInfo()` liefert `{ version, state, grpcPort, language, coreState }`.
+**`state` ist der Daemon-Prozess und immer `"running"`; der Zustand des Sprachkerns
+ist `coreState`** — `"listening"`, solange das Mikrofon an ist und wartet, nicht
+`"ready"`. Es ist leer, solange das Plugin `state_changed` nicht in den `types` von
+`subscribe_events` erhalten hat, und leer, solange Astra gesperrt ist; `""` heißt also
+„nicht gesagt“, nie „gestoppt“. Im Typ ist es optional, weil ein Astra, das älter ist
+als das Feld, es nicht sendet. `coreState` gibt es ab Astra 0.2.9; auf 0.2.8 fehlt das Feld und liest sich als `""`.
+
+**Ein Event-Stream beginnt mit einer Momentaufnahme, nicht mit Stille.** **Ab Astra 0.2.9; auf 0.2.8 beginnt der Stream still — warte auf Events.** Führe deine
+Typen in `events.subscribe` auf, und das SDK abonniert und verbindet für dich neu.
+Jede Subscription — die erste und jeder Reconnect — beginnt mit `lock_state_changed`
+(`locked`, `passcode_set`), dann einem `state_changed`, dessen `previous` **gleich**
+`current` ist: dem Zustand des Sprachkerns jetzt. Beide bestehen dieselben Filter wie
+ein Live-Event, brauchen also jeweils ihren Namen in `types`, und solange Astra
+gesperrt ist, kommt nur das Sperr-Event. `events.on` (und `onStateChanged` in einer
+`Plugin`-Unterklasse) läuft deshalb beim Start einmal mit einem Zustand, der *kein
+Übergang* ist — prüfe `previous !== current`, bevor du ihn als einen behandelst —, und
+`lock_state_changed`, das keinen typisierten Hook hat, erreicht `events.on` /
+`onEvent` als `{ locked, passcode_set }`, mit den snake_case-Schlüsseln des Daemons.
+[Permissions](../3-reference/permissions.md#argumente) hat den Rest.
+
 `setVariable`, `pushToUi` und der UI-Aufrufpfad existieren alle und sind
 gebunden; ältere Dokumentation sagte etwas anderes, weil sie spät kamen.
 
@@ -268,8 +289,6 @@ Ebene-2-Paar: ein echter Prozess über gRPC.
   kaputt.
 - **`UiPanel` ist ein veralteter Alias** für `UiContribution` — veraltet
   seit 0.5.0, entfernbar ab 0.7.0.
-- **`aiGetModels` ist veraltet** und wird von niemandem aufgerufen; es
-  gibt keinen Ersatz.
 - **`ttsSynthesizeStream` ist gebunden und ungeroutet** — es gibt keine
   Aufrufstelle im Daemon.
 - **Das Proto wird hier nicht von Hand gepflegt.** Zwei Proto-Strings

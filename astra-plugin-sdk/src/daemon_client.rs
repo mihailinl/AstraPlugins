@@ -14,6 +14,19 @@
 //! Handlers reach it as [`PluginContext::daemon`](crate::PluginContext::daemon),
 //! typed as `Arc<dyn Daemon>` — so a test can substitute a fake, and so nobody
 //! has to keep an `Arc<Mutex<Option<DaemonClient>>>` on their struct any more.
+//!
+//! # Deprecated
+//!
+//! [`DaemonClient`] has been dead since SDK 0.5.0: Astra no longer accepts a
+//! plugin's session token on its main services (`ChatService`,
+//! `VoiceService`, …), so every call it makes is refused. Everything a plugin
+//! may do lives on `PluginHostService`, through `ctx.host()`
+//! ([`Host`](crate::Host)): `send_chat_message`, `speak`, `subscribed_events()`,
+//! `get_user_identity`, … The type stays, deprecated, so nothing that names it
+//! stops compiling.
+
+// The module that defines the deprecated type still has to name it.
+#![allow(deprecated)]
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -33,6 +46,18 @@ use crate::proto;
 /// Chat, voice, commands, config, media and monitor. Every method takes `&self`
 /// and clones the underlying tonic client for the call, so this is `Clone`, has
 /// no interior lock, and can be shared across tasks freely.
+///
+/// **Deprecated:** Astra refuses a plugin's session token on these services,
+/// so every call it makes is refused (dead since SDK 0.5.0). Use `ctx.host()`
+/// — [`Host`](crate::Host), `PluginHostService` — instead: `send_chat_message`
+/// for the conversation, `speak` for Astra's voice, `subscribed_events()` for the
+/// event stream. Kept, deprecated, so code that names it still compiles.
+#[deprecated(
+    since = "0.7.5",
+    note = "dead since SDK 0.5.0: Astra no longer accepts a plugin's session token on its \
+            main services, so every DaemonClient call is refused. Use `ctx.host()` \
+            (PluginHostService): send_chat_message, speak, get_user_identity, …; subscribed_events() for events"
+)]
 #[derive(Clone)]
 pub struct DaemonClient {
     core: proto::core_service_client::CoreServiceClient<AuthChannel>,
@@ -140,7 +165,13 @@ impl Daemon for DaemonClient {
         let resp = self
             .chat
             .clone()
-            .subscribe_events(proto::SubscribeEventsRequest { cursors })
+            .subscribe_events(proto::SubscribeEventsRequest {
+                cursors,
+                // `cursor_seconds` (which event each cursor names) is not surfaced
+                // yet: absent, the daemon judges a cursor by its seq alone, as it
+                // always has. A `cursor_ahead` message still reaches the stream.
+                ..Default::default()
+            })
             .await?;
         Ok(Box::pin(
             resp.into_inner().map(|r| r.map_err(anyhow::Error::from)),
@@ -152,6 +183,11 @@ impl Daemon for DaemonClient {
             .clone()
             .stop_generation(proto::StopGenerationRequest {
                 conversation_id: conversation_id.to_string(),
+                // `explicit` (Astra #608) vouches that a PERSON pressed Stop, which
+                // also cuts the speech of an answer whose text has ended. A plugin
+                // is not that person: `false` is what this method sent before the
+                // field existed. Letting a plugin vouch is a product decision.
+                explicit: false,
             })
             .await?;
         Ok(())
@@ -169,6 +205,15 @@ impl Daemon for DaemonClient {
                 request_id: request_id.to_string(),
                 allowed,
                 allow_like_this,
+                // "Allow in this chat" (the daemon's in-memory, this-chat rule)
+                // is not offered to plugins: `false` is what this method sent
+                // before the field existed. Widening the signature to expose it
+                // is a product decision, not a resync's.
+                allow_in_chat: false,
+                // A CHOICE card's option (Astra #579, `ask_user_choice`) is not
+                // offered to plugins either: this method answers approval cards,
+                // and `None` is what it sent before the field existed.
+                choice_index: None,
             })
             .await?;
         Ok(())

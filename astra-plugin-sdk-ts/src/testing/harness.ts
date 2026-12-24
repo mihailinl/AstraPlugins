@@ -31,9 +31,13 @@ import type {
   ActionTypeDef,
   AiChunk,
   AiCompleteRequest,
+  AiImage,
   AudioChunk,
   AudioData,
   FieldDef,
+  ImageErrorCode,
+  ImageModelList,
+  ImageResponse,
   SttEvent,
   SttLoadStatus,
   SttOptions,
@@ -58,6 +62,15 @@ import {
   type FakeStatus,
 } from "./calls.js";
 import { configFuzz, utteranceChunks } from "./fixtures.js";
+
+/** `PluginAiModelHints` as the SDK puts it on the wire: every field present. */
+export interface WireAiModelHints {
+  toolLoading: "" | "all";
+  acceptsImages: boolean;
+  contextWindow: number;
+  maxOutputTokens: number;
+  reasoningEfforts: string[];
+}
 
 /** Anything `Harness.create` accepts: a `Plugin`, or what `plugin()` returned. */
 export type Testable = Plugin | { instance: Plugin };
@@ -293,11 +306,18 @@ export class Harness {
    * `opts.conversationId` sends the call as a conversation's turn would, so
    * `ctx.invocation` answers inside the handler. Pass `null` for the
    * invocation-that-names-nothing the daemon also sends.
+   *
+   * `opts.attachments` sends pictures on `PluginCallToolRequest.attachments`,
+   * so `ctx.attachments` answers inside the handler. The harness sends them
+   * whatever the tool declared: deciding who receives them is the daemon's
+   * part (the `wantsAttachments` flag, the `receive_attachments` grant, a call
+   * answering the person), so a real call carries them with a
+   * `conversationId` — pass one too.
    */
   async callTool(
     name: string,
     args: Record<string, unknown> | string = {},
-    opts: { conversationId?: string | null } = {}
+    opts: { conversationId?: string | null; attachments?: readonly AiImage[] } = {}
   ): Promise<ToolResult> {
     const argumentsJson = typeof args === "string" ? args : JSON.stringify(args);
     return (await this.unary("CallTool", {
@@ -306,6 +326,7 @@ export class Harness {
       ...(opts.conversationId === undefined
         ? {}
         : { invocation: { conversationId: opts.conversationId ?? "" } }),
+      ...(opts.attachments === undefined ? {} : { attachments: [...opts.attachments] }),
     })) as ToolResult;
   }
 
@@ -471,6 +492,19 @@ export class Harness {
     };
   }
 
+  /**
+   * `AiGetModels`, through the real handler: the model list as it crossed the
+   * wire. A model's `hints`, and the list's `providerHints`, are `null` when
+   * absent — which the daemon reads as "the provider's" and "Astra decides".
+   */
+  async aiGetModels(): Promise<{
+    models: { id: string; name: string; hints: WireAiModelHints | null }[];
+    defaultModel: string;
+    providerHints: WireAiModelHints | null;
+  }> {
+    return (await this.unary("AiGetModels", {})) as never;
+  }
+
   /** Server-streaming `AiComplete`. Returns the chunks as written. */
   async aiComplete(
     request: Partial<AiCompleteRequest> = {}
@@ -520,6 +554,52 @@ export class Harness {
     return { hits: res.hits };
   }
 
+  /**
+   * `ImageGenerate`, through the real handler: the answer as it crossed the
+   * wire — one picture — with a refusal the plugin meant as a normal answer
+   * (`errorCode` set). A throw, or an absent hook, is a `HookStatusError`.
+   * `inputImages` are sent whatever the plugin's model list says: choosing who
+   * receives them is the daemon's part.
+   */
+  async imageGenerate(
+    prompt: string,
+    opts: { aspectRatio?: string; model?: string; inputImages?: readonly AiImage[] } = {}
+  ): Promise<ImageResponse> {
+    const res = (await this.unary("ImageGenerate", {
+      prompt,
+      aspectRatio: opts.aspectRatio ?? "",
+      model: opts.model ?? "",
+      inputImages: (opts.inputImages ?? []).map((i) => ({
+        mimeType: i.mimeType,
+        data: i.data,
+        filename: i.filename,
+      })),
+    })) as {
+      images: { mimeType: string; data: Buffer; filename: string }[];
+      caption: string;
+      errorCode: string;
+      errorMessage: string;
+      retryAfterSecs: number;
+    };
+    if (res.errorCode) {
+      return {
+        errorCode: res.errorCode as ImageErrorCode,
+        errorMessage: res.errorMessage,
+        retryAfterSecs: res.retryAfterSecs,
+      };
+    }
+    const first = res.images[0];
+    return { data: first?.data, mimeType: first?.mimeType ?? "", caption: res.caption };
+  }
+
+  /**
+   * `ImageGetModels`, through the real handler. Optional: a plugin that does
+   * not implement it is a `HookStatusError` with code UNIMPLEMENTED.
+   */
+  async imageGetModels(): Promise<ImageModelList> {
+    return (await this.unary("ImageGetModels", {})) as ImageModelList;
+  }
+
   // ── events ──
 
   /**
@@ -563,6 +643,12 @@ export class Harness {
    *  daemon reads on `MusicSubscribe`. */
   musicSnapshot() {
     return this.plugin.music.snapshot;
+  }
+
+  /** What a `native_widgets` plugin last published — the first set the daemon
+   *  reads on `NativeWidgetSubscribe`. */
+  nativeWidgets() {
+    return this.plugin.nativeWidgets.latest();
   }
 
   /** Call a server-streaming hook by its proto name. */

@@ -9,10 +9,8 @@
 > expliziten Opt-in, und dieses Opt-in senkt die Hürde für **jedes**
 > Plugin auf der Maschine, nicht nur für deines.
 >
-> Nutzer installieren aus Astra heraus. Autoren veröffentlichen mit
-> [`init-ci` und einem Tag](release-with-ci.md) und werden dann
-> [einmal gelistet](get-listed.md) —
-> [der ganze Weg ist eine Seite](../publishing.md).
+> Nutzer installieren aus Astra heraus. Zum Veröffentlichen siehe
+> [Ein Plugin veröffentlichen](../publishing.md).
 >
 > Jemandem zu sagen, er solle dein Repository klonen und sideloaden, ist
 > kein Veröffentlichen. Es bittet ihn, unsignierten Code als er selbst
@@ -141,13 +139,8 @@ statt korrigiert. Der Ersatz ist eine Zeile: `astra-plugin dev`.
 
 ## Wenn du mit der Entwicklung fertig bist
 
-Nichts an diesem Weg erzeugt etwas, das eine andere Person installieren
-kann. Zum Ausliefern:
-
-1. [`astra-plugin init-ci`](release-with-ci.md), dann ein Tag — CI baut es
-   und bezeugt es;
-2. [`astra-plugin publish`](get-listed.md) — einmal, für immer;
-3. Nutzer installieren es aus Astra heraus, mit gepinntem Digest.
+Nichts an diesem Weg erzeugt etwas, das eine andere Person installieren kann.
+Zum Ausliefern siehe [Ein Plugin veröffentlichen](../publishing.md).
 
 `allow_unsigned_plugins` wieder auszuschalten, wenn du nicht entwickelst,
 sind die zwei Klicks wert.

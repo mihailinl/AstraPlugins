@@ -39,13 +39,6 @@
       "phase": "probe"
     },
     {
-      "rpc": "TtsActivate",
-      "capability": "tts",
-      "requirement": "optional",
-      "streaming": "unary",
-      "phase": "probe"
-    },
-    {
       "rpc": "SttProcess",
       "capability": "stt",
       "requirement": "required",
@@ -95,9 +88,30 @@
       "phase": "probe"
     },
     {
+      "rpc": "AiGetModels",
+      "capability": "ai_provider",
+      "requirement": "optional",
+      "streaming": "unary",
+      "phase": "probe"
+    },
+    {
       "rpc": "WebSearch",
       "capability": "web_search",
       "requirement": "required",
+      "streaming": "unary",
+      "phase": "probe"
+    },
+    {
+      "rpc": "ImageGenerate",
+      "capability": "image_provider",
+      "requirement": "required",
+      "streaming": "unary",
+      "phase": "probe"
+    },
+    {
+      "rpc": "ImageGetModels",
+      "capability": "image_provider",
+      "requirement": "optional",
       "streaming": "unary",
       "phase": "probe"
     },
@@ -132,6 +146,20 @@
     {
       "rpc": "MusicPlay",
       "capability": "music_provider",
+      "requirement": "optional",
+      "streaming": "unary",
+      "phase": "probe"
+    },
+    {
+      "rpc": "NativeWidgetSubscribe",
+      "capability": "native_widgets",
+      "requirement": "required",
+      "streaming": "server",
+      "phase": "probe"
+    },
+    {
+      "rpc": "NativeWidgetAction",
+      "capability": "native_widgets",
       "requirement": "optional",
       "streaming": "unary",
       "phase": "probe"

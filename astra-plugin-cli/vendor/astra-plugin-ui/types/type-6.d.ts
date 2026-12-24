@@ -11,11 +11,11 @@ type ActionableCardProps = {
     interactive: true;
     actionLabel: string;
     actionDisabled?: boolean;
-    onActivate: () => void;
+    onActivate: (event: React.MouseEvent<HTMLButtonElement>) => void;
 };
 interface CardBaseProps extends React.HTMLAttributes<HTMLDivElement> {
     padding?: "none" | "sm" | "md" | "lg";
-    variant?: "surface" | "subtle" | "solid" | "opaque";
+    variant?: "surface" | "subtle" | "solid" | "content";
     selected?: boolean;
     as?: "div" | "section" | "article" | "li";
 }

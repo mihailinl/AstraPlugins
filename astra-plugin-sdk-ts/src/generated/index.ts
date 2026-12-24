@@ -28,18 +28,26 @@ export const descriptor: ProtoDescriptorJson = descriptorJson as ProtoDescriptor
  */
 export const RESERVED_FIELD_NAMES: Readonly<Record<string, readonly string[]>> = {
   "astra.MoveOfferResponse": ["mode", "offer_text", "consent_text", "problem", "pressed_at", "offer_sha256", "consent_sha256"],
+  "astra.SubmitUserMessageRequest": ["tainting_plugins"],
+  "astra.RegenerateAssistantMessageRequest": ["tainting_plugins"],
+  "astra.EditUserMessageRequest": ["tainting_plugins"],
+  "astra.SetVoicePendingImagesRequest": ["tainting_plugins"],
+  "astra.SetPushToTalkRequest": ["tainting_plugins"],
   "astra.SemanticSettings": ["mode", "llm_model_id", "memory_enabled"],
   "astra.AiSettings": ["use_thinking"],
   "astra.AiProviderCredentialsMsg": ["api_key"],
   "astra.CustomAiProviderMsg": ["api_key"],
   "astra.HotkeySettings": ["toggle_listen", "stop_speaking", "open_chat"],
+  "astra.SafetySettings": ["confirmation_timeout_seconds"],
+  "astra.PluginUiContributionWithMeta": ["dom_access_trusted", "trusted_file_digests"],
+  "astra.AllUiContributionsResponse": ["dom_trusted_idle_plugin_ids", "dom_idle_plugin_ids"],
 };
 
 /** Repo-relative path of the proto this descriptor was generated from. */
 export const PROTO_SOURCE = "proto/plugin.proto";
 
 /** SHA-256 of that proto file, so a drifted descriptor is detectable in CI. */
-export const PROTO_SHA256 = "ea9924cef0817f4587e0a068f45d3128c34870d8173a5181e4bc1e310472443b";
+export const PROTO_SHA256 = "cecf0d11e9114128b810094eff5962e8f643f45fb3b66fac2a647843dd2cab20";
 
 /** The protobuf package every Astra service lives in. */
 export const PROTO_PACKAGE = "astra";
@@ -51,15 +59,15 @@ export const PROTO_PACKAGE = "astra";
  */
 export const SERVICE_METHODS = {
   CoreService: ["GetState", "Start", "Stop", "Shutdown", "Restart", "SubscribeEvents", "ShowMainWindow", "ToggleOverlay", "GetLogLocation", "CollectLogs", "GetMoveOffer"],
-  ChatService: ["SubmitUserMessage", "StopGeneration", "StopAgentRun", "RespondToConfirmation", "ListConversations", "CreateConversation", "DeleteConversation", "ClearConversation", "SubscribeEvents", "FetchConversationBacklog", "RegenerateAssistantMessage", "EditUserMessage", "SetConversationReasoning", "SetConversationMode", "GetConversationPermissions", "SetConversationPermissionMode", "RevokePermissionGrant"],
+  ChatService: ["ActOnResultFile", "SubmitUserMessage", "StopGeneration", "StopAgentRun", "RespondToConfirmation", "ListConversations", "CreateConversation", "DeleteConversation", "ClearConversation", "CompactConversation", "SubscribeEvents", "FetchConversationBacklog", "RegenerateAssistantMessage", "ReportAiContent", "EditUserMessage", "SetConversationReasoning", "SetConversationMode", "SetConversationPlanning", "GetConversationPermissions", "SetConversationPermissionMode", "RevokePermissionGrant"],
   VoiceService: ["StartListening", "StopListening", "GetMicrophones", "SetMicrophone", "StartMicCheck", "GetMicLevel", "StopMicCheck", "StartWakeWordProbe", "GetWakeWordProbe", "StopWakeWordProbe", "GetOutputDevices", "SetOutputDevice", "Speak", "StopSpeaking", "GetVoices", "SetVoice", "GetWhisperModels", "DownloadWhisperModel", "GetDownloadProgress", "CancelDownload", "DeleteWhisperModel", "SearchVoices", "GetTtsProviders", "GetSttProviders", "GetVoiceModels", "DownloadVoiceModel", "DeleteVoiceModel", "GetVoiceModelDownloadProgress", "CancelVoiceModelDownload", "SetVoiceModel", "GetWakewordProviders", "GetSupertonicStatus", "DownloadSupertonicModels", "GetSupertonicDownloadProgress", "CancelSupertonicDownload", "DeleteSupertonicModels", "ListSupertonicVoices", "ImportSupertonicVoice", "DeleteSupertonicVoice", "ActivateVoxVoice", "GetEmbeddingModels", "DownloadEmbeddingModel", "GetEmbeddingDownloadProgress", "CancelEmbeddingDownload", "DeleteEmbeddingModel", "SetVoiceConversation", "SetVoicePendingImages", "SetPushToTalk"],
   CommandService: ["List", "Get", "Create", "Update", "Delete", "Execute", "LaunchFile", "SetEnabled", "GetCursorPosition", "ListGroups", "CreateGroup", "UpdateGroup", "DeleteGroup", "MoveCommandToGroup"],
-  ConfigService: ["GetSettings", "UpdateSettings", "SetSetting", "SaveWidgetPanel", "CompleteOobe", "ResetSettings", "ResetSettingsGroup", "ExportSettings", "ImportSettings", "GetModels", "GetImageModels", "GetAiProviders", "TestAiProvider", "GetWidgetData", "SaveWidgetData", "ActOnReminder", "GetWidgetDescriptors", "GetIndexerStatus", "GetHotkeyBindings", "ConfigureHotkey", "GetCurrentWeather", "GetWeatherForecast", "DetectLocation", "GetCurrencyRate", "GetCurrencySeries", "GetCryptoRate", "GetCryptoSeries", "ListBrowsers", "StartIndexer", "RescanIndex"],
+  ConfigService: ["GetSettings", "UpdateSettings", "SetSetting", "SaveWidgetPanel", "CompleteOobe", "ResetSettings", "ResetSettingsGroup", "ExportSettings", "ImportSettings", "GetModels", "ListProviderRuleUpdates", "ApplyProviderRuleUpdate", "DismissProviderRuleUpdate", "ListIslandMonitors", "GetImageModels", "GetImageProviders", "GetAiProviders", "TestAiProvider", "GetWidgetData", "SaveWidgetData", "ActOnReminder", "GetWidgetDescriptors", "GetIndexerStatus", "GetHotkeyBindings", "ConfigureHotkey", "GetCurrentWeather", "GetWeatherForecast", "DetectLocation", "GetLocalWeather", "GetCurrencyRate", "GetCurrencySeries", "GetCryptoRate", "GetCryptoSeries", "ListBrowsers", "StartIndexer", "RescanIndex"],
   MediaService: ["GetMediaState", "ControlMedia", "SubscribeMediaState", "GetMediaSessions", "CaptureScreen"],
   MonitorService: ["GetSystemStats", "SubscribeSystemStats", "SubscribeToolSearchEvents"],
-  PluginService: ["ListPlugins", "InstallPlugin", "InstallPluginStream", "CancelPluginInstall", "UninstallPlugin", "ReportPlugin", "SetPluginEnabled", "StartPlugin", "StopPlugin", "GetPluginConfig", "UpdatePluginConfig", "BrowsePluginRegistry", "CheckPluginUpdates", "UpdatePlugin", "SideloadPlugin", "ImportPluginFile", "InspectPluginFile", "ResolvePendingUpdate", "GetPluginLogs", "GetPluginProvenance", "GetAllUiContributions", "GetActiveThemes", "CallPluginFromUi"],
-  PluginHostService: ["Register", "SubscribeEvents", "SendChatMessage", "FireTrigger", "GetPluginSelfConfig", "PluginLog", "GetDaemonInfo", "SetVariable", "SetThemeContribution", "PushToUi"],
-  PluginCapabilityService: ["ListTools", "CallTool", "TtsSynthesize", "TtsSynthesizeStream", "TtsListVoices", "TtsGetConfigFields", "TtsActivate", "SttProcess", "SttGetLanguages", "SttGetConfigFields", "SttLoad", "SttUnload", "SttGetLoadState", "AiComplete", "AiGetModels", "WebSearch", "MusicSubscribe", "MusicControl", "MusicGetQueue", "MusicSearch", "MusicPlay", "ExecuteAction", "GetPluginActionTypes", "GetPluginTriggerTypes", "GetUiContributions", "CallFromUi", "OnConfigChanged", "OnActiveTriggers", "OnLanguageChanged", "Shutdown", "HealthCheck"],
+  PluginService: ["ListPlugins", "InstallPlugin", "InstallPluginStream", "CancelPluginInstall", "UninstallPlugin", "ReportPlugin", "SetPluginEnabled", "StartPlugin", "StopPlugin", "GetPluginConfig", "UpdatePluginConfig", "BrowsePluginRegistry", "CheckPluginUpdates", "UpdatePlugin", "SideloadPlugin", "ImportPluginFile", "InspectPluginFile", "ResolvePendingUpdate", "GetPluginLogs", "SubscribePluginLogs", "GetPluginProvenance", "GetAllUiContributions", "GetActiveThemes", "CallPluginFromUi", "SubscribeNativeWidgets", "NativeWidgetAction"],
+  PluginHostService: ["Register", "SubscribeEvents", "SendChatMessage", "FireTrigger", "GetPluginSelfConfig", "PluginLog", "GetDaemonInfo", "GetAiSettings", "SetVariable", "SetThemeContribution", "PushToUi", "Speak", "StopSpeaking", "GetUserIdentity", "RequestSettingsChange", "ProposeCommand"],
+  PluginCapabilityService: ["ListTools", "CallTool", "TtsSynthesize", "TtsSynthesizeStream", "TtsListVoices", "TtsGetConfigFields", "TtsActivate", "SttProcess", "SttGetLanguages", "SttGetConfigFields", "SttLoad", "SttUnload", "SttGetLoadState", "AiComplete", "AiGetModels", "WebSearch", "ImageGenerate", "ImageGetModels", "MusicSubscribe", "MusicControl", "MusicGetQueue", "MusicSearch", "MusicPlay", "NativeWidgetSubscribe", "NativeWidgetAction", "ExecuteAction", "GetPluginActionTypes", "GetPluginTriggerTypes", "GetUiContributions", "CallFromUi", "OnConfigChanged", "OnActiveTriggers", "OnLanguageChanged", "Shutdown", "HealthCheck"],
 } as const satisfies Record<string, readonly string[]>;
 
 /** Name of a service declared by `proto/plugin.proto`. */
@@ -83,11 +91,15 @@ export type PluginCapabilityMethod =
   | "AiComplete"
   | "AiGetModels"
   | "WebSearch"
+  | "ImageGenerate"
+  | "ImageGetModels"
   | "MusicSubscribe"
   | "MusicControl"
   | "MusicGetQueue"
   | "MusicSearch"
   | "MusicPlay"
+  | "NativeWidgetSubscribe"
+  | "NativeWidgetAction"
   | "ExecuteAction"
   | "GetPluginActionTypes"
   | "GetPluginTriggerTypes"
@@ -108,6 +120,12 @@ export type PluginHostMethod =
   | "GetPluginSelfConfig"
   | "PluginLog"
   | "GetDaemonInfo"
+  | "GetAiSettings"
   | "SetVariable"
   | "SetThemeContribution"
-  | "PushToUi";
+  | "PushToUi"
+  | "Speak"
+  | "StopSpeaking"
+  | "GetUserIdentity"
+  | "RequestSettingsChange"
+  | "ProposeCommand";

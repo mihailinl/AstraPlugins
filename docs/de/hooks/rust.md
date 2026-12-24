@@ -26,13 +26,17 @@ Diese implementierst du; der Daemon ruft sie auf.
 | `SttUnload` | `stt` | optional | unary | stable | Entlädt das Recognizer-Modell, sodass Idle-Unload tatsächlich VRAM freigibt. |
 | `SttGetLoadState` | `stt` | optional | unary | stable | Meldet Loaded / NotLoaded / NotNeeded, damit der Daemon Idle-Unload steuern kann. |
 | `AiComplete` | `ai_provider` | required | server | stable | Streamt eine Model-Completion; der einzige Weg, wie ein Plugin ein AI-Provider sein kann. |
-| `AiGetModels` | `ai_provider` | optional | unary | stable | Listet die Modelle, die dieser Provider ausführen kann. |
+| `AiGetModels` | `ai_provider` | optional | unary | stable | Listet die Modelle, die dieser Provider ausführen kann, und wie jedes gefahren werden will (seine Hints), für Astras Modellauswahl. |
 | `WebSearch` | `web_search` | required | unary | stable | Answer one web search for the assistant's web_search tool, as a provider the user picks. |
+| `ImageGenerate` | `image_provider` | required | unary | stable | Zeichnet EIN Bild für das Werkzeug generate_image des Assistenten, als vom Nutzer gewählter Bild-Provider oder, zuerst, solange das Plugin der KI-Provider des Chats ist. |
+| `ImageGetModels` | `image_provider` | optional | unary | stable | Listet die Bildmodelle, die dieser Provider anbietet, für die Auswahl, und welche davon Bilder zum Bearbeiten annehmen. |
 | `MusicSubscribe` | `music_provider` | required | server | stable | Report what the music services the plugin reaches are playing, as a stream of WHOLE snapshots the media hub merges into the player widget, the island and the AI media tools. |
 | `MusicControl` | `music_provider` | required | unary | stable | Carry out one verb on one session: play, pause, next, previous, seek, like, unlike, shuffle, repeat, volume. |
 | `MusicGetQueue` | `music_provider` | optional | unary | stable | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | optional | unary | stable | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | optional | unary | stable | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | stable | Sendet die Bäume der Widgets, die das Plugin auf Astras Taskleiste und der Insel zeichnet — GPUIs Bausteine als Daten — als Stream GANZER Mengen, eine bei jeder Änderung. |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | stable | Ein Klick (ohne Wert) oder eine Drehung des Mausrads (ein Wert: Rasten, + nach oben) auf einem der Widgets des Plugins, mit dem on_click- / on_wheel-Namen, den sein Baum vergab. |
 | `ExecuteAction` | `actions` | required | unary | stable | Führt eine Command-Step-Action aus, die dieses Plugin beigesteuert hat. |
 | `GetPluginActionTypes` | `actions` | required | unary | stable | Die Action-Typen, die dieses Plugin zum Befehlseditor hinzufügt, beim Start gelesen. |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | stable | Die Trigger-Typen, die dieses Plugin zum Befehlseditor hinzufügt, beim Start gelesen. |
@@ -67,6 +71,12 @@ deklariert, bekommt auf der Maschine des Nutzers `permission_denied`.
 | `FireTrigger` | `triggers` | `fire_trigger` | required | unary | stable | Löst einen der Trigger-Typen dieses Plugins aus und führt aus, was für Befehle darauf hören. |
 | `SendChatMessage` | `client` | `send_chat_message` | required | server | stable | Sendet eine Chat-Nachricht als dieses Plugin und streamt die Antwort des Assistenten zurück. |
 | `PushToUi` | `ui_contributions` | `push_to_ui` | optional | unary | stable | Pusht ein Event in die eigenen iframes dieses Plugins — der Rückweg für CallFromUi. |
+| `GetAiSettings` | `core` | `read_ai_settings` | optional | unary | stable | Chat-Provider, Modell und Endpunkt des Nutzers (nie ein Schlüssel), damit ein Plugin dafür nie Astras Dateien lesen muss. |
+| `Speak` | `core` | `speak` | optional | unary | stable | Die eigenen Worte des Plugins mit Astras Stimme laut aussprechen; antwortet, sobald sie gesagt, angehalten oder abgelehnt wurden. |
+| `StopSpeaking` | `core` | `speak` | optional | unary | stable | Alles anhalten, was dieses Plugin sagen lassen wollte — was gerade erklingt und was noch wartet —, und nichts anderes, was Astra sagt. |
+| `GetUserIdentity` | `core` | `read_user_identity` | optional | unary | stable | Pseudonyme für diese Installation und das angemeldete Konto, nur für dieses Plugin erzeugt; nie die eigene ID des Kontos, ein Name, eine E-Mail-Adresse oder eine Hardware-Seriennummer. |
+| `RequestSettingsChange` | `core` | `request_settings_change` | optional | unary | stable | Die Person bitten, einige Einstellungen von Astra zu ändern — nur die, die der Assistent selbst ändern darf — auf einer Karte, die sie beantwortet; ohne ihr Erlauben ändert sich nichts. |
+| `ProposeCommand` | `core` | `propose_commands` | optional | unary | stable | Der Person einen portablen Befehl zum Behalten anbieten, unter dem eigenen Schlüssel dieses Plugins; sie behält ihn nur über das Workshop-Blatt von Astra, das jeden Auslöser und jeden Schritt zeigt. |
 | `SetThemeContribution` | `ui_contributions` | `set_theme_contribution` | optional | unary | stable | Steuert Farben, Wallpaper und Shader zum aktiven Astra-Theme bei. |
 
 ## Lücken

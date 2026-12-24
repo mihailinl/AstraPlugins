@@ -11,6 +11,15 @@ export interface ToolDef {
   name: string;
   description: string;
   parametersJson: string;
+  /**
+   * This tool wants the pictures the person attached to the message a call
+   * answers; they arrive on `ctx.attachments` (or `currentAttachments()`).
+   * Absent = `false`. Honoured only for a plugin granted the
+   * `receive_attachments` permission, and only by an Astra built with the
+   * `plugin-provider-slots` build feature (in no release yet); ignored
+   * otherwise.
+   */
+  wantsAttachments?: boolean;
 }
 
 /** Result of a tool call. */
@@ -57,10 +66,84 @@ export interface SttEvent {
   language?: string;
 }
 
-/** An AI model info. */
+/**
+ * What an AI-provider plugin says about driving one of its models
+ * (`PluginAiModelHints`), on one model (`AiModelInfo.hints`) or for the whole
+ * provider (`AiModelList.providerHints`).
+ *
+ * A hint changes only a turn Astra runs on that model, never the person's
+ * settings, and only in a daemon built with the `plugin-provider-slots`
+ * feature; any other daemon drives the model like every other one.
+ */
+export interface AiModelHints {
+  /**
+   * How the turn's tools reach this model. `""` (or absent) = Astra decides, as
+   * for any model. `"all"` = this model does better with every tool in the
+   * request than with discovering them through Tool Search: Astra then sends
+   * every tool directly whenever they fit a larger budget (a quarter of the
+   * window, at most 32k tokens). Never in the Max mode.
+   */
+  toolLoading?: "" | "all";
+  /**
+   * This model reads images: only then do the conversation's pictures reach it,
+   * on `AiMessage.images`. A request can then carry up to 20 MiB of pictures;
+   * this SDK's capability server receives messages up to
+   * `limits.PLUGIN_MAX_MESSAGE_BYTES` (64 MiB).
+   */
+  acceptsImages?: boolean;
+  /** The model's context window in tokens; 0 or absent = unknown. */
+  contextWindow?: number;
+  /**
+   * The most this model can generate in one reply, in tokens; 0 or absent =
+   * unknown. Astra never asks for more: `AiCompleteRequest.maxTokens` is lowered
+   * to it. It is not sent as the default limit — a request asking for the
+   * model's whole output on top of a long prompt can overflow the context
+   * window, which an OpenAI-style API refuses.
+   */
+  maxOutputTokens?: number;
+  /**
+   * The reasoning levels this model accepts, in the words
+   * `AiCompleteRequest.reasoningEffort` carries: `"off"`, `"low"`, `"medium"`,
+   * `"high"`, `"max"`. They are the levels the person can pick for this model
+   * and the ones a request is clamped to; a model that cannot reason at all
+   * lists just `"off"`. Absent or empty = not stated: Astra decides from the
+   * model's name, as for any model. Sent as written; a word Astra does not know
+   * is ignored there, and `astra-plugin test` fails on it.
+   */
+  reasoningEfforts?: AiReasoningEffort[];
+}
+
+/**
+ * A reasoning level a model can declare in `AiModelHints.reasoningEfforts`,
+ * lowest first. The spellings providers use map onto these: OpenAI's `"none"`
+ * is `"off"`, `"minimal"` is `"low"` and `"xhigh"` is `"max"`.
+ */
+export type AiReasoningEffort = "off" | "low" | "medium" | "high" | "max";
+
+/** One model an AI-provider plugin offers in Astra's model picker. */
 export interface AiModelInfo {
   id: string;
   name: string;
+  /** How this model wants to be driven. Absent = the provider's (`providerHints`). */
+  hints?: AiModelHints;
+}
+
+/**
+ * What `aiGetModels` answers: the models Astra's picker offers. The model the
+ * person picks arrives on `AiCompleteRequest.model`; an empty `model` there
+ * means `defaultModel`.
+ */
+export interface AiModelList {
+  models: AiModelInfo[];
+  /** The model used when the person picked none. `""` or absent = the first in `models`. */
+  defaultModel?: string;
+  /**
+   * How every model wants to be driven, for a model that carries no `hints` of
+   * its own — whole: a model's own `hints` replace these, nothing is merged.
+   * `toolLoading` and `acceptsImages` also apply to a model id the person typed;
+   * `contextWindow` does not.
+   */
+  providerHints?: AiModelHints;
 }
 
 /** Result of executing an action. */
@@ -231,12 +314,27 @@ export interface AiToolCall {
   argumentsJson: string;
 }
 
+/** One picture on an `AiMessage`: its bytes as they are, never re-encoded. */
+export interface AiImage {
+  /** `"image/png"`, `"image/jpeg"`, `"image/webp"` or `"image/gif"`. */
+  mimeType: string;
+  data: Buffer;
+  /** The name it was attached under, or `""`. */
+  filename: string;
+}
+
 /** One conversation turn handed to a provider. */
 export interface AiMessage {
   role: string; // "user" | "assistant" | "system" | "tool"
   content: string;
   toolCallId?: string;
   toolCalls?: AiToolCall[];
+  /**
+   * The pictures on this message — what the person attached, or what a tool
+   * showed the model. Sent only to a model whose hints say `acceptsImages`
+   * (by a daemon built with `plugin-provider-slots`); empty for any other.
+   */
+  images?: AiImage[];
 }
 
 /** Everything the daemon knows about one completion. */
@@ -245,7 +343,18 @@ export interface AiCompleteRequest {
   tools: ToolDef[];
   systemPrompt: string;
   temperature: number;
+  /**
+   * The most the reply may generate: the person's own limit when they set one,
+   * else 4096 — or `0` for a plugin whose `aiMaxTokensZeroIsDefault()` answers
+   * `true` (`ai.maxTokensZeroIsDefault` in `plugin({...})`). A number is never
+   * above the model's `AiModelHints.maxOutputTokens`. **`0` means "use your
+   * provider's default limit": leave the field out of the upstream request,
+   * never send `0`** (an OpenAI-style API answers `max_tokens: 0` with a 400;
+   * Anthropic's needs a positive number, so send the model's own maximum
+   * there). An Astra that predates the opt-in sends 4096.
+   */
   maxTokens: number;
+  /** The model the person picked from `aiGetModels`' list (or typed); `""` = your `defaultModel`. */
   model: string;
   /**
    * `"" | "auto" | "off" | "low" | "medium" | "high" | "max"`.
@@ -406,6 +515,144 @@ export const WebSearch = {
   },
 };
 
+// ── image provider ───────────────────────────────────────────────────────────
+
+/**
+ * One picture to draw, as the daemon asks an `image_provider` for it. The
+ * daemon asks for ONE picture per call; a person who asked for four costs four
+ * calls.
+ */
+export interface ImageRequest {
+  /** What to draw, as the model wrote it. */
+  prompt: string;
+  /**
+   * One of `ImageGeneration.ASPECT_RATIOS` (`"16:9"`), or `""` for the model's
+   * own default. Passed on as the daemon sent it: map it onto your API, and
+   * draw at your default when you cannot.
+   */
+  aspectRatio: string;
+  /** The model the person chose — an id from `imageGetModels`, or typed — and `""` for your default. */
+  model: string;
+  /**
+   * The pictures the person attached to edit or draw from (`generate_image`'s
+   * `edit`), bytes as they are. Sent only for a model your `imageGetModels`
+   * list marks `acceptsInputImages`; empty for any other, so a provider that
+   * lists no models never receives one.
+   */
+  inputImages: AiImage[];
+}
+
+/**
+ * Why a provider did not draw. Each code changes what the daemon does next:
+ * `refused` (the prompt itself was declined) ends the call; `quota`,
+ * `rate_limited` (may carry `retryAfterSecs`), `not_configured` and
+ * `unavailable` let the daemon try the person's own image provider.
+ */
+export type ImageErrorCode =
+  | "quota"
+  | "rate_limited"
+  | "not_configured"
+  | "unavailable"
+  | "refused";
+
+/**
+ * A provider's answer: the picture, or the refusal it means. A refusal is an
+ * ANSWER, not a throw — throwing tells the daemon this plugin is broken. Build
+ * one with `ImageGeneration.drawn(...)` / `ImageGeneration.refuse(...)`, or
+ * return the picture's bytes.
+ */
+export interface ImageResponse {
+  /**
+   * PNG, JPEG or WEBP bytes. The daemon checks them by their own signature, so
+   * anything else is refused however it is labelled. Absent on a refusal.
+   */
+  data?: Buffer | Uint8Array;
+  /** `"image/png"`, `"image/jpeg"` or `"image/webp"`. Read from the bytes when absent; informational. */
+  mimeType?: string;
+  /** Any text the model wrote beside the picture. */
+  caption?: string;
+  /** Absent when a picture was drawn. */
+  errorCode?: ImageErrorCode;
+  /** Short and in English: the model reads it. */
+  errorMessage?: string;
+  /** With `rate_limited`: seconds to wait, 0 when unknown. */
+  retryAfterSecs?: number;
+}
+
+/** One image model an `image_provider` plugin offers in Astra's picker. */
+export interface ImageModelInfo {
+  id: string;
+  name: string;
+  /** The model takes pictures to edit or draw from: only then does the daemon send `inputImages`. */
+  acceptsInputImages?: boolean;
+}
+
+/**
+ * What `imageGetModels` answers: the image models Astra's picker offers. The
+ * model the person picks arrives on `ImageRequest.model`; an empty `model`
+ * there means `defaultModel`.
+ */
+export interface ImageModelList {
+  models: ImageModelInfo[];
+  /** The model used when the person picked none. `""` or absent = the first in `models`. */
+  defaultModel?: string;
+}
+
+const IMAGE_ERROR_CODES: readonly ImageErrorCode[] = [
+  "quota",
+  "rate_limited",
+  "not_configured",
+  "unavailable",
+  "refused",
+];
+
+const IMAGE_ASPECT_RATIOS: readonly string[] = ["1:1", "16:9", "9:16", "4:3", "3:4"];
+
+/**
+ * A picture's type, read from its own first bytes: `"image/png"`,
+ * `"image/jpeg"` or `"image/webp"` — the three the daemon accepts — else `""`.
+ */
+function imageMimeTypeOf(data: Uint8Array): string {
+  const starts = (bytes: number[]) => bytes.every((b, i) => data[i] === b);
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  if (starts([0xff, 0xd8, 0xff])) return "image/jpeg";
+  const ascii = (from: number, to: number) => Buffer.from(data.subarray(from, to)).toString("latin1");
+  if (data.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+  return "";
+}
+
+/** Builders for an `image_provider`'s answer. */
+export const ImageGeneration = {
+  /** Every aspect ratio the daemon sends today. `""` is the model's own default. */
+  ASPECT_RATIOS: IMAGE_ASPECT_RATIOS,
+  /** Every refusal code the daemon reads. */
+  ERROR_CODES: IMAGE_ERROR_CODES,
+  /** A picture's type, read from its bytes; `""` when it is none of PNG, JPEG, WEBP. */
+  mimeTypeOf: imageMimeTypeOf,
+  /** The picture was drawn. `mimeType` is read from the bytes when not given. */
+  drawn: (
+    data: Buffer | Uint8Array,
+    opts: { mimeType?: string; caption?: string } = {}
+  ): ImageResponse => ({
+    data,
+    mimeType: opts.mimeType || imageMimeTypeOf(data),
+    caption: opts.caption ?? "",
+  }),
+  /**
+   * No picture, for `code`'s reason. `code` is checked here, so a typo fails in
+   * the plugin's own test rather than reaching the daemon as an unknown code it
+   * reads as `unavailable`.
+   */
+  refuse: (code: ImageErrorCode, message: string, retryAfterSecs = 0): ImageResponse => {
+    if (!IMAGE_ERROR_CODES.includes(code)) {
+      throw new TypeError(
+        `"${code}" is not an image error code; use one of ${IMAGE_ERROR_CODES.join(", ")}`
+      );
+    }
+    return { errorCode: code, errorMessage: message, retryAfterSecs: Math.max(0, retryAfterSecs) };
+  },
+};
+
 /** One chunk of the assistant's reply to `host.sendChatMessage`. */
 export interface ChatChunk {
   /** A text delta, when this chunk carries one. */
@@ -513,7 +760,18 @@ export const Field = {
 // `command_name`, `trigger_type`, `run_id`, `fired_by`, and the types below are
 // what `Plugin.dispatchEvent` produces from them.
 
-/** `state_changed`: the daemon moved between core states. */
+/**
+ * `state_changed`: the voice core moved between states — `stopped`, `ready`,
+ * `listening`, `capturing`, `processing`, `speaking` or `error`. While the
+ * microphone is on and waiting the core is in `listening`, not `ready`.
+ *
+ * **`previous === current` is not a transition.** It is the snapshot every
+ * subscription opens with (and every reconnect again): where the core stands now.
+ * Compare the two before acting on a change.
+ *
+ * The snapshot is from Astra 0.2.9; on 0.2.8 the stream starts silent — wait for
+ * events.
+ */
 export interface StateChangedEvent {
   previous: string;
   current: string;

@@ -2,21 +2,21 @@
 
 # 协议参考手册
 
-协议世代 **1**。10 个服务，192 个 RPC。来源：
+协议世代 **1**。10 个服务，209 个 RPC。来源：
 [`proto/plugin.proto`](../../../proto/plugin.proto)，从 Astra 的
-`astra.proto` 生成出的一部分（`surface-sha256: 7a4f3ba3323e2ad8…`，
+`astra.proto` 生成出的一部分（`surface-sha256: dbc33503692b2052…`，
 即本页所讲述的面向插件主体的摘要），由
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) 固定为
-`sha256:ea9924cef0817f45…`。三个 SDK 中每一份 vendor 的拷贝都携带同样
+`sha256:cecf0d11e9114128…`。三个 SDK 中每一份 vendor 的拷贝都携带同样
 的哈希值；`tools/check-proto.sh` 就是用来确认这一点的。
 
 ## 三个面向插件的服务
 
 | 服务 | 方向 | RPC 数 | 由谁提供 |
 |---|---|---|---|
-| [`PluginCapabilityService`](#plugincapabilityservice) | 守护进程 → 插件 | 26 | 你的插件 |
-| [`PluginHostService`](#pluginhostservice) | 插件 → 守护进程 | 10 | 守护进程 |
-| [`PluginService`](#pluginservice) | UI → 守护进程 | 23 | 守护进程 |
+| [`PluginCapabilityService`](#plugincapabilityservice) | 守护进程 → 插件 | 35 | 你的插件 |
+| [`PluginHostService`](#pluginhostservice) | 插件 → 守护进程 | 16 | 守护进程 |
+| [`PluginService`](#pluginservice) | UI → 守护进程 | 26 | 守护进程 |
 
 协议世代就是那份契约。插件会在
 `PluginRegisterRequest.protocol_version` 中把它发送出去，守护进程会在
@@ -38,7 +38,7 @@
 | `TtsSynthesizeStream` | `tts` | `PluginTtsSynthesizeRequest` | `PluginAudioChunk` | server | unrouted | 将一段语音以分块流的形式合成，用于降低首个音频片段的延迟。 |
 | `TtsListVoices` | `tts` | `Empty` | `PluginTtsVoicesResponse` | unary | live | 这个提供者在 Voice 设置选择器中暴露的声音列表。 |
 | `TtsGetConfigFields` | `tts` | `Empty` | `PluginConfigFieldsResponse` | unary | live | 在 Voice 页面上由 DynamicField 渲染的额外 TTS 设置字段。 |
-| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | live | 为一次性的、绑定到机器的封装，交付已授权语音的内容密钥。 |
+| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | unrouted | 为一次性的、绑定到机器的封装，交付已授权语音的内容密钥。 |
 | `SttProcess` | `stt` | `PluginAudioChunk` | `PluginSttEvent` | bidi | live | 音频块进，转写事件出；同时承载单次和流式两种 STT。 |
 | `SttGetLanguages` | `stt` | `Empty` | `PluginSttLanguagesResponse` | unary | live | 这个识别器接受的语言代码。 |
 | `SttGetConfigFields` | `stt` | `Empty` | `PluginConfigFieldsResponse` | unary | live | 在 Voice 页面上由 DynamicField 渲染的额外 STT 设置字段。 |
@@ -46,13 +46,17 @@
 | `SttUnload` | `stt` | `Empty` | `Empty` | unary | live | 卸载识别器模型，让空闲卸载真正释放显存(VRAM)。 |
 | `SttGetLoadState` | `stt` | `Empty` | `SttLoadStateResponse` | unary | live | 报告 Loaded / NotLoaded / NotNeeded，以便守护进程驱动空闲卸载。 |
 | `AiComplete` | `ai_provider` | `PluginAiCompleteRequest` | `PluginAiStreamChunk` | server | live | 流式返回一次模型补全；这是插件能成为 AI 提供者的唯一方式。 |
-| `AiGetModels` *(已弃用)* | `ai_provider` | `Empty` | `PluginAiModelsResponse` | unary | deprecated | 列出这个提供者能运行的模型。 |
+| `AiGetModels` | `ai_provider` | `Empty` | `PluginAiModelsResponse` | unary | live | 列出这个提供者能运行的模型，以及每个模型希望如何被驱动（它的提示），供 Astra 的模型选择器使用。 |
 | `WebSearch` | `web_search` | `PluginWebSearchRequest` | `PluginWebSearchResponse` | unary | live | Answer one web search for the assistant's web_search tool, as a provider the user picks. |
+| `ImageGenerate` | `image_provider` | `PluginImageGenerateRequest` | `PluginImageGenerateResponse` | unary | live | 为助手的 generate_image 工具绘制一张图片：作为用户选择的图片提供者，或在插件是聊天的 AI 提供者时优先被调用。 |
+| `ImageGetModels` | `image_provider` | `Empty` | `PluginImageModelsResponse` | unary | live | 列出这个提供者提供的图片模型供选择器使用，以及其中哪些接受要编辑的图片。 |
 | `MusicSubscribe` | `music_provider` | `Empty` | `PluginMusicSnapshot` | server | live | Report what the music services the plugin reaches are playing, as a stream of WHOLE snapshots the media hub merges into the player widget, the island and the AI media tools. |
 | `MusicControl` | `music_provider` | `PluginMusicControlRequest` | `PluginMusicResult` | unary | live | Carry out one verb on one session: play, pause, next, previous, seek, like, unlike, shuffle, repeat, volume. |
 | `MusicGetQueue` | `music_provider` | `PluginMusicQueueRequest` | `PluginMusicQueueResponse` | unary | live | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | `PluginMusicSearchRequest` | `PluginMusicSearchResponse` | unary | live | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | `PluginMusicPlayRequest` | `PluginMusicPlayResponse` | unary | live | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | `Empty` | `PluginNativeWidgets` | server | live | 把插件在 Astra 任务栏和灵动岛上绘制的小组件的树（以数据形式表达的 GPUI 构件）作为完整集合的流发送，每次变化发送一次。 |
+| `NativeWidgetAction` | `native_widgets` | `PluginNativeWidgetAction` | `Empty` | unary | live | 对插件某个小组件的一次点击（无值）或一次滚轮转动（有值：格数，向上为 +），附带其树给出的 on_click / on_wheel 名称。 |
 | `ExecuteAction` | `actions` | `PluginExecuteActionRequest` | `PluginExecuteActionResponse` | unary | live | 运行这个插件贡献的一个命令步骤动作。 |
 | `GetPluginActionTypes` | `actions` | `Empty` | `PluginActionTypesResponse` | unary | live | 这个插件添加到命令编辑器中的动作类型，在启动时读取。 |
 | `GetPluginTriggerTypes` | `triggers` | `Empty` | `PluginTriggerTypesResponse` | unary | live | 这个插件添加到命令编辑器中的触发器类型，在启动时读取。 |
@@ -84,6 +88,12 @@
 | `SetVariable` | `set_variable` | `PluginSetVariableRequest` | `Empty` | unary | live | 发布一个命令和其他插件都可以读取的变量。 |
 | `SetThemeContribution` | `set_theme_contribution` | `PluginThemeContribution` | `Empty` | unary | live | 为当前激活的 Astra 主题贡献颜色、壁纸和着色器。 |
 | `PushToUi` | `push_to_ui` | `PluginUiPushRequest` | `Empty` | unary | live | 把一个事件推送进这个插件自己的 iframe 里 —— 这是 CallFromUi 的回程路径。 |
+| `Speak` | `speak` | `PluginSpeakRequest` | `PluginSpeakResponse` | unary | live | Say the plugin's own words aloud in Astra's voice; answers once they were said, stopped, or refused. |
+| `StopSpeaking` | `speak` | `Empty` | `Empty` | unary | live | Stop everything this plugin asked to be said, sounding and queued, and nothing else Astra is saying. |
+| `GetUserIdentity` | `read_user_identity` | `Empty` | `PluginUserIdentity` | unary | live | Pseudonyms for this installation and the signed-in account, made for this plugin alone; never the account's own id, a name, an email or a hardware serial. |
+| `RequestSettingsChange` | `request_settings_change` | `PluginSettingsChangeRequest` | `PluginSettingsChangeResponse` | unary | live | Ask the person to change some of Astra's settings — only the ones the assistant itself may change — on a card they answer; nothing changes without their Allow. |
+| `ProposeCommand` | `propose_commands` | `PluginProposeCommandRequest` | `PluginProposeCommandResponse` | unary | live | Offer the person one portable command to keep, under this plugin's own key; they keep it only from Astra's Workshop sheet, which shows every trigger and step. |
+| `GetAiSettings` | `read_ai_settings` | `GetAiSettingsRequest` | `PluginAiSettings` | unary | live | The user's chat provider, model and endpoint (never a key), so a plugin never reads Astra's files for them. |
 
 `none` 意味着任何插件随时都可以调用它——这是引导集合，守护进程对它
 完全不做任何权限检查。这不是敷衍了事，而是对守护进程本身的一个断言：
@@ -127,10 +137,13 @@ trailer 来结束这个流。因此，一次被撤销的权限，是可以和一
 | `InspectPluginFile` | `InspectPluginFileRequest` | `PluginFileInspection` | unary | 在**不**安装的情况下读取一个 `.astraplugin` 文件，好让 §4.3 的同意页面在导入路径上也能展示出来。 |
 | `ResolvePendingUpdate` | `ResolvePendingUpdateRequest` | `PluginStatusMsg` | unary | §4.5/§4.6。 |
 | `GetPluginLogs` | `PluginLogsRequest` | `PluginLogsResponse` | unary | 获取一个插件的日志（最近 N 行） |
+| `SubscribePluginLogs` | `PluginLogsRequest` | `PluginLogEvent` | server | 实时推送插件的日志：第一条消息是最近 N 行（与 GetPluginLogs 返回的相同，设置了 `backlog`），之后每一条新捕获的行 — stdout、stderr 和插件自己的 `Log` RPC — 各推送一次。 |
 | `GetPluginProvenance` | `PluginProvenanceRequest` | `PluginProvenanceMsg` | unary | Astra 记录下的、关于某个**已安装**插件来源的一切——生产计划 §4.2，溯源面板。 |
 | `GetAllUiContributions` | `Empty` | `AllUiContributionsResponse` | unary | 获取所有正在运行的插件的全部 UI 贡献 |
 | `GetActiveThemes` | `Empty` | `ActiveThemesResponse` | unary | 获取插件贡献的处于激活状态的主题 |
 | `CallPluginFromUi` | `CallPluginFromUiRequest` | `CallPluginFromUiResponse` | unary | 把一次 UI 调用转发给插件的后端 |
+| `SubscribeNativeWidgets` | `Empty` | `NativeWidgetsSnapshot` | server | 正在运行的插件在 Astra 栏和灵动岛上绘制的小组件（清单中的 `[[native_widgets]]`）：订阅时以及每次变化后发送完整集合。 |
+| `NativeWidgetAction` | `NativeWidgetActionRequest` | `Empty` | unary | 插件小组件上的一次点击或一次滚轮转动，转交给它的插件。 |
 
 ## 其余部分
 
@@ -142,10 +155,10 @@ trailer 来结束这个流。因此，一次被撤销的权限，是可以和一
 | 服务 | RPC 数 |
 |---|---|
 | `CoreService` | 11 |
-| `ChatService` | 17 |
+| `ChatService` | 19 |
 | `VoiceService` | 48 |
 | `CommandService` | 14 |
-| `ConfigService` | 30 |
+| `ConfigService` | 32 |
 | `MediaService` | 5 |
 | `MonitorService` | 3 |
 
@@ -155,9 +168,7 @@ trailer 来结束这个流。因此，一次被撤销的权限，是可以和一
 
 ## 已弃用项
 
-| RPC | 原因 |
-|---|---|
-| `PluginCapabilityService.AiGetModels` | 已弃用 —— 守护进程没有任何调用点，也没有办法把答案暴露出来。 |
+无：此切片中没有任何 RPC 带有 `option deprecated = true`。
 
 一个已弃用的 RPC 依然保持声明状态。移除它会破坏每个 SDK 发出的生成
 trait 实现，而一个拨打它的插件应该继续收到 `UNIMPLEMENTED`——这意味

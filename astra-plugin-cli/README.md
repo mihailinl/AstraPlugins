@@ -18,13 +18,12 @@ astra-plugin --version
 ```
 
 This builds the newest release on your machine, so it needs what any build of
-this crate needs: Rust **1.85 or newer** (`edition = "2024"`), and `protoc` on
+this crate needs: Rust **1.88 or newer** (its `rust-version`), and `protoc` on
 PATH — the crate depends on `astra-plugin-sdk`, whose `build.rs` compiles
 `proto/plugin.proto` with tonic-build and shells out to a real `protoc`.
 `--locked` builds with the `Cargo.lock` the release was tested with, rather than
 whatever newer dependencies resolve on the day. Unlike a `--git` build (below),
-the version it prints is a release's own number. On macOS and ARM Linux, which
-have no prebuilt archive, this is the shortest way in.
+the version it prints is a release's own number. On ARM Linux and Intel Macs, which have no prebuilt archive, this is the shortest way in.
 
 **This works from 0.5.0 on, and through 0.4.0 it never did.** `plugin.toml` is
 parsed by the daemon's own `astra-plugin-manifest`, vendored into
@@ -40,7 +39,7 @@ every pull request.
 ### A prebuilt binary
 
 Every `cli-v` release from `cli-v0.2.1` (2026-08-15) on carries linux-x64 (musl
-and gnu) and windows-x64 archives with a Sigstore attestation, and needs no Rust
+and gnu) and windows-x64 archives (macos-arm64 too from 0.6.0) with a Sigstore attestation, and needs no Rust
 toolchain — **[Prebuilt
 binaries](#prebuilt-binaries--from-the-first-cli-v-tag-onward)** below is how to
 take one.
@@ -93,17 +92,17 @@ pushed. <https://github.com/mihailinl/AstraPlugins/releases> lists what exists;
 substitute a version that is on that page, because a `V=` naming an unreleased
 number 404s.
 
-A release is tagged `cli-v<version>` and carries five files on a
-public repository — the three archives, their digests, and the attestation
-bundle (a private or internal fork cannot publish to the transparency log, so it
-gets four):
+A release is tagged `cli-v<version>` and carries, on a public repository, an
+archive per platform, their digests, and the attestation bundle (a private or
+internal fork cannot publish to the transparency log, so it has no bundle):
 
 | Asset | For |
 |---|---|
 | `astra-plugin-<version>-linux-x64-musl.tar.gz` | **Any x86-64 Linux.** Statically linked, no libc requirement. Take this one if unsure. |
 | `astra-plugin-<version>-linux-x64-gnu.tar.gz` | x86-64 Linux with glibc **2.39 or newer** (Ubuntu 24.04+), built against the same libc as the Astra daemon |
 | `astra-plugin-<version>-windows-x64.zip` | Windows x86-64 |
-| `SHA256SUMS.txt` | The digest of each of the three |
+| `astra-plugin-<version>-macos-arm64.tar.gz` | Apple Silicon (from 0.6.0) |
+| `SHA256SUMS.txt` | The digest of each archive |
 | `astra-plugin-<version>.sigstore.jsonl` | The build attestation, for verifying offline or from a mirror |
 
 Each archive holds the binary plus `LICENSE`, `NOTICE` and this README, under a
@@ -162,10 +161,10 @@ than a missing feature.
 | `test [PATH]` | The conformance suite, against a real plugin process. `--no-build`, `--report` |
 | `doctor [PATH]` | Why it will not start: toolchains, daemon, manifest, entry point, permissions, platform block, release workflow. `--daemon-addr` |
 | `logs [PLUGIN_ID]` | The plugin's output, from the daemon that spawned it. `-f`, `-n`, `--path`, `--daemon-addr` |
-| `build [PATH]` | Pack a `.astraplugin`. `--target linux-x64\|windows-x64\|noarch`, `--all-targets`, `--reproducible`, `-o` |
+| `build [PATH]` | Pack a `.astraplugin`. `--target linux-x64\|windows-x64\|macos-arm64\|noarch`, `--all-targets`, `--reproducible`, `-o` |
 | `verify <FILE>` | Verify a built bundle and print its digests |
 | `version <VERSION> [PATH]` | Set the version in `plugin.toml` and every other manifest at once. `--allow-downgrade` |
-| `init-ci` | Write `.github/workflows/release.yml`, pinned to a commit of the reusable workflow. Idempotent — re-run it to upgrade the pin, it keeps your inputs |
+| `init-ci` | Write `.github/workflows/release.yml`: a short workflow you own. It never rewrites a file it wrote. `--reusable` writes the caller of the reusable workflow instead, pinned to a commit, and re-running that upgrades the pin and keeps your inputs |
 | `publish [PATH]` | Preflight a release, or open the panel's submission page, prefilled. `--dry-run`, `--repo`, `--tag`, `--print-url` |
 | `sign <FILE>` | Append the **retiring** in-ZIP `SIGNATURE`/`PUBKEY` pair. `--key` |
 | `keygen` | Generate the **optional** Ed25519 keypair `sign` uses |
@@ -207,26 +206,12 @@ not answer `UNIMPLEMENTED`; an `optional` one may, because on the wire
 ## Release
 
 ```bash
-astra-plugin init-ci
-astra-plugin version 0.2.0
-git tag v0.2.0 && git push --tags
+astra-plugin init-ci     # once: a release workflow you own
+astra-plugin publish     # tags, waits for the GitHub Release, opens the submission page
 ```
 
-`init-ci` writes about nine lines that call the reusable
-`.github/workflows/plugin-release.yml` in `mihailinl/AstraPlugins`. That
-workflow owns every real decision — matrix, toolchain, gates, attestation,
-upload — so a fix there reaches every plugin at its next pin bump.
-
-The `uses:` line is pinned **by commit SHA**, not by `@v1`, because a movable
-tag in someone else's repository selects a job that runs inside *your*
-repository with *your* `contents: write` token. The SHA is resolved with
-`git ls-remote` when the file is written, not compiled into the binary — a CLI
-installed a year ago would otherwise pin a year-old workflow and call it
-current.
-
-The caller must grant `contents`, `id-token` and `attestations`; a called
-workflow can only reduce what the caller granted, so `check` refuses a caller
-that omits one rather than letting the run fail after the build.
+The whole path, with the binding and what the registry refuses, is
+[Publishing a plugin](../docs/en/publishing.md).
 
 ## Getting listed
 
@@ -244,6 +229,13 @@ submission carries only `owner/repo` and a tag — which is exactly why it can b
 a page you open in a browser you are already signed in to, rather than a token
 this program would have to be trusted with. The binding token is public text in
 a file, not a credential either.
+
+**The one exception is an agent key, and only when you ask for it.** With
+`--agent-key` (the key in `ASTRA_AGENT_KEY` or on stdin), `publish` submits the
+repository and tag itself and `init-ci --agent-key` mints the binding token —
+the two things a key can do. The variable alone changes nothing. The key is held in memory for one
+run and written nowhere; see
+[Give an agent access](../docs/en/publishing.md#give-an-agent-access).
 
 A new release of a plugin already listed needs nothing from this command: the
 registry detects the tag by itself, and the panel shows its state.
@@ -299,7 +291,10 @@ Read the header comment in that file before the first run — it lists the one
 secret a maintainer has to create (`CARGO_REGISTRY_TOKEN`, for crates.io only,
 with `publish-new` and `publish-update` on this crate and on
 `astra-plugin-manifest`) and the order its crates.io job uploads in:
-`astra-plugin-sdk` already there, then the manifest crate, then this one.
+`astra-plugin-sdk` already there, then the manifest crate, then this one. The
+GitHub Release stays a draft until crates.io has this crate, so a refused token
+stops the release before anybody can see it: replace the secret and use «Re-run
+failed jobs».
 
 ## License
 

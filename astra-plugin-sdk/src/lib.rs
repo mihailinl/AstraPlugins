@@ -71,6 +71,7 @@ pub mod proto {
 
 mod auth;
 mod capability;
+mod command_offer;
 mod context;
 mod daemon_client;
 mod error;
@@ -80,6 +81,7 @@ pub mod i18n;
 pub mod limits;
 pub mod logging;
 pub mod music;
+pub mod native_widget;
 pub mod panics;
 pub mod plural;
 pub mod protocol;
@@ -89,15 +91,20 @@ pub mod wire;
 
 pub use auth::CapabilityAuth;
 pub use capability::*;
+pub use command_offer::commands_from_astra_file;
 pub use music::{
     MusicControlRequest, MusicErrorCode, MusicItem, MusicPlayRequest, MusicPlayed, MusicPublisher,
     MusicQueue, MusicQueueRequest, MusicRefusal, MusicSearchRequest, MusicService, MusicSession,
 };
 mod desktop_widget;
+pub use native_widget::{NativeWidgetPublisher, Widget, WidgetAction};
 pub use context::{
     ActiveTriggers, ChatStream, Daemon, EventStream, FirehoseStream, Host, Invocation,
     PluginContext, ctx, install_context, try_ctx,
 };
+// Deprecated since 0.7.5 (dead since 0.5.0); re-exported so code naming it
+// still compiles, and the author sees the deprecation at their own use site.
+#[allow(deprecated)]
 pub use daemon_client::DaemonClient;
 pub use error::{ActionError, HookUnimplemented, ToolError, ToolErrorCode, unimplemented};
 pub use host_client::HostClient;
@@ -299,13 +306,16 @@ pub mod schema {
 /// Everything a plugin normally needs, in one `use`.
 pub mod prelude {
     pub use crate::capability::*;
+    pub use crate::command_offer::commands_from_astra_file;
     pub use crate::music::{
         MusicControlRequest, MusicErrorCode, MusicItem, MusicPlayRequest, MusicPlayed, MusicPublisher,
         MusicQueue, MusicQueueRequest, MusicRefusal, MusicSearchRequest, MusicService, MusicSession,
     };
+    pub use crate::native_widget::{NativeWidgetPublisher, Widget, WidgetAction};
     pub use crate::context::{
         ActiveTriggers, Daemon, Host, Invocation, PluginContext, ctx, try_ctx,
     };
+    #[allow(deprecated)]
     pub use crate::daemon_client::DaemonClient;
     pub use crate::error::{ActionError, ToolError, ToolErrorCode};
     pub use crate::events::{CommandCompletedEvent, CommandTriggeredEvent, StateChangedEvent};

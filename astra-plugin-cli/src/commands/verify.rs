@@ -10,6 +10,7 @@
 //! attestation subject and the registry's `sha256` field, over the whole file)
 //! and the domain-separated `manifest digest`.
 
+use crate::hprintln;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -64,23 +65,24 @@ pub fn run(path: &str, json: bool) -> Result<()> {
         return Ok(());
     }
 
-    println!("{}", file.display());
-    println!("  schema:          {}", bundle.manifest.schema);
-    println!(
+    hprintln!("{}", file.display());
+    hprintln!("  schema:          {}", bundle.manifest.schema);
+    hprintln!(
         "  plugin:          {} v{}",
-        bundle.manifest.plugin_id, bundle.manifest.version
+        bundle.manifest.plugin_id,
+        bundle.manifest.version
     );
-    println!(
+    hprintln!(
         "  target:          {} (os={}, arch={})",
         bundle.manifest.target()?.key(),
         bundle.manifest.platform.os,
         bundle.manifest.platform.arch
     );
-    println!("  protocol:        {}", bundle.manifest.protocol);
+    hprintln!("  protocol:        {}", bundle.manifest.protocol);
     if !bundle.manifest.min_astra_version.is_empty() {
-        println!("  min astra:       {}", bundle.manifest.min_astra_version);
+        hprintln!("  min astra:       {}", bundle.manifest.min_astra_version);
     }
-    println!(
+    hprintln!(
         "  capabilities:    {}",
         if bundle.manifest.capabilities.is_empty() {
             "(none)".to_string()
@@ -88,20 +90,20 @@ pub fn run(path: &str, json: bool) -> Result<()> {
             bundle.manifest.capabilities.join(", ")
         }
     );
-    println!(
+    hprintln!(
         "  entry:           {} {}",
         bundle.manifest.entry.command,
         bundle.manifest.entry.args.join(" ")
     );
-    println!("  permissions:     {}", bundle.manifest.permissions_hash);
-    println!("  artifact sha256: {}", bundle.artifact_sha256);
-    println!("  manifest digest: {}", bundle.manifest_digest);
-    println!(
+    hprintln!("  permissions:     {}", bundle.manifest.permissions_hash);
+    hprintln!("  artifact sha256: {}", bundle.artifact_sha256);
+    hprintln!("  manifest digest: {}", bundle.manifest_digest);
+    hprintln!(
         "  size:            {} bytes ({:.1} KB)",
         bundle.artifact_size,
         bundle.artifact_size as f64 / 1024.0
     );
-    println!(
+    hprintln!(
         "  legacy in-ZIP signature: {}",
         if bundle.signed {
             "present (retiring)"
@@ -110,15 +112,18 @@ pub fn run(path: &str, json: bool) -> Result<()> {
         }
     );
 
-    println!("\n  {} listed files:", bundle.manifest.files.len());
+    hprintln!("\n  {} listed files:", bundle.manifest.files.len());
     for entry in &bundle.manifest.files {
         // `chars().take`, not a byte slice: this prints a value that came out
         // of a file, and a hostile manifest is not obliged to make it 64 hex
         // characters. A verifier must not panic on the input it is verifying.
         let short: String = entry.sha256.chars().take(16).collect();
-        println!(
+        hprintln!(
             "    {} {:>10}  {}  {}",
-            entry.mode, entry.size, short, entry.path
+            entry.mode,
+            entry.size,
+            short,
+            entry.path
         );
     }
 
@@ -128,20 +133,20 @@ pub fn run(path: &str, json: bool) -> Result<()> {
         .map(|e| e.path.as_str())
         .filter(|p| UNLISTED_ENTRIES.contains(p))
         .collect();
-    println!(
+    hprintln!(
         "  {} unlisted entries: {}",
         unlisted.len(),
         unlisted.join(", ")
     );
 
-    println!("\n  OK — MANIFEST.json is entry 0 and stored, the file list is exhaustive in both");
-    println!("       directions, and every listed digest, size and mode matches the archive.");
+    hprintln!("\n  OK — MANIFEST.json is entry 0 and stored, the file list is exhaustive in both");
+    hprintln!("       directions, and every listed digest, size and mode matches the archive.");
 
     if actual_name != expected_name {
         // A warning, not a failure: `-o` exists and a local build may name the
         // file anything. What is published must match, and the release workflow
         // is where that becomes fatal.
-        println!(
+        hprintln!(
             "\n  Warning: this file is named '{actual_name}', but a published bundle for this \
              manifest must be named '{expected_name}' — that is the name the registry's platform \
              key is derived from."
@@ -209,7 +214,7 @@ mod roundtrip {
             capabilities: Some("tools"),
             out_dir: &project.to_string_lossy(),
         })
-            .expect("`astra-plugin new` must produce a buildable scaffold");
+        .expect("`astra-plugin new` must produce a buildable scaffold");
 
         let out = dir.join(format!("{name}.astraplugin"));
         build::run(build::BuildOptions {
@@ -332,7 +337,12 @@ mod roundtrip {
                 "{want} is not in the bundle. Root files are packed by an explicit allowlist in \
                  commands::build; a scaffolded plugin reaches it by name or not at all. \
                  Bundle carries: {:?}",
-                bundle.manifest.files.iter().map(|f| &f.path).collect::<Vec<_>>()
+                bundle
+                    .manifest
+                    .files
+                    .iter()
+                    .map(|f| &f.path)
+                    .collect::<Vec<_>>()
             );
         }
 
@@ -848,7 +858,9 @@ mod cloaking {
 
     use sha2::{Digest, Sha256};
 
-    use crate::bundle::{Bundle, BundleManifest, FileEntry, ManifestEntry, Platform, SCHEMA, hex, permissions_hash};
+    use crate::bundle::{
+        Bundle, BundleManifest, FileEntry, ManifestEntry, Platform, SCHEMA, hex, permissions_hash,
+    };
 
     fn le16(n: u16) -> [u8; 2] {
         n.to_le_bytes()
@@ -880,7 +892,8 @@ mod cloaking {
     /// decoder: this is what a legitimate packer writes, and what the real
     /// compressed region of a slack attack's bytes actually decode to.
     fn raw_deflate(data: &[u8]) -> Vec<u8> {
-        let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+        let mut encoder =
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
         encoder.write_all(data).unwrap();
         encoder.finish().unwrap()
     }
@@ -1499,7 +1512,9 @@ mod cloaking {
              {err}"
         );
         assert!(
-            err.contains("filename mismatch") || err.contains("evil.txt") || err.contains("note.txt"),
+            err.contains("filename mismatch")
+                || err.contains("evil.txt")
+                || err.contains("note.txt"),
             "the refusal should be traceable to the name disagreement, not a coincidence: {err}"
         );
     }
@@ -1654,7 +1669,8 @@ mod cloaking {
             .unwrap_or_else(|| panic!("SHA256SUMS has no entry for {name}"));
         let got = hex(&Sha256::digest(&bytes));
         assert_eq!(
-            got, want,
+            got,
+            want,
             "{} does not match the sha256 recorded in SHA256SUMS — either the vector was edited \
              in place, or SHA256SUMS is stale. Regenerate with gen.py/gen_stored_dd.py; do not \
              patch either file by hand.",

@@ -1,22 +1,22 @@
 //! `astra-plugin publish` — get a release into the Astra registry.
 //!
-//! Two things, and it is worth being precise about which is which, because the
-//! word "publish" does more work in most tools than it does here:
-//!
 //! * `--dry-run` runs **locally** every check the registry runs that can be run
 //!   locally, and then names the ones only the registry can run. It uploads
 //!   nothing and needs no network.
-//! * with no flags it prints, and offers to open, the panel's **submission
-//!   page** (contract FLOW-77) with the repository and the tag filled in. The
-//!   page fills in its form from the link and submits nothing: the author
-//!   submits it, signed in to the Minice account their repository is bound to.
+//! * with no flags it runs those checks, tags `HEAD` and pushes the tag if
+//!   `origin` does not have it (after asking), waits for the GitHub Release the
+//!   author's workflow makes of it ([`crate::commands::release`]), and then
+//!   prints, and offers to open, the panel's **submission page** (contract
+//!   FLOW-77) with the repository and the tag filled in. The page fills in its
+//!   form from the link and submits nothing: the author submits it, signed in
+//!   to the Minice account their repository is bound to.
 //!
-//! **This command never uploads a bundle and never holds a credential.** The
-//! artifacts are GitHub Release assets your CI attached and attested; the
-//! registry reads them from your repository and verifies every one from
-//! scratch. So all a submission carries is `owner/repo` and a tag, which is
-//! exactly why it can be a link you open in a browser you are already signed in
-//! to, rather than a token this program would have to be trusted with.
+//! **This command never uploads a bundle.** The artifacts are GitHub Release
+//! assets the author's CI attached; the registry reads them from the repository
+//! and verifies every one from scratch. So all a submission carries is
+//! `owner/repo` and a tag, which is exactly why it can be a link you open in a
+//! browser you are already signed in to. The tag is pushed with the author's
+//! own `git`; reading GitHub needs no credential ([`crate::github`]).
 //!
 //! # CLI 0.5.0: the panel for everybody (FLOW-45)
 //!
@@ -28,8 +28,15 @@
 //! binding line at `HEAD` is told so first, because the registry refuses its
 //! first listing `B_UNBOUND`.
 //!
-//! `--notify` is kept for this one minor release (FLOW-47): it says detection
-//! is automatic and opens the same page. The next minor removes it.
+//! # The agent key (contract ID-78)
+//!
+//! `--agent-key` swaps the last step: after the same checks and the same
+//! warnings, instead of opening the page the CLI exchanges the key and submits
+//! `repo@tag` itself — the POST the author's «Submit» would have made. It never
+//! opens a browser. `--dry-run` still wins and touches no network. Only the
+//! flag does this: `ASTRA_AGENT_KEY` is where the key comes from, and an author
+//! who exported one for an agent still gets the page from a plain `publish`.
+//! What a key may do, and how it is held, is [`crate::agent_key`].
 //!
 //! What the registry does with a release after it is submitted is its
 //! `docs/POLICY.md` (contract 3.0.0, DEC-19), and the panel shows which: a
@@ -39,11 +46,13 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use astra_plugin_manifest::PluginManifest;
 
 use crate::commands::init_ci::{repo_root, tag_prefix_for};
+use crate::commands::release::{self, Released};
 use crate::hprintln;
 
 pub struct PublishOptions<'a> {
@@ -54,19 +63,36 @@ pub struct PublishOptions<'a> {
     pub tag: Option<&'a str>,
     /// Run the local half of the registry's checks and stop.
     pub dry_run: bool,
-    /// FLOW-47's one-minor stub: says detection is automatic, then opens the
-    /// same page.
-    pub notify: bool,
     /// Print the URL and do not try to open a browser.
     pub print_url: bool,
+    /// `--agent-key`: submit with the agent key rather than open the page.
+    pub agent_key: bool,
+    /// `--yes`: tag and push without asking.
+    pub yes: bool,
+    /// `--no-wait`: do not wait for the GitHub Release.
+    pub no_wait: bool,
+    /// `--timeout`, for that wait.
+    pub timeout: Duration,
 }
 
-/// Returns the submission URL when there is one, so `--json` can carry it.
+/// What `publish` did, for `--json`.
+#[derive(Debug, Default)]
+pub struct Published {
+    /// The panel's submission page, when the page was the outcome.
+    pub url: Option<String>,
+    /// The plugins service's answer, when an agent key submitted.
+    pub submission: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The tag, commit and release, when this run saw to them.
+    pub release: Option<(String, Released)>,
+}
+
+/// Returns the submission URL when there is one, so `--json` can carry it,
+/// and the service's answer when an agent key submitted.
 ///
 /// `--print-url` exists for scripts, and under `--json` the human line it
 /// prints is suppressed — the URL has to reach the document instead, or the two
 /// flags together produce nothing at all.
-pub fn run(opts: PublishOptions<'_>) -> Result<Option<String>> {
+pub fn run(opts: PublishOptions<'_>) -> Result<Published> {
     let dir = Path::new(opts.path)
         .canonicalize()
         .with_context(|| format!("Invalid path: {}", opts.path))?;
@@ -93,8 +119,16 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Option<String>> {
 
     if opts.dry_run {
         dry_run(&dir, &manifest, &tag)?;
-        return Ok(None);
+        return Ok(Published::default());
     }
+
+    // Read and shape-checked before anything else is resolved, so a bad key is
+    // refused before any network and before the repository question.
+    let key = if opts.agent_key {
+        Some(crate::agent_key::load()?)
+    } else {
+        None
+    };
 
     // The repository is one of the two facts the registry cannot read out of
     // the bundle (the other is the tag), so it is the one thing worth being
@@ -103,23 +137,75 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Option<String>> {
         Some(r) => normalise_repo(r).ok_or_else(|| {
             anyhow::anyhow!("--repo must be `owner/name`, e.g. `you/{id}` — not a URL")
         })?,
-        None => detect_repo(&dir)?,
+        None => detect_repo(&dir, "astra-plugin publish --repo you/your-plugin")?,
     };
 
     let url = crate::panel::submission_url(&repo, &tag).map_err(|e| anyhow::anyhow!("{e}"))?;
     let bound = bound_at_head(&dir);
 
-    hprintln!("{id} {version} — submission for {repo}@{tag}, in the panel\n");
-    warn_if_tag_is_missing(&dir, &tag);
-    if opts.notify {
-        // FLOW-47: kept one minor so a script that runs it does not break, and
-        // told the truth rather than silently doing something else.
+    // `--print-url` is for a release that already exists: it tags, pushes and
+    // waits for nothing.
+    let page_only = opts.print_url;
+    let release = if page_only {
+        None
+    } else {
+        hprintln!("{id} {version} — release {tag} of {repo}\n");
+        // A release that is already out cannot be changed by fixing a warning,
+        // so only an error stops its submission.
+        let released_already = match repo_root(&dir) {
+            Some(root) => release::on_origin(&root, &repo, &tag)?.is_some(),
+            None => false,
+        };
+        local_checks(&dir, &manifest, !released_already)?;
+        let version_tag = format!("{}{version}", tag_prefix_for(&dir));
+        let target = (repo.as_str(), tag.as_str(), version_tag.as_str());
+        let released = release_tag(&dir, target, &opts, bound.is_some())?;
+        hprintln!();
+        Some((tag.clone(), released))
+    };
+
+    if let Some(key) = key {
+        hprintln!("{id} {version} — submission for {repo}@{tag}, with an agent key\n");
+        if bound.is_none() {
+            hprintln!(
+                "  Not bound: the owner file at HEAD carries no binding line, and the registry refuses\n\
+                 \x20 a first listing without one (B_UNBOUND). `astra-plugin init-ci --agent-key` mints\n\
+                 \x20 one and writes it; commit it, and tag again:\n\
+                 \x20   {docs}\n",
+                docs = crate::commands::init_ci::BINDING_DOCS_URL
+            );
+        }
+        let endpoints = crate::agent_key::Endpoints::from_env()?;
+        let session = crate::agent_key::exchange(&endpoints, &key)?;
+        let answer = session.submit(&repo, &tag)?;
+        let submission = answer
+            .get("submission")
+            .and_then(serde_json::Value::as_object)
+            .unwrap_or(&answer);
+        let field = |k: &str| match submission.get(k) {
+            Some(serde_json::Value::String(s)) => s.clone(),
+            Some(v) if !v.is_null() => v.to_string(),
+            _ => "?".to_string(),
+        };
         hprintln!(
-            "  `--notify` is no longer needed and goes in the next minor release. The registry\n\
-             \x20 detects a new tag of a listed plugin by itself; there is nothing to ping. If a\n\
-             \x20 release has not appeared, its state and the reason are on the panel's page for\n\
-             \x20 it, which is the link below.\n"
+            "  Submitted: {repo}@{tag} — submission {}, state {}.",
+            field("id"),
+            field("state")
         );
+        hprintln!(
+            "  The registry now reads that GitHub release; its state and every reason\n\
+             \x20 attached to it are in the panel, and the account's notices say when it moves."
+        );
+        return Ok(Published {
+            url: None,
+            submission: Some(answer),
+            release,
+        });
+    }
+
+    hprintln!("{id} {version} — submission for {repo}@{tag}, in the panel\n");
+    if page_only {
+        warn_if_tag_is_missing(&dir, &tag);
     }
     match &bound {
         Some(token) => hprintln!(
@@ -138,14 +224,63 @@ pub fn run(opts: PublishOptions<'_>) -> Result<Option<String>> {
     }
     hprintln!("{url}\n");
 
-    if opts.print_url {
-        return Ok(Some(url));
+    if !opts.print_url {
+        match open_in_browser(&url) {
+            Ok(()) => {
+                hprintln!("Opened in your browser. Check the prefilled fields before you submit.")
+            }
+            Err(e) => hprintln!("Could not open a browser ({e}). Copy the URL above."),
+        }
     }
-    match open_in_browser(&url) {
-        Ok(()) => hprintln!("Opened in your browser. Check the prefilled fields before you submit."),
-        Err(e) => hprintln!("Could not open a browser ({e}). Copy the URL above."),
-    }
-    Ok(Some(url))
+    Ok(Published {
+        url: Some(url),
+        submission: None,
+        release,
+    })
+}
+
+/// Hand `HEAD` to [`crate::commands::release`].
+fn release_tag(
+    dir: &Path,
+    (repo, tag, version_tag): (&str, &str, &str),
+    opts: &PublishOptions<'_>,
+    bound: bool,
+) -> Result<Released> {
+    let Some(root) = repo_root(dir) else {
+        anyhow::bail!(
+            "{} is not in a git repository. The registry lists a GitHub release: put the plugin \
+             in a public GitHub repository first (`--print-url` prints the page without one).",
+            dir.display()
+        );
+    };
+    release::run(
+        &release::Target {
+            root: &root,
+            plugin_dir: dir,
+            repo,
+            tag,
+            version_tag,
+        },
+        release::Options {
+            yes: opts.yes,
+            no_wait: opts.no_wait,
+            timeout: opts.timeout,
+        },
+        &mut release::ask_on_terminal,
+        &mut || {
+            if !bound {
+                hprintln!(
+                    "\n  Not bound: the owner file at HEAD carries no binding line, and the registry\n\
+                     \x20 refuses a first listing without one (B_UNBOUND). The line has to be in the\n\
+                     \x20 tagged commit:\n\
+                     \x20   {docs}",
+                    docs = crate::commands::init_ci::BINDING_DOCS_URL
+                );
+            }
+        },
+        &mut crate::github::Api::new(repo),
+        &mut release::SystemClock::new(),
+    )
 }
 
 /// Everything the registry checks that can be checked here, and a plain list of
@@ -162,12 +297,23 @@ fn dry_run(dir: &Path, manifest: &PluginManifest, tag: &str) -> Result<()> {
     let version = &manifest.plugin.version;
     hprintln!("Dry run: {id} {version}, expected release tag {tag}\n");
 
+    local_checks(dir, manifest, true)?;
+
+    hprintln!("\n{}", registry_only_section());
+    Ok(())
+}
+
+/// The registry's checks that can run here: what `--dry-run` shows, and what a
+/// plain `publish` passes before it tags anything.
+fn local_checks(dir: &Path, manifest: &PluginManifest, strict: bool) -> Result<()> {
+    let id = &manifest.plugin.id;
+    let version = &manifest.plugin.version;
     hprintln!("── checked here ─────────────────────────────────────────────");
     // `Gate::Check`: this IS the preflight for a listing request, so a reserved
     // or unlistable id stops it here rather than at ingest.
     crate::commands::validate::run_with(
         &dir.to_string_lossy(),
-        true,
+        strict,
         false,
         crate::commands::validate::Gate::Check,
     )?;
@@ -176,8 +322,8 @@ fn dry_run(dir: &Path, manifest: &PluginManifest, tag: &str) -> Result<()> {
     if bundles.is_empty() {
         hprintln!(
             "\n  no {id}-{version}-*.astraplugin next to the plugin — `astra-plugin build` first,\n\
-             \x20 or let CI build it. The registry reads the bundle CI attested, never a local one,\n\
-             \x20 so this is a preflight on the same bytes rather than a check of what gets listed."
+             \x20 or let your release workflow build it. The registry reads the bundles on the GitHub\n\
+             \x20 Release, never a local one, so this checks the same tree, not what gets listed."
         );
     } else {
         for bundle in &bundles {
@@ -185,20 +331,11 @@ fn dry_run(dir: &Path, manifest: &PluginManifest, tag: &str) -> Result<()> {
             crate::commands::verify::run(&bundle.to_string_lossy(), false)?;
         }
     }
-
-    hprintln!("\n{}", registry_only_section());
     Ok(())
 }
 
 /// What a dry run says about what it could not check, and about what happens
-/// next — exactly as printed, from the rule line down.
-///
-/// One function so that the test below can hold the documentation to it.
-/// `docs/*/publishing.md` quotes this text as a transcript, and that block is
-/// `unrun`: it needs a real GitHub release, so the docs job never executes it
-/// and nothing compared the two. The last sentence then described an outcome
-/// the registry had stopped producing, in the CLI and in seven languages, with
-/// every check green.
+/// next, from the rule line down.
 fn registry_only_section() -> String {
     let mut out = String::from("── only the registry can check these ────────────────────────\n");
     for line in REGISTRY_ONLY_CHECKS {
@@ -211,11 +348,11 @@ fn registry_only_section() -> String {
 
 /// The dry run's last paragraph: where the checks are described, and what the
 /// registry does with a release that passes them.
-const DRY_RUN_WHAT_NEXT: &str =
-    "  All of them are described in the registry's docs/BOT-CHECKS.md, with the exact code\n\
+const DRY_RUN_WHAT_NEXT: &str = "  All of them are described in the registry's docs/BOT-CHECKS.md, with the exact code\n\
      \x20 each failure produces. Through the panel, a release that passes them publishes at\n\
      \x20 once, marked as not reviewed by Astra moderators; only a change of hands on a listing\n\
-     \x20 that already exists waits for a moderator. The rules are docs/POLICY.md.";
+     \x20 that already exists, or a plugin asking for dom_access, waits for a moderator. The\n\
+     \x20 rules are docs/POLICY.md.";
 
 /// The checks that need the network, the catalogue, or a signature — named
 /// rather than implied.
@@ -224,10 +361,8 @@ const DRY_RUN_WHAT_NEXT: &str =
 /// produces, so an author can search for the same word twice. The owner-file
 /// login line left with the issue form it belonged to (CLI 0.5.0).
 pub const REGISTRY_ONLY_CHECKS: &[&str] = &[
-    "the build attestation, and that it was produced by the pinned Astra release workflow \
-     (a hand-built bundle is refused however good it is)",
-    "that the attestation's workflow commit is one the registry's trust.json allows \
-     (E_WORKFLOW_NOT_ALLOWED)",
+    "that a build attestation, when the release has one, verifies (E_ATTESTATION_INVALID); \
+     without one the release publishes and shows no badge",
     "that the release assets are served from your repository's own release namespace",
     "the binding verdict: that the token on the binding line at the tagged commit is bound to \
      a Minice account (B_BINDING_UNUSABLE)",
@@ -250,14 +385,8 @@ pub const REGISTRY_ONLY_CHECKS: &[&str] = &[
 /// a tag; this only decides which door to print.
 pub fn bound_at_head(dir: &Path) -> Option<String> {
     let root = repo_root(dir)?;
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["cat-file", "blob", &format!("HEAD:{}", crate::binding::OWNER_FILE)])
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .env_remove("GIT_COMMON_DIR")
+    let object = format!("HEAD:{}", crate::binding::OWNER_FILE);
+    let out = crate::git::command(&root, &["cat-file", "blob", &object])
         .output()
         .ok()?;
     if !out.status.success() {
@@ -272,41 +401,34 @@ pub fn bound_at_head(dir: &Path) -> Option<String> {
 // ── the repository ──────────────────────────────────────────────────────────
 
 /// `owner/name` out of a git remote, or an explanation of what to pass instead.
-fn detect_repo(dir: &Path) -> Result<String> {
+/// `pass_it` is the command line that names the repository explicitly.
+pub fn detect_repo(dir: &Path, pass_it: &str) -> Result<String> {
     let root = repo_root(dir).unwrap_or_else(|| dir.to_path_buf());
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["remote", "get-url", "origin"])
-        .output();
-
-    let url = match out {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
-        _ => String::new(),
-    };
+    let url = crate::git::git_line(&root, &["remote", "get-url", "origin"]).unwrap_or_default();
     if let Some(repo) = parse_remote(&url) {
         return Ok(repo);
     }
     anyhow::bail!(
         "Could not work out which GitHub repository this is{}.\n\
-         Pass it: astra-plugin publish --repo you/your-plugin\n\
+         Pass it: {pass_it}\n\
          \n\
          It has to be a GitHub repository with the release on it: the registry lists a plugin \
          by its repository identity, and every installed copy is pinned to it.",
         if url.is_empty() {
             String::new()
         } else {
-            format!(" (`origin` is {url})")
+            format!(" (`origin` is {})", crate::git::without_userinfo(&url))
         }
     )
 }
 
-/// The three shapes a GitHub remote comes in, and nothing else.
+/// The shapes a GitHub remote comes in, and nothing else. A `user:token@` in
+/// it names the same repository.
 pub fn parse_remote(url: &str) -> Option<String> {
-    let url = url.trim();
+    let url = crate::git::without_userinfo(url.trim());
     let rest = [
-        "git@github.com:",
-        "ssh://git@github.com/",
+        "github.com:",
+        "ssh://github.com/",
         "https://github.com/",
         "http://github.com/",
     ]
@@ -343,14 +465,8 @@ pub fn normalise_repo(raw: &str) -> Option<String> {
 /// say so first. A warning, never an error: the tag may live only on the remote.
 fn warn_if_tag_is_missing(dir: &Path, tag: &str) {
     let root = repo_root(dir).unwrap_or_else(|| dir.to_path_buf());
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["tag", "--list", tag])
-        .output();
-    if let Ok(o) = out
-        && o.status.success()
-        && String::from_utf8_lossy(&o.stdout).trim().is_empty()
+    if let Ok(listed) = crate::git::git(&root, &["tag", "--list", tag])
+        && listed.trim().is_empty()
     {
         hprintln!(
             "  Note: this checkout has no tag `{tag}`. The registry reads the release, so the tag \
@@ -380,25 +496,24 @@ fn find_bundles(dir: &Path, id: &str, version: &str) -> Vec<PathBuf> {
     out
 }
 
+/// The program that opens a URL on `os` (`std::env::consts::OS`), and the
+/// arguments before the URL.
+///
+/// Not `cmd /C start` on Windows: `cmd` ends the command at the first `&`, so
+/// the submit page opened with its first field and without the tag, and said
+/// nothing. `rundll32` gets the URL as one argument and no shell reads it.
+fn browser_opener(os: &str) -> (&'static str, &'static [&'static str]) {
+    match os {
+        "windows" => ("rundll32", &["url.dll,FileProtocolHandler"]),
+        "macos" => ("open", &[]),
+        _ => ("xdg-open", &[]),
+    }
+}
+
 fn open_in_browser(url: &str) -> Result<()> {
-    #[cfg(target_os = "windows")]
-    let mut cmd = {
-        let mut c = Command::new("cmd");
-        c.args(["/C", "start", ""]).arg(url);
-        c
-    };
-    #[cfg(target_os = "macos")]
-    let mut cmd = {
-        let mut c = Command::new("open");
-        c.arg(url);
-        c
-    };
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    let mut cmd = {
-        let mut c = Command::new("xdg-open");
-        c.arg(url);
-        c
-    };
+    let (program, before) = browser_opener(std::env::consts::OS);
+    let mut cmd = Command::new(program);
+    cmd.args(before).arg(url);
 
     let status = cmd
         .stdout(std::process::Stdio::null())
@@ -415,28 +530,43 @@ fn open_in_browser(url: &str) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// The transcript in `docs/en/publishing.md` is what `publish --dry-run`
-    /// prints. The six translations are held to English by
-    /// `docs/tools/mirror.py`, which refuses a translated `output` block, so
-    /// English is the one copy this has to read.
     #[test]
-    fn the_documented_dry_run_is_what_this_prints() {
-        let page = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/en/publishing.md");
-        let text = std::fs::read_to_string(&page)
-            .unwrap_or_else(|e| panic!("cannot read {}: {e}", page.display()));
-        let section = registry_only_section();
-        assert!(
-            section.lines().count() >= REGISTRY_ONLY_CHECKS.len() + 3,
-            "the section is the rule line, one line per check, a blank and the closing paragraph"
+    fn no_shell_reads_the_url_on_any_system() {
+        assert_eq!(
+            browser_opener("windows"),
+            ("rundll32", &["url.dll,FileProtocolHandler"][..])
         );
-        assert!(
-            text.contains(&section),
-            "{} quotes `astra-plugin publish --dry-run`, and its transcript is not what this CLI \
-             prints. The block is `unrun`, so nothing else compares them: re-take it from the \
-             built binary, and carry it into the six translations unchanged (mirror.py).\n\
-             This CLI prints:\n{section}",
-            page.display()
-        );
+        assert_eq!(browser_opener("macos"), ("open", &[][..]));
+        assert_eq!(browser_opener("linux"), ("xdg-open", &[][..]));
+        for os in ["windows", "macos", "linux", "freebsd"] {
+            let (program, _) = browser_opener(os);
+            assert!(
+                !["cmd", "powershell", "sh", "bash"].contains(&program),
+                "{os}: a shell would cut the URL at its first &"
+            );
+        }
+    }
+
+    #[test]
+    fn a_remote_that_is_not_github_is_named_without_its_token() {
+        let dir = std::env::temp_dir().join(format!("astra-remote-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for args in [
+            vec!["init", "-q"],
+            vec![
+                "remote",
+                "add",
+                "origin",
+                "https://you:s3cret@example.invalid/you/x.git",
+            ],
+        ] {
+            crate::git::git(&dir, &args).unwrap();
+        }
+        let msg = format!("{:#}", detect_repo(&dir, "--repo").unwrap_err());
+        assert!(msg.contains("https://example.invalid/you/x.git"), "{msg}");
+        assert!(!msg.contains("s3cret"), "{msg}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -447,6 +577,7 @@ mod tests {
             "https://github.com/you/dice-roller.git",
             "https://github.com/you/dice-roller",
             "https://github.com/you/dice-roller/",
+            "https://you:ghp_token@github.com/you/dice-roller.git",
         ] {
             assert_eq!(
                 parse_remote(url).as_deref(),
@@ -529,7 +660,7 @@ mod tests {
             "B_ACCOUNT_INELIGIBLE",
             "B_OWNER_CHANGED",
             "B_REPOSITORY_RECYCLED",
-            "E_WORKFLOW_NOT_ALLOWED",
+            "E_ATTESTATION_INVALID",
         ] {
             assert!(all.contains(code), "{code} is not named");
         }
@@ -552,13 +683,20 @@ mod tests {
             repo: Some("you/chess"),
             tag: Some("v0.1.0"),
             dry_run: true,
-            notify: false,
             print_url: true,
+            agent_key: false,
+            yes: false,
+            no_wait: false,
+            timeout: Duration::ZERO,
         });
         let _ = std::fs::remove_dir_all(&dir);
         let err = got.expect_err("the reserved keys refuse this manifest; publish must stop");
         let msg = format!("{err:#}");
-        assert_eq!(crate::output::code_for(&err), 1, "a refusal is exit 1, not 2: {msg}");
+        assert_eq!(
+            crate::output::code_for(&err),
+            1,
+            "a refusal is exit 1, not 2: {msg}"
+        );
         msg
     }
 

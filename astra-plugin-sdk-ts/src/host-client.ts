@@ -33,12 +33,241 @@ import {
   SDK_VERSION,
 } from "./protocol.js";
 import type { ChatChunk, ThemeContribution } from "./types.js";
-import type { DaemonInfo, Host } from "./host.js";
+import type {
+  AiSettings,
+  CommandOfferOutcome,
+  CommandOfferResult,
+  DaemonInfo,
+  Host,
+  SettingChange,
+  SettingsChangeOutcome,
+  SettingsChangeResult,
+  SpeakResult,
+  SpeechOutcome,
+  UserIdentity,
+} from "./host.js";
+import type { PluginErrorDetail } from "./errors.js";
 import { SESSION_TOKEN_HEADER, X_ASTRA_CAUSE } from "./generated/wire.js";
 import { currentCause } from "./causality.js";
 
 /** Re-exported so `import { DaemonInfo } from "astra-plugin-sdk"` keeps working. */
 export type { DaemonInfo } from "./host.js";
+
+/**
+ * `PluginSpeechOutcome` as the loader delivers it — the proto name (`enums:
+ * String`), or the number should a loader option ever change — to the short
+ * name `SpeakResult` carries. Anything else is `"UNSPECIFIED"`: an outcome this
+ * SDK does not know is never guessed into one it does.
+ */
+const SPEECH_OUTCOMES: Readonly<Record<string, SpeechOutcome>> = {
+  PLUGIN_SPEECH_OUTCOME_SPOKEN: "SPOKEN",
+  PLUGIN_SPEECH_OUTCOME_STOPPED: "STOPPED",
+  PLUGIN_SPEECH_OUTCOME_NOT_SPOKEN: "NOT_SPOKEN",
+  "1": "SPOKEN",
+  "2": "STOPPED",
+  "3": "NOT_SPOKEN",
+};
+
+/** `PluginSpeakResponse` off the wire, as the loader hands it over. */
+interface WireSpeakResponse {
+  outcome?: string | number;
+  /** `null` when unset (`defaults: true`). */
+  error?: Partial<PluginErrorDetail> | null;
+}
+
+/** A `PluginError` off the wire, every field present. */
+function errorDetailFromWire(e: Partial<PluginErrorDetail>): PluginErrorDetail {
+  return {
+    code: String(e.code ?? ""),
+    message: e.message ?? "",
+    hint: e.hint ?? "",
+    configField: e.configField ?? "",
+    retryAfterMs: Number(e.retryAfterMs ?? 0),
+    docUrl: e.docUrl ?? "",
+  };
+}
+
+/**
+ * The wire answer of `Speak` as a `SpeakResult`. Exported for the SDK's own
+ * tests; `error` is present only when the daemon sent one, field for field.
+ */
+export function speakResultFromWire(res: WireSpeakResponse): SpeakResult {
+  const outcome = SPEECH_OUTCOMES[String(res.outcome ?? "")] ?? "UNSPECIFIED";
+  const e = res.error;
+  if (!e) return { outcome };
+  return { outcome, error: errorDetailFromWire(e) };
+}
+
+/**
+ * `PluginSettingsChangeOutcome` as the loader delivers it, to the short name
+ * `SettingsChangeResult` carries. Anything else is `"UNSPECIFIED"`, as for
+ * speech.
+ */
+const SETTINGS_CHANGE_OUTCOMES: Readonly<Record<string, SettingsChangeOutcome>> = {
+  PLUGIN_SETTINGS_CHANGE_OUTCOME_APPLIED: "APPLIED",
+  PLUGIN_SETTINGS_CHANGE_OUTCOME_UNCHANGED: "UNCHANGED",
+  PLUGIN_SETTINGS_CHANGE_OUTCOME_DECLINED: "DECLINED",
+  PLUGIN_SETTINGS_CHANGE_OUTCOME_TIMED_OUT: "TIMED_OUT",
+  PLUGIN_SETTINGS_CHANGE_OUTCOME_REFUSED: "REFUSED",
+  "1": "APPLIED",
+  "2": "UNCHANGED",
+  "3": "DECLINED",
+  "4": "TIMED_OUT",
+  "5": "REFUSED",
+};
+
+/** `PluginSettingsChangeResponse` off the wire, as the loader hands it over. */
+interface WireSettingsChangeResponse {
+  outcome?: string | number;
+  refusedPath?: string;
+  code?: string;
+  /** `null` when unset (`defaults: true`). */
+  error?: Partial<PluginErrorDetail> | null;
+}
+
+/**
+ * The wire answer of `RequestSettingsChange` as a `SettingsChangeResult`.
+ * Exported for the SDK's own tests; `error` is present only when the daemon
+ * sent one, field for field.
+ */
+export function settingsChangeResultFromWire(
+  res: WireSettingsChangeResponse
+): SettingsChangeResult {
+  const result: SettingsChangeResult = {
+    outcome: SETTINGS_CHANGE_OUTCOMES[String(res.outcome ?? "")] ?? "UNSPECIFIED",
+    code: res.code ?? "",
+    refusedPath: res.refusedPath ?? "",
+  };
+  if (res.error) result.error = errorDetailFromWire(res.error);
+  return result;
+}
+
+/**
+ * One `SettingChange`'s value as `PluginSettingChange.value_json` — what
+ * `JSON.stringify` writes. A value JSON has no text for (`undefined`, a
+ * function, a symbol) or a number it cannot hold (`NaN`, `Infinity`, which
+ * `JSON.stringify` would quietly turn into `null`) throws a `TypeError` naming
+ * the setting, before anything is sent; a `BigInt` throws `JSON.stringify`'s
+ * own. Exported for the SDK's own tests and `RecordingHost`.
+ */
+export function settingValueJson(change: SettingChange): string {
+  const json = JSON.stringify(change.value, (_key, v: unknown) => {
+    if (typeof v === "number" && !Number.isFinite(v)) {
+      throw new TypeError(`setting "${change.path}": ${v} is not a JSON number`);
+    }
+    return v;
+  });
+  if (json === undefined) {
+    throw new TypeError(`setting "${change.path}": a ${typeof change.value} is not a JSON value`);
+  }
+  return json;
+}
+
+/**
+ * The `PluginSettingsChangeRequest` `requestSettingsChange` sends, in the
+ * loader's field names. Nothing but the values is checked: the count, a path
+ * given twice and the reason's length are the daemon's to judge (`REFUSED`),
+ * so this client can never disagree with the Astra it talks to.
+ */
+export function settingsChangeRequestToWire(
+  changes: readonly SettingChange[],
+  reason: string
+): { changes: { path: string; valueJson: string }[]; reason: string } {
+  return {
+    changes: changes.map((c) => ({ path: c.path, valueJson: settingValueJson(c) })),
+    reason,
+  };
+}
+
+/**
+ * `PluginProposeCommandOutcome` as the loader delivers it, to the short name
+ * `CommandOfferResult` carries. Anything else is `"UNSPECIFIED"`, as for
+ * speech.
+ */
+const COMMAND_OFFER_OUTCOMES: Readonly<Record<string, CommandOfferOutcome>> = {
+  PLUGIN_PROPOSE_COMMAND_OUTCOME_SAVED: "SAVED",
+  PLUGIN_PROPOSE_COMMAND_OUTCOME_UNCHANGED: "UNCHANGED",
+  PLUGIN_PROPOSE_COMMAND_OUTCOME_DECLINED: "DECLINED",
+  PLUGIN_PROPOSE_COMMAND_OUTCOME_TIMED_OUT: "TIMED_OUT",
+  PLUGIN_PROPOSE_COMMAND_OUTCOME_REFUSED: "REFUSED",
+  "1": "SAVED",
+  "2": "UNCHANGED",
+  "3": "DECLINED",
+  "4": "TIMED_OUT",
+  "5": "REFUSED",
+};
+
+/** `PluginProposeCommandResponse` off the wire, as the loader hands it over. */
+interface WireCommandOfferResponse {
+  outcome?: string | number;
+  enabled?: boolean;
+  code?: string;
+  /** `null` when unset (`defaults: true`). */
+  error?: Partial<PluginErrorDetail> | null;
+}
+
+/**
+ * The wire answer of `ProposeCommand` as a `CommandOfferResult`. Exported for
+ * the SDK's own tests; `error` is present only when the daemon sent one, field
+ * for field.
+ */
+export function commandOfferResultFromWire(res: WireCommandOfferResponse): CommandOfferResult {
+  const result: CommandOfferResult = {
+    outcome: COMMAND_OFFER_OUTCOMES[String(res.outcome ?? "")] ?? "UNSPECIFIED",
+    enabled: res.enabled === true,
+    code: res.code ?? "",
+  };
+  if (res.error) result.error = errorDetailFromWire(res.error);
+  return result;
+}
+
+/**
+ * One command as `PluginProposeCommandRequest.command_json`. A string is
+ * already its JSON and goes as it is. An object is what `JSON.stringify`
+ * writes — except that a number JSON cannot hold (`NaN`, `Infinity`, which it
+ * would quietly turn into `null`) or a value with no JSON text inside an array
+ * (`undefined`, a function, a symbol, which it would turn into `null` there)
+ * throws a `TypeError`, before anything is sent; a `BigInt` throws
+ * `JSON.stringify`'s own. Anything but a plain object or a string (an array, a
+ * `.astra` file's `commands` list, `undefined`) throws a `TypeError` too.
+ * Exported for the SDK's own tests and `RecordingHost`.
+ */
+export function commandJson(command: unknown): string {
+  if (typeof command === "string") return command;
+  if (typeof command !== "object" || command === null || Array.isArray(command)) {
+    throw new TypeError(
+      `a command is one portable command — an object, or a string of its JSON — not ${
+        Array.isArray(command) ? "an array" : command === null ? "null" : `a ${typeof command}`
+      } (a whole .astra file is split with commandsFromAstraFile)`
+    );
+  }
+  return JSON.stringify(command, function (this: unknown, key: string, v: unknown) {
+    if (typeof v === "number" && !Number.isFinite(v)) {
+      throw new TypeError(`command: ${key ? `"${key}"` : "a value"} is ${v}, not a JSON number`);
+    }
+    if (
+      Array.isArray(this) &&
+      (v === undefined || typeof v === "function" || typeof v === "symbol")
+    ) {
+      throw new TypeError(`command: element ${key} of a list is ${typeof v}, not a JSON value`);
+    }
+    return v;
+  });
+}
+
+/**
+ * The `PluginProposeCommandRequest` `proposeCommand` sends, in the loader's
+ * field names. Nothing but the command's JSON is checked: the key, the size
+ * and the reason's length are the daemon's to judge (`REFUSED`), so this
+ * client can never disagree with the Astra it talks to.
+ */
+export function proposeCommandRequestToWire(
+  key: string,
+  command: unknown,
+  reason: string
+): { key: string; commandJson: string; reason: string } {
+  return { key, commandJson: commandJson(command), reason };
+}
 
 /**
  * A gRPC readable stream as an `AsyncIterable`.
@@ -98,6 +327,12 @@ const REQUIRED_METHODS = [
   "GetPluginSelfConfig",
   "PluginLog",
   "GetDaemonInfo",
+  "GetAiSettings",
+  "Speak",
+  "StopSpeaking",
+  "GetUserIdentity",
+  "RequestSettingsChange",
+  "ProposeCommand",
   "SetVariable",
   "PushToUi",
   "SendChatMessage",
@@ -172,6 +407,8 @@ export class HostClient implements Host {
     port: number;
     capabilities: string[];
     authToken?: string;
+    /** The plugin author's own answer (`Plugin.aiMaxTokensZeroIsDefault()`), never this SDK's. */
+    maxTokensZeroIsDefault?: boolean;
   }): Promise<{ host: HostClient; response: RegisterResponse }> {
     const PluginHostService = service("PluginHostService");
     const stub = new PluginHostService(
@@ -195,6 +432,10 @@ export class HostClient implements Host {
             protocolVersion: PROTOCOL_VERSION,
             sdkName: SDK_NAME,
             sdkVersion: SDK_VERSION,
+            // The daemon sends `maxTokens` 0 ("your provider's default") only to a plugin
+            // that says it reads it so; any other keeps getting 4096. Only the author can
+            // say it: the request reaches their own code.
+            maxTokensZeroIsDefault: opts.maxTokensZeroIsDefault === true,
           },
           (err: grpc.ServiceError | null, res: RegisterResponse) => {
             if (err) reject(err);
@@ -237,6 +478,8 @@ export class HostClient implements Host {
 
   /**
    * Fire a trigger, carrying the lease for the daemon call it came out of.
+   *
+   * A plugin fires only its own triggers: a bare name means this plugin's `plugin__<id>__<name>`, and a built-in type (`text`, `hotkey`, `reminder`, `calendar_event`, `schedule`, `random_result`) or another plugin's `plugin__<other>__…` name is refused by the daemon.
    *
    * **This is the transport, and the read belongs here rather than one level
    * up.** Both other ways to fire — `PluginContext.fireTrigger` and the
@@ -283,6 +526,82 @@ export class HostClient implements Host {
   /** Get daemon info. */
   getDaemonInfo(): Promise<DaemonInfo> {
     return this.unary<DaemonInfo>("GetDaemonInfo", {});
+  }
+
+  /** The chat's provider, model and endpoint — never a key. Needs `read_ai_settings`. */
+  getAiSettings(): Promise<AiSettings> {
+    return this.unary<AiSettings>("GetAiSettings", {});
+  }
+
+  /**
+   * Say `text` aloud in Astra's voice; resolves once it was said, stopped or
+   * refused (`SpeakResult`). Needs `speak`. The daemon is the authority on the
+   * limits — at most `limits.SPEAK_TEXT_MAX_CHARS` characters, refused rather
+   * than cut, and a speaking-time budget whose refusal carries `retryAfterMs`
+   * — so this client checks neither.
+   */
+  async speak(text: string): Promise<SpeakResult> {
+    return speakResultFromWire(await this.unary<WireSpeakResponse>("Speak", { text }));
+  }
+
+  /** Stop everything this plugin asked to be said, sounding and queued. Needs `speak`. */
+  stopSpeaking(): Promise<void> {
+    return this.unary("StopSpeaking", {}).then(() => undefined);
+  }
+
+  /** Pseudonyms for this installation and the signed-in account. Needs `read_user_identity`. */
+  getUserIdentity(): Promise<UserIdentity> {
+    return this.unary<UserIdentity>("GetUserIdentity", {});
+  }
+
+  /**
+   * Ask the person to change some of Astra's settings on a card, and resolve
+   * with what became of it (`SettingsChangeResult`). Needs
+   * `request_settings_change`. Each value goes out as JSON
+   * (`settingValueJson`); the daemon is the authority on the limits — at most
+   * `limits.SETTINGS_CHANGE_MAX_CHANGES` changes, each path once, and a reason
+   * of at most `limits.SETTINGS_CHANGE_REASON_MAX_CHARS` characters, refused
+   * rather than cut — so this client checks none of them.
+   *
+   * No deadline: the call lasts until the person answers (Astra's card has no
+   * timeout); a deadline here would cut a request the person was reading.
+   */
+  async requestSettingsChange(
+    changes: SettingChange[],
+    reason: string
+  ): Promise<SettingsChangeResult> {
+    return settingsChangeResultFromWire(
+      await this.unary<WireSettingsChangeResponse>(
+        "RequestSettingsChange",
+        settingsChangeRequestToWire(changes, reason)
+      )
+    );
+  }
+
+  /**
+   * Offer the person one command to keep, on a card, and resolve with what
+   * became of it (`CommandOfferResult`). Needs `propose_commands`
+   * (high-risk). An object command goes out as JSON (`commandJson`), a string
+   * as it is; the daemon is the authority on the limits — a key of 1 to 64
+   * plain characters, at most `limits.PROPOSE_COMMAND_MAX_BYTES` bytes of
+   * JSON and a reason of at most `limits.PROPOSE_COMMAND_REASON_MAX_CHARS`
+   * characters, refused rather than cut — so this client checks none of them.
+   *
+   * No deadline: the call lasts until the person answers (Astra's card has no
+   * timeout) or a newer offer from this plugin replaces it; a deadline here
+   * would cut an offer the person was reading.
+   */
+  async proposeCommand(
+    key: string,
+    command: object | string,
+    reason: string
+  ): Promise<CommandOfferResult> {
+    return commandOfferResultFromWire(
+      await this.unary<WireCommandOfferResponse>(
+        "ProposeCommand",
+        proposeCommandRequestToWire(key, command, reason)
+      )
+    );
   }
 
   /** Set a variable readable by commands and other plugins. */

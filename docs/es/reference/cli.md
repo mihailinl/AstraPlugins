@@ -31,7 +31,7 @@ Astra Plugin Development CLI
 | [`check`](#astra-plugin-check) | `validate` | Comprueba un manifiesto de plugin, el schema de config y el workflow de release |
 | [`init-ci`](#astra-plugin-init-ci) | — | Escribe .github/workflows/release.yml, fijado a un commit del workflow reutilizable de Astra. Vuelve a ejecutarlo para actualizar el fijado; conserva tus entradas |
 | [`version`](#astra-plugin-version) | — | Establece la versión en plugin.toml y en cualquier otro manifiesto a la vez |
-| [`publish`](#astra-plugin-publish) | — | Consigue que se liste un release: haz un preflight, o abre la página de envío del panel |
+| [`publish`](#astra-plugin-publish) | — | Publicar y enviar esta versión: comprobar, etiquetar, esperar, enviar |
 | [`keygen`](#astra-plugin-keygen) | — | Genera el par de claves Ed25519 OPCIONAL que usa `astra-plugin sign` |
 
 ### No existe `astra-plugin login`
@@ -56,6 +56,8 @@ sostiene: esta CLI sigue sin `login`, no guarda ninguna credencial y no llama a
 ningún servicio; el token es texto público en un archivo, y el panel es una
 página que `publish` abre en el propio navegador del autor.
 
+**Enmendado el 2026-12-01, la clave de agente (contrato 6.46.0, ID-78).** Desde esta versión la última frase se cumple con una excepción, y solo cuando el usuario lo pide con `--agent-key`, con la clave en `ASTRA_AGENT_KEY` o por stdin. Entonces, y solo entonces, llama a dos servicios: a minice-id, para intercambiar la clave por un token de acceso de cinco minutos como mucho, y al servicio de plugins, para hacer una de las dos cosas que puede hacer una clave — emitir una vinculación (`init-ci --agent-key`) o enviar un release (`publish --agent-key`). Sigue sin guardar nada: ni archivo de clave, ni caché de tokens, ni login. Las dos llamadas y el manejo de la clave están en `src/agent_key.rs`, y C26 ahora limita el cliente HTTP a ese único archivo. Sin clave, todo lo anterior sigue siendo exactamente cierto.
+
 ## astra-plugin new
 
 También se escribe `astra-plugin create`.
@@ -77,7 +79,7 @@ Usage: astra-plugin new [OPTIONS] <NAME>
 | Opción | Descripción |
 |---|---|
 | `-l, --lang <LANG>` | Lenguaje de programación (por defecto `rust`) |
-| `-t, --template <TEMPLATE>` | Qué tipo de plugin es. Elige las capabilities y el código de ejemplo; `--capabilities` sobrescribe el conjunto de capabilities que implica (por defecto `tool`; uno de `tool`, `tts`, `stt`, `stt-streaming`, `ai-provider`, `ui`, `desktop-widget`, `action-trigger`, `client`, `blank`) |
+| `-t, --template <TEMPLATE>` | Qué tipo de plugin es. Elige las capabilities y el código de ejemplo; `--capabilities` sobrescribe el conjunto de capabilities que implica (por defecto `tool`; uno de `tool`, `tts`, `stt`, `stt-streaming`, `ai-provider`, `ui`, `desktop-widget`, `native-widget`, `action-trigger`, `client`, `blank`) |
 | `--ui <UI>` | Frontend independiente del lenguaje del backend (predeterminado `vanilla`; `vanilla`, `react`) |
 | `-c, --capabilities <CAPABILITIES>` | Capabilities (separadas por comas: tools, tts, stt, wakeword, ai_provider, web_search, client, actions, triggers, ui_contributions, event_handlers, dom_access). Sobrescribe lo que implique --template |
 | `-o, --output <OUTPUT>` | Directorio de salida (por defecto: ./<name>) |
@@ -122,7 +124,7 @@ Usage: astra-plugin build [OPTIONS] [PATH]
 | Opción | Descripción |
 |---|---|
 | `-o, --output <OUTPUT>` | Ruta del archivo de salida. Por defecto <id>-<version>-<target>.astraplugin, el nombre que debe tener un paquete publicado — el segmento target es la clave de plataforma del registro |
-| `--target <TARGET>` | Plataforma para la que es este paquete: linux-x64, windows-x64, o noarch. Por defecto, el host para plugins nativos y noarch para TypeScript/Python |
+| `--target <TARGET>` | Plataforma para la que es este paquete: linux-x64, windows-x64, macos-arm64, o noarch. Por defecto, el host para plugins nativos y noarch para TypeScript/Python |
 | `--reproducible` | Garantiza un empaquetado determinista: entradas ordenadas, mtime 1980-01-01, nivel de compresión fijo. Dos compilaciones de las mismas entradas producen el mismo sha256 |
 | `--all-targets` | Compila cada paquete que este plugin necesita para poder instalarse en cualquier lugar donde Astra se ejecute. Un archivo para TypeScript y Python (noarch); uno por plataforma para Rust, cada uno desde su propio `cargo build --target` |
 
@@ -297,7 +299,9 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 | `--ref <WORKFLOW_REF>` | Un commit de 40 caracteres hex a fijar (usado tal cual, sin red), o un nombre de ref a resolver. Por defecto: la etiqueta de workflow publicada, si no la cabeza de la rama por defecto |
 | `--linux-packages <LINUX_PACKAGES>` | Establece la entrada linux-packages, p. ej. "libasound2-dev pkg-config". Si se omite, se conserva el valor de un archivo existente |
 | `--offline` | Nunca toca la red: conserva el fijado ya presente en el archivo |
+| `--reusable` | Write the caller of the Astra reusable workflow, pinned to a commit of it, instead of a workflow you own. Re-run it to upgrade the pin; it keeps your inputs. A file that already calls the reusable workflow stays that way on a re-run without this flag |
 | `--binding <TOKEN>` | Escribe `astra-binding: <TOKEN>` como primera línea del `.well-known/astra-plugin-owner` de la raíz del repositorio, elimina toda línea de vinculación anterior en cualquier combinación de mayúsculas y no hace nada más. TOKEN es el que generó el panel. Sin red |
+| `--agent-key` | Emite el token de vinculación con una clave de agente, para el repositorio `origin`, y escribe su línea como lo haría `--binding`. No admite valor: la clave sale de ASTRA_AGENT_KEY o, si no, de una línea de la entrada estándar. Llama a minice-id y al servicio de plugins (ASTRA_ID_URL y ASTRA_PLUGINS_URL los sustituyen) |
 
 ## astra-plugin version
 
@@ -323,14 +327,9 @@ Usage: astra-plugin version [OPTIONS] <VERSION> [PATH]
 
 ## astra-plugin publish
 
-Consigue que se liste un release: haz un preflight, o abre la página
-de envío del panel.
+Publicar y enviar esta versión: comprobar, etiquetar, esperar, enviar.
 
-No sube nada y no guarda ninguna credencial — el registro lee los
-paquetes certificados de tu Release de GitHub y verifica cada uno desde
-cero, así que un envío lleva solo tu repositorio y una etiqueta. Lo
-envías en el panel, con la sesión iniciada en la cuenta de Minice a la
-que está vinculado el repositorio.
+Ejecuta las comprobaciones locales, etiqueta HEAD y sube solo esa etiqueta si origin no la tiene (antes pregunta), espera la Release de GitHub de tu flujo de trabajo y entonces abre la página de envío del panel. No hace commits, no sube ninguna rama y nunca mueve una etiqueta; vuelve a ejecutarlo para continuar. No sube ningún paquete: el registro los lee de tu Release de GitHub y verifica cada uno. Envías en el panel, con la sesión iniciada en la cuenta de Minice a la que está vinculado el repositorio; o bien, con una clave de agente, la CLI envía por ti y conserva la clave solo durante esa ejecución.
 
 ```
 Usage: astra-plugin publish [OPTIONS] [PATH]
@@ -347,10 +346,13 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | Opción | Descripción |
 |---|---|
 | `--dry-run` | Ejecuta cada comprobación del registro que puede correr en local, nombra las que solo el registro puede ejecutar, y se detiene |
-| `--notify` | Ya no hace falta, y se elimina en la próxima versión menor: el registro detecta una etiqueta nueva por sí mismo. Lo dice y luego abre la misma página de envío |
 | `--repo <REPO>` | Repositorio fuente como `owner/name`. Por defecto: el remoto `origin` |
 | `--tag <TAG>` | Etiqueta de release. Por defecto: el prefijo de etiqueta del plugin más su versión |
-| `--print-url` | Imprime la URL y no abre un navegador |
+| `--print-url` | Solo imprime la URL de la página de envío: sin comprobaciones, sin etiqueta, sin push, sin espera, sin navegador |
+| `--yes` | Etiqueta y sube sin preguntar. Necesario donde no hay terminal |
+| `--no-wait` | No esperar la Release de GitHub; ir directamente al envío |
+| `--timeout <MINUTES>` | Minutos que se espera la Release de GitHub (por defecto `30`) |
+| `--agent-key` | Envía el release con una clave de agente en vez de abrir el panel. No admite valor: la clave sale de ASTRA_AGENT_KEY o, si no, de una línea de la entrada estándar; la variable sola nunca envía nada. Llama a minice-id y al servicio de plugins (ASTRA_ID_URL y ASTRA_PLUGINS_URL los sustituyen). --dry-run sigue ganando: sin red |
 
 ## astra-plugin keygen
 

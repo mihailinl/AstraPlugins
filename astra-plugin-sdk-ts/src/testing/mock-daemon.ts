@@ -41,7 +41,7 @@ import { addServiceChecked, type HandlerMap } from "../service-contract.js";
 import { PROTOCOL_VERSION } from "../protocol.js";
 import { PLUGIN_TOKEN_HEADER } from "../capability-auth.js";
 import { removeFatalHandlers, restoreConsole } from "../logging.js";
-import type { AudioChunk, SttEvent, ToolDef, ToolResult } from "../types.js";
+import type { AiImage, AudioChunk, SttEvent, ToolDef, ToolResult } from "../types.js";
 import type { Testable } from "./harness.js";
 import { SESSION_TOKEN_HEADER, X_ASTRA_CAUSE } from "../generated/wire.js";
 
@@ -54,6 +54,11 @@ export interface RegisterRecord {
   protocolVersion: number;
   sdkName: string;
   sdkVersion: string;
+  /**
+   * The plugin's author opted in to `AiCompleteRequest.maxTokens === 0` meaning
+   * "your provider's default" (`aiMaxTokensZeroIsDefault`).
+   */
+  maxTokensZeroIsDefault: boolean;
 }
 
 /** One host RPC the plugin made, with the token it presented. */
@@ -76,6 +81,12 @@ export interface MockDaemonOptions {
   language?: string;
   /** Daemon version string. */
   daemonVersion?: string;
+  /**
+   * What `GetDaemonInfo.core_state` answers: the voice core's state, `"listening"`,
+   * `"ready"`, …. Empty by default, which is what Astra says to a plugin it has not
+   * granted `state_changed` (and to any plugin while Astra is locked).
+   */
+  coreState?: string;
   /** Protocol the daemon claims. Lower it to test the mismatch path. */
   protocolVersion?: number;
   /** The daemon's protocol floor. */
@@ -166,11 +177,20 @@ export class WirePlugin {
   /**
    * `CallTool`, optionally as the daemon would issue it: with an invocation
    * lease, so a trigger the tool fires can be attributed back to this call.
+   *
+   * `opts.attachments` puts pictures on `PluginCallToolRequest.attachments`,
+   * encoded by protobuf as a daemon would send them. Like the harness, this
+   * sends them whatever the tool declared; Astra itself sends them only to a
+   * tool that declared `wantsAttachments`, with a `conversationId`.
    */
   callTool(
     toolName: string,
     args: Record<string, unknown> | string = {},
-    opts: { causedBy?: string; conversationId?: string | null } = {}
+    opts: {
+      causedBy?: string;
+      conversationId?: string | null;
+      attachments?: readonly AiImage[];
+    } = {}
   ): Promise<ToolResult> {
     return this.unary<ToolResult>(
       "CallTool",
@@ -184,6 +204,7 @@ export class WirePlugin {
         ...(opts.conversationId === undefined
           ? {}
           : { invocation: { conversationId: opts.conversationId ?? "" } }),
+        ...(opts.attachments === undefined ? {} : { attachments: [...opts.attachments] }),
       },
       opts.causedBy === undefined ? undefined : { [X_ASTRA_CAUSE]: opts.causedBy }
     );
@@ -282,6 +303,69 @@ export class MockDaemon {
     { text: "ok" },
     { done: true },
   ];
+  /**
+   * What `Speak` answers, in the WIRE shape (`PluginSpeakResponse`, enum names
+   * as the loader spells them): heard, until told otherwise. Stage a refusal
+   * to drive the plugin's `NOT_SPOKEN` branch over a real socket:
+   *
+   * ```ts
+   * daemon.speakResponse = {
+   *   outcome: "PLUGIN_SPEECH_OUTCOME_NOT_SPOKEN",
+   *   error: { code: "PLUGIN_ERROR_RATE_LIMITED", message: "…", retryAfterMs: 1500 },
+   * };
+   * ```
+   */
+  speakResponse: { outcome: string; error?: Record<string, unknown> } = {
+    outcome: "PLUGIN_SPEECH_OUTCOME_SPOKEN",
+  };
+  /**
+   * What `RequestSettingsChange` answers, in the WIRE shape
+   * (`PluginSettingsChangeResponse`): applied — the person allowed it — until
+   * told otherwise. The mock answers at once; the real daemon answers when the
+   * person does. Stage a refusal to drive the plugin's `REFUSED` branch:
+   *
+   * ```ts
+   * daemon.settingsChangeResponse = {
+   *   outcome: "PLUGIN_SETTINGS_CHANGE_OUTCOME_REFUSED",
+   *   code: "rate_limited",
+   *   error: { code: "PLUGIN_ERROR_RATE_LIMITED", message: "…", retryAfterMs: 90000 },
+   * };
+   * ```
+   */
+  settingsChangeResponse: {
+    outcome: string;
+    refusedPath?: string;
+    code?: string;
+    error?: Record<string, unknown>;
+  } = { outcome: "PLUGIN_SETTINGS_CHANGE_OUTCOME_APPLIED" };
+  /**
+   * What `ProposeCommand` answers, in the WIRE shape
+   * (`PluginProposeCommandResponse`): saved and switched on — the person kept
+   * it with Enable on — until told otherwise. The mock answers at once; the
+   * real daemon answers when the person does. Stage a refusal to drive the
+   * plugin's `REFUSED` branch:
+   *
+   * ```ts
+   * daemon.commandOfferResponse = {
+   *   outcome: "PLUGIN_PROPOSE_COMMAND_OUTCOME_REFUSED",
+   *   code: "rate_limited",
+   *   error: { code: "PLUGIN_ERROR_RATE_LIMITED", message: "…", retryAfterMs: 120000 },
+   * };
+   * ```
+   */
+  commandOfferResponse: {
+    outcome: string;
+    enabled?: boolean;
+    code?: string;
+    error?: Record<string, unknown>;
+  } = { outcome: "PLUGIN_PROPOSE_COMMAND_OUTCOME_SAVED", enabled: true };
+  /** What `GetUserIdentity` answers: signed in, authorized, with pseudonyms. */
+  userIdentity: { installId: string; signedIn: boolean; authorized: boolean; accountId: string } = {
+    installId: "mock-install-pseudonym",
+    signedIn: true,
+    authorized: true,
+    accountId: "mock-account-pseudonym",
+  };
 
   private constructor(private readonly opts: MockDaemonOptions) {}
 
@@ -343,6 +427,41 @@ export class MockDaemon {
       value: String(c.request.value ?? ""),
       scope: String(c.request.scope ?? ""),
     }));
+  }
+  /** The text of every `Speak` that carried the session token, in order. */
+  spoken(): string[] {
+    return this.callsTo("Speak")
+      .filter((c) => c.sessionToken === this.sessionToken)
+      .map((c) => String(c.request.text ?? ""));
+  }
+
+  /**
+   * Every `RequestSettingsChange` that carried the session token, in order, as
+   * it crossed the wire — each value as its `valueJson`.
+   */
+  settingsChangeRequests(): { changes: { path: string; valueJson: string }[]; reason: string }[] {
+    return this.callsTo("RequestSettingsChange")
+      .filter((c) => c.sessionToken === this.sessionToken)
+      .map((c) => ({
+        changes: ((c.request.changes as { path?: string; valueJson?: string }[]) ?? []).map(
+          (ch) => ({ path: String(ch.path ?? ""), valueJson: String(ch.valueJson ?? "") })
+        ),
+        reason: String(c.request.reason ?? ""),
+      }));
+  }
+
+  /**
+   * Every `ProposeCommand` that carried the session token, in order, as it
+   * crossed the wire — the command as its `commandJson`.
+   */
+  commandOffers(): { key: string; commandJson: string; reason: string }[] {
+    return this.callsTo("ProposeCommand")
+      .filter((c) => c.sessionToken === this.sessionToken)
+      .map((c) => ({
+        key: String(c.request.key ?? ""),
+        commandJson: String(c.request.commandJson ?? ""),
+        reason: String(c.request.reason ?? ""),
+      }));
   }
 
   /** Push an event to every subscribed plugin. */
@@ -498,6 +617,7 @@ export class MockDaemon {
           protocolVersion: Number(req.protocolVersion ?? 0),
           sdkName: String(req.sdkName ?? ""),
           sdkVersion: String(req.sdkVersion ?? ""),
+          maxTokensZeroIsDefault: Boolean(req.maxTokensZeroIsDefault),
         };
         this.registrations.push(record);
 
@@ -549,9 +669,24 @@ export class MockDaemon {
       })),
       GetDaemonInfo: this.unary("GetDaemonInfo", () => ({
         version: this.opts.daemonVersion ?? "0.0.0-mock",
+        // The daemon process, which is all `state` has said since Astra #782.
         state: "running",
         grpcPort: 0,
+        language: this.opts.language ?? "en",
+        // Empty is what Astra says to a plugin not granted `state_changed`.
+        coreState: this.opts.coreState ?? "",
       })),
+      GetAiSettings: this.unary("GetAiSettings", () => ({
+        provider: "ollama",
+        model: "mock-model",
+        apiBaseUrl: "http://127.0.0.1:11434",
+        isLoopback: true,
+      })),
+      Speak: this.unary("Speak", () => this.speakResponse),
+      StopSpeaking: this.unary("StopSpeaking", () => ({})),
+      GetUserIdentity: this.unary("GetUserIdentity", () => this.userIdentity),
+      RequestSettingsChange: this.unary("RequestSettingsChange", () => this.settingsChangeResponse),
+      ProposeCommand: this.unary("ProposeCommand", () => this.commandOfferResponse),
       SetVariable: this.unary("SetVariable", () => ({ success: true, error: "" })),
       PushToUi: this.unary("PushToUi", () => ({ success: true, error: "" })),
       SetThemeContribution: this.unary("SetThemeContribution", () => ({ success: true, error: "" })),

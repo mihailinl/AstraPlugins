@@ -25,13 +25,17 @@ You implement these; the daemon calls them.
 | `SttUnload` | `stt` | optional | unary | stable | Drop the recognizer model so idle-unload actually frees VRAM. |
 | `SttGetLoadState` | `stt` | optional | unary | stable | Report Loaded / NotLoaded / NotNeeded so the daemon can drive idle-unload. |
 | `AiComplete` | `ai_provider` | required | server | stable | Stream a model completion; the only way a plugin can be an AI provider. |
-| `AiGetModels` | `ai_provider` | optional | unary | stable | List the models this provider can run. |
+| `AiGetModels` | `ai_provider` | optional | unary | stable | List the models this provider can run, and how each wants to be driven (its hints), for Astra's model picker. |
 | `WebSearch` | `web_search` | required | unary | stable | Answer one web search for the assistant's web_search tool, as a provider the user picks. |
+| `ImageGenerate` | `image_provider` | required | unary | stable | Draw ONE picture for the assistant's generate_image tool, as the image provider the user picks or, first, while the plugin is the chat's AI provider. |
+| `ImageGetModels` | `image_provider` | optional | unary | stable | List the image models this provider offers, for the picker, and which of them take pictures to edit. |
 | `MusicSubscribe` | `music_provider` | required | server | stable | Report what the music services the plugin reaches are playing, as a stream of WHOLE snapshots the media hub merges into the player widget, the island and the AI media tools. |
 | `MusicControl` | `music_provider` | required | unary | stable | Carry out one verb on one session: play, pause, next, previous, seek, like, unlike, shuffle, repeat, volume. |
 | `MusicGetQueue` | `music_provider` | optional | unary | stable | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
 | `MusicSearch` | `music_provider` | optional | unary | stable | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
 | `MusicPlay` | `music_provider` | optional | unary | stable | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | stable | Send the trees of the widgets the plugin draws on Astra's taskbar and island — GPUI's building blocks as data — as a stream of WHOLE sets, one on every change. |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | stable | A click (no value) or a wheel turn (a value: notches, + up) on one of the plugin's widgets, with the on_click / on_wheel name its tree gave. |
 | `ExecuteAction` | `actions` | required | unary | stable | Run one command-step action this plugin contributed. |
 | `GetPluginActionTypes` | `actions` | required | unary | stable | The action types this plugin adds to the command editor, read at startup. |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | stable | The trigger types this plugin adds to the command editor, read at startup. |
@@ -55,9 +59,15 @@ The daemon implements these; you call them.
 | `GetPluginSelfConfig` | `core` | `none` | optional | unary | stable | Read this plugin's own persisted settings. |
 | `PluginLog` | `core` | `none` | optional | unary | stable | Write a line into the daemon log buffer the plugin's log pane reads. |
 | `GetDaemonInfo` | `core` | `none` | optional | unary | stable | Daemon version, state and gRPC port. |
+| `GetAiSettings` | `core` | `read_ai_settings` | optional | unary | stable | The user's chat provider, model and endpoint (never a key), so a plugin never reads Astra's files for them. |
+| `Speak` | `core` | `speak` | optional | unary | stable | Say the plugin's own words aloud in Astra's voice; answers once they were said, stopped, or refused. |
+| `StopSpeaking` | `core` | `speak` | optional | unary | stable | Stop everything this plugin asked to be said, sounding and queued, and nothing else Astra is saying. |
+| `GetUserIdentity` | `core` | `read_user_identity` | optional | unary | stable | Pseudonyms for this installation and the signed-in account, made for this plugin alone; never the account's own id, a name, an email or a hardware serial. |
+| `RequestSettingsChange` | `core` | `request_settings_change` | optional | unary | stable | Ask the person to change some of Astra's settings — only the ones the assistant itself may change — on a card they answer; nothing changes without their Allow. |
+| `ProposeCommand` | `core` | `propose_commands` | optional | unary | stable | Offer the person one portable command to keep, under this plugin's own key; they keep it only from Astra's Workshop sheet, which shows every trigger and step. |
 | `SetVariable` | `core` | `set_variable` | optional | unary | stable | Publish a variable that commands and other plugins can read. |
 | `SubscribeEvents` | `event_handlers` | `subscribe_events` | required | server | stable | The filtered daemon event stream; the whole of the event_handlers capability. |
-| `FireTrigger` | `triggers` | `fire_trigger` | required | unary | stable | Fire one of this plugin's trigger types and run whatever commands listen. |
+| `FireTrigger` | `triggers` | `fire_trigger` | required | unary | stable | Fire one of this plugin's own trigger types and run whatever commands listen; a built-in type or another plugin's trigger is refused. |
 | `SendChatMessage` | `client` | `send_chat_message` | required | server | stable | Send a chat message as this plugin and stream the assistant's reply back. |
 | `PushToUi` | `ui_contributions` | `push_to_ui` | optional | unary | stable | Push an event into this plugin's own iframes — the return path for CallFromUi. |
 | `SetThemeContribution` | `ui_contributions` | `set_theme_contribution` | optional | unary | stable | Contribute colours, wallpaper and shader to the active Astra theme. |

@@ -16,19 +16,19 @@
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
-./astra-plugin-0.2.1-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
+./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
 ```
 
 展開した `astra-plugin` を、`~/.local/bin` など `PATH` 上のどこかに置いて
 ください。どの Linux でも **musl** アーカイブを使ってください — gnu の
 ほうは Ubuntu 22.04、Debian 12、RHEL 9 にはない glibc 2.39 以降を必要と
-します。Windows では `astra-plugin-0.2.1-windows-x64.zip` を使ってください。
-`--ignore-missing` は重要です: `SHA256SUMS.txt` は 3 つのアーカイブすべてを
-列挙しているため、これがないとダウンロードしなかった 2 つのせいで
+します。Windows では `astra-plugin-0.6.0-windows-x64.zip` を使ってください。
+`--ignore-missing` は重要です: `SHA256SUMS.txt` は 4 つのアーカイブすべてを
+列挙しているため、これがないとダウンロードしなかった 3 つのせいで
 `sha256sum` が終了コード 1 を返します。
 
 <!-- doctest: output from="astra-plugin --version" -->
@@ -36,10 +36,9 @@ tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
 astra-plugin <version>
 ```
 
-ダウンロードした `0.2.1` バイナリは `astra-plugin 0.2.1` と表示します。
+ダウンロードした `0.6.0` バイナリは `astra-plugin 0.6.0` と表示します。
 
-**あるいはソースからビルドします** — アーカイブがまだない macOS と
-ARM Linux での道です。数分かかります:
+**あるいはソースからビルドします** — アーカイブがまだない ARM Linux と Intel Mac での道です。数分かかります:
 
 <!-- doctest: cli -->
 ```bash
@@ -52,7 +51,7 @@ astra-plugin --version
 なく、そのコミットのバージョンです。クローンからなら
 `cargo install --path astra-plugin-cli --locked` で同じことができます。
 
-**ソースからのビルドには Rust 1.85 以降と、`PATH` 上の `protoc` が必要です。**
+**ソースからのビルドには Rust 1.88 以降と、`PATH` 上の `protoc` が必要です。**
 `protoc` がなければ、ビルドは ``Could not find `protoc` `` で止まります。
 `apt install protobuf-compiler`、`pacman -S protobuf`、
 `brew install protobuf`、または `winget install Google.Protobuf` で
@@ -81,12 +80,7 @@ https://github.com/mihailinl/AstraPlugins.git refs/tags/plugin-release/v1
 詳しい説明:
 [CLI をインストールする](../install-cli.md#最初のリリースを壊すバグと自分のビルドに修正が入っているかの見分け方)。
 
-補足で、これ自体はあなたをブロックしません: CLI は crates.io にないため、
-`cargo install astra-plugin-cli` は失敗します — vendor されたクレートに
-パスで依存しており、cargo はそれをパッケージ化できません。アーカイブを
-ダウンロードするか、git からビルドしてください。ダウンロードしたものを
-Sigstore バンドルと照合する方法を含む詳細:
-[CLI をインストールする](../install-cli.md)。
+ダウンロードしたファイルを Sigstore バンドルと照合する方法は [CLI をインストールする](../install-cli.md) を参照してください。
 
 コードのせいにする前に、マシンを確認してください。
 
@@ -139,7 +133,7 @@ dice-roller/
 レジストリは検証済みバンドルからそれらを読み出して、あなたのリスティングの
 カードとページを組み立てます。これらは、人がインストールを決める前に目にする
 ものです。公開する前に差し替えてください —
-[一覧に載せる](../5-publish/get-listed.md) がそれぞれに何が必要かを説明します。
+[一覧に載せる](../publishing.md) がそれぞれに何が必要かを説明します。
 
 `--lang` は `rust`、`python`、`typescript` を取り、`--template` は
 ケーパビリティとサンプルコードを選び、`--capabilities tools,triggers` は
@@ -149,9 +143,9 @@ dice-roller/
 
 | 言語 | 雛形が固定するもの | 公開されているもの |
 |---|---|---|
-| Rust | `astra-plugin-sdk = "0.7"` | crates.io 0.7.4 |
-| Python | `astra-plugin-sdk>=0.6,<0.7` | PyPI 0.6.4 |
-| TypeScript | `"astra-plugin-sdk": "^0.7.0"` | npm 0.7.3 |
+| Rust | `astra-plugin-sdk = "0.7"` | crates.io 0.7.7 |
+| Python | `astra-plugin-sdk>=0.6,<0.7` | PyPI 0.6.6 |
+| TypeScript | `"astra-plugin-sdk": "^0.7.0"` | npm 0.7.5 |
 
 これらはレジストリから解決されるため、`cargo build`、
 `pip install -r requirements.txt`、`bun install` は、何も設定しなくても
@@ -483,19 +477,12 @@ astra-plugin init-ci --binding <token>
 これが、あなたが掲載しようとしているリポジトリを代表するのがどのアカウントかを
 レジストリが知る方法です — ビルド証明はバンドルがどこから来たかを証明しますが、
 あなたが誰かは証明しません。詳細:
-[リストに掲載してもらう — リポジトリをバインドする](../5-publish/get-listed.md#リポジトリをバインドする)。
+[リストに掲載してもらう — リポジトリをバインドする](../publishing.md#リポジトリをバインドする)。
 
-公開が**何ではないか**に注意してください: このリポジトリを GitHub に
-push してもあなたのプラグインは公開されませんし、たった今ビルドした
-`.astraplugin` を誰かに送っても同じです。レジストリは CI が生成した
-ファイルのダイジェストを固定し、それに添付されたビルド証明を読みますが、
-あなたのラップトップでビルドされたファイルにはそのどちらもありません。
+公開**ではない**ことに注意してください。このリポジトリを GitHub にプッシュしても
+プラグインは公開されません。ビルドした `.astraplugin` を誰かに送っても同じです。
 
-**→ [プラグインを公開する](../publishing.md)** — ここからリスト掲載
-済みプラグインまでの全行程を 1 ページで、すべてのコマンドとその期待される
-出力とともに。その先にある各層のページ:
-[CI でリリースする](../5-publish/release-with-ci.md) ·
-[リストに掲載してもらう](../5-publish/get-listed.md)
+**→ [プラグインを公開する](../publishing.md)**: 全行程が 1 ページにあります。
 
 ## UI を追加する
 
@@ -603,6 +590,6 @@ if (require.main === module) app.run();
 | Rust の API 全体 | [Rust SDK](../4-sdk/rust.md) |
 | すべての `plugin.toml` のキー | [マニフェストリファレンス](../reference/manifest.md) |
 | すべての SDK のすべてのフック | [パリティ](../reference/parity.md) |
-| 出荷する方法 | [CI でリリースする](../5-publish/release-with-ci.md) |
+| 出荷する方法 | [CI でリリースする](../publishing.md) |
 | 何かが壊れている | [トラブルシューティング](../6-operate/troubleshooting.md) |
 | 実際に動くサンプル | [サンプル](../7-examples/README.md) — 11 個 |

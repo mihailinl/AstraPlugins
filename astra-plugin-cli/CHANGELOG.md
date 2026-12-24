@@ -11,8 +11,8 @@ All notable changes to this crate. Format roughly follows
 
 **This crate ships as binaries, from its own tag.** `cli-v<VERSION>` runs
 [`.github/workflows/release-cli.yml`](../.github/workflows/release-cli.yml),
-which builds linux-x64 (musl + gnu) and windows-x64 archives, attests them and
-publishes a GitHub Release — separately from the three SDKs, which ship together
+which builds linux-x64 (musl + gnu), windows-x64 and macos-arm64 archives,
+attests them and publishes a GitHub Release — separately from the three SDKs, which ship together
 from one `sdk-v<VERSION>` tag. Through `cli-v0.4.0` it was **not** on crates.io:
 the vendored `astra-plugin-manifest` crate was unpublished, and `cargo publish`
 refuses a path dependency's source. `cli-v0.5.0` published `astra-plugin-manifest`
@@ -28,9 +28,225 @@ and `cli-v0.2.1` was pushed 47 minutes later, on 2026-08-15; the paragraph was
 not part of either commit and stayed false for eight days, in the file an author
 reads to find out how to get the tool.
 
-## [Unreleased]
+## [0.6.0] — 2026-12-22
+
+### Compatibility changes — read before upgrading a script
+
+- **`astra-plugin publish` now does the release itself.** It runs the local checks, asks, tags
+  `HEAD` with the version's tag (`v1.2.3`; for a plugin in a subdirectory `<plugin id>-v1.2.3`,
+  or the tag prefix your release workflow names), pushes that one tag to `origin`, waits for the GitHub Release and its bundles (30 minutes, `--timeout <minutes>`),
+  and then submits. It never commits, never pushes a branch and never moves a published tag.
+  Without a terminal it changes nothing unless you pass `--yes`: it prints the commands and exits
+  non-zero. The tree must be clean and `HEAD` on a branch of `origin`.
+- **Submitting an already released version needs `HEAD` at its tag.** If `origin` has the tag at
+  another commit, `publish` refuses: `git fetch origin tag <tag> && git checkout <tag>`, or bump
+  the version.
+- **A version that is not released yet does not publish with warnings.** The checks are
+  `check --strict`. Once the tag is on `origin` only errors stop the submission.
+- **`publish` submits from the plugin's git repository, and `--repo` must name its `origin`.**
+  0.5 accepted `--repo owner/name` from any directory and beside any `origin`; `--dry-run` and
+  `--print-url` still do.
+- **`init-ci` writes a workflow you own**, not a call to ours: see "Changed" below. A workflow
+  that an older `init-ci` wrote keeps working.
+- **`--tag` must equal the version's own tag** whenever the tag is not on `origin` yet. `publish`
+  makes no other tag.
+- **`publish --notify` is gone**, as 0.5.0 announced: the registry finds a new tag by itself. A
+  script that passes it now gets an unknown-argument error. `--print-url` still only prints
+  the submission URL: it makes no tag, pushes nothing and does not wait.
 
 ### Added
+
+- **`publish --yes`, `--no-wait` and `--timeout <minutes>`.** `--no-wait` pushes the tag (or finds
+  it there) and goes on to the submission without waiting for the release or its workflow; it
+  also gets past a workflow that is parked, for example on an approval, once the release is out.
+- **A failed workflow leg is named.** When the release is public and a workflow run for the tag
+  failed, `publish` goes on, warns that a platform may be missing, and `--json` carries the run in
+  `failed_workflow_url` (`null` otherwise). `--json` also carries `commit`, `pushed_tag` and
+  `release_url`, and prints one document.
+- **One-line install** (`install.sh`, `install.ps1` at the repository root): the newest released
+  CLI for Linux x64, macOS arm64 or Windows x64, checked against `SHA256SUMS.txt`, into the
+  home directory, no `sudo`.
+- **A macOS arm64 release archive**, `astra-plugin-<version>-macos-arm64.tar.gz`.
+- **`doctor` reads a plugin in a subdirectory of a repository**, and accepts a release workflow
+  you own.
+
+- **AI providers: the two new model hints and the `max_tokens` opt-in.** `astra-plugin test`
+  fails on a `reasoning_efforts` word Astra would ignore, read as Astra reads it (any case, a
+  provider's spelling such as `xhigh` as the nearest level; `auto` is not a level), says on the
+  `Registered:` line when a plugin opted in to `max_tokens` 0, and sends such a plugin
+  `max_tokens: 0` in its `AiComplete` probe, as Astra does when the person set no limit (16 to any
+  other). The `ai-provider` scaffold opts in, in all three languages: its `ai_complete` says to
+  leave the field out upstream when it is 0, and its `demo-vision` model states
+  `max_output_tokens` and three reasoning levels. Those scaffolds need the SDKs of the next train
+  (Rust 0.7.7, Python 0.6.6, TypeScript 0.7.5).
+- **Native widgets.** `astra-plugin new --template native-widget` (Rust, Python, TypeScript):
+  a focus timer on the bar with a flyout, started and stopped by a click. `astra-plugin test`
+  probes `NativeWidgetSubscribe` (the first set at once, every tree readable) and
+  `NativeWidgetAction`. `astra-plugin dev` names each declared widget as Settings lists it and
+  says where to turn it on: Astra draws a plugin's widget only once it is on the bar.
+- **Agent keys (contract 6.46.0, ID-78).** An author creates a key (`mak_…`)
+  on the Minice site and hands it to an agent; with it the CLI does the two
+  things a key may do. `init-ci --agent-key` mints a binding token for the
+  `origin` repository and writes its line exactly as `init-ci --binding` does.
+  `publish --agent-key` makes the same checks as before, then submits `repo@tag` itself instead of opening the
+  panel's page, and prints the submission's id and state (`--json` carries the
+  service's answer). `--dry-run` still wins and touches no network.
+  Only the flag does this: `ASTRA_AGENT_KEY` set alone leaves `publish`
+  opening the panel's page, so a key exported for an agent never turns an
+  author's own `publish` into a submission. `--agent-key` takes no value: the
+  key comes from `ASTRA_AGENT_KEY`, else one line of stdin; a key-shaped
+  argument anywhere on the command line is refused before parsing and never
+  printed back. The key is shape-checked before any call, and is held in memory for
+  the run only — no file, no cache, no log. The HTTP stack's DEBUG/TRACE
+  events are dropped whatever `RUST_LOG` says, because `ureq_proto` traces raw
+  request bytes. `ASTRA_ID_URL` and `ASTRA_PLUGINS_URL` override the two
+  services (`https://`, or `http://` to 127.0.0.1, localhost or [::1], parsed
+  and refused with any userinfo; loopback http bypasses any proxy). A refusal from either
+  service is exit 1, with its code; `not_owner` says the key's scope does not
+  cover the repository or a key cannot do this. New dependency: `ureq` 3 with
+  rustls and webpki roots (no OpenSSL, so the musl and Windows builds are
+  unchanged). C26 is narrowed rather than dropped: the HTTP client, the
+  service addresses and the one credential variable are allowed in
+  `src/agent_key.rs`, and the HTTP client also in `src/github.rs`, which watches a release.
+
+### Changed
+
+- **`init-ci` writes a workflow you own, by default** (owner decision of 2026-12-20, contract
+  7.0.0: no build workflow is pinned). `.github/workflows/release.yml` is now a short,
+  self-contained workflow, not nine lines that call
+  `mihailinl/AstraPlugins/.github/workflows/plugin-release.yml@<sha>`: on a version tag it checks
+  the tag against `plugin.toml`, installs **one exact, released `astra-plugin`** from crates.io
+  (`cargo install astra-plugin-cli --version =<the CLI that wrote it> --locked`, cached), builds
+  one `--reproducible` bundle per `[platform].os` for a Rust plugin (all three when it names none)
+  or one `noarch` bundle, and publishes a draft-then-public GitHub release holding the bundles,
+  `SHA256SUMS.txt` and the attestation bundle, under the names the registry reads
+  (`<id>-<version>-<target>.astraplugin`). `actions/attest-build-provenance` is on by default and
+  can never fail the release. `astra-plugin check` runs in it as advice: its warnings print, its
+  registry findings never stop the build, and a real manifest error still stops `build`.
+  The file is the author's: a re-run never rewrites it (`Kept:` says so), and `init-ci` never
+  overwrites a workflow it did not write. Any other CI, or a release by hand, works as well.
+- **`--reusable`** writes what `init-ci` wrote before, byte for byte. So do `--ref` and
+  `--offline`, which mean nothing else, and a plain re-run over a file that already calls the
+  shared workflow keeps it that way: that re-run is how its pin moves. Template 1 of the caller
+  (`CALLER_TEMPLATE_VERSION`) is unchanged. The new file carries its own first line,
+  `# astra-plugin init-ci author-owned workflow 1`, which `init-ci` and `check` read.
+- **`check` no longer fails a repository for lacking the shared workflow.** "No workflow in
+  `.github/workflows` calls `plugin-release.yml`" was a warning, so `check --strict` — and
+  `astra-plugin dev`, which runs it on every start — failed any plugin whose workflows were its
+  own. It is a note now. A caller of the shared workflow keeps every lint and stays strict-fatal;
+  an author-owned file's two findings (a `tags:` glob its `TAG_PREFIX` can never match, a
+  `PLUGIN_DIR` that is not this plugin) are notes. `check`'s exit codes are otherwise unchanged.
+- New dev-dependency, tests only: `yaml-rust2`, which parses the generated file.
+
+### Fixed
+
+- **The scaffold's UI page label is a `$key` too** (`ui.main.label`, seeded in
+  `locales/en.json`), in all three languages: `key("ui.main.label")` in Rust,
+  `"$ui.main.label"` in Python's `@ui_page` and TypeScript's `UiContrib.page`.
+  It was left literal on the grounds that the Python scaffold declares no
+  contribution for a `ui.*` key to hang off — but `@ui_page` is a class
+  decorator and IS that contribution, and Astra's `resolve_ui_contribution`
+  resolves its label like an action's or a trigger's. A scaffold that only
+  contributes the page now carries the label floor as well; for `--template ui`
+  the UI Kit's higher floor still wins, and its line now says to keep it. The
+  desktop-widget scaffold is unchanged: its labels stay literal until its
+  runtime ships with a floor to name.
+
+## [0.5.2] — 2026-11-14
+
+### Added
+
+- **A new `[permissions]` id, `propose_commands`**, from the vendored
+  `astra-plugin-manifest` re-synced with Astra `c42d091b2` (branch
+  `feat/plugin-api-gaps`): `PluginHostService.ProposeCommand` — the plugin
+  OFFERS the person one portable command to keep, which they keep only from
+  Astra's Workshop sheet. **High-risk** (its own consent checkbox: a kept command
+  runs later, on its triggers, never at the person's own full trust: Astra asks before each dangerous action it takes (a shell command, say)) and not refused to a local import —
+  the sheet is the decision, each time. **In no Astra release yet:** the daemon side
+  is behind the `plugin-requests` build feature. `astra-plugin check` accepts the
+  id instead of warning that this Astra grants nothing for it, and the scaffold
+  offers it as a commented optional line. The plugin protocol follows Astra
+  `c42d091b2`: `ProposeCommand`, `PluginProposeCommandRequest`,
+  `PluginProposeCommandOutcome` and `PluginProposeCommandResponse`. The embedded
+  conformance list is unchanged: it lists the hooks a plugin serves, and this is
+  one a plugin calls.
+
+- **A new `[permissions]` id, `request_settings_change`**, from the vendored
+  `astra-plugin-manifest` re-synced with Astra `8c36a7033` (branch
+  `feat/plugin-api-gaps`): `PluginHostService.RequestSettingsChange` — the
+  plugin ASKS the person to change some of Astra's settings (only those the
+  assistant itself may change) on a card they answer. Not high-risk and not
+  refused to a local import: each request is its own consent. **In no Astra
+  release yet:** the daemon side is behind the `plugin-requests` build feature.
+  `astra-plugin check` accepts the id instead of warning that this Astra grants
+  nothing for it, and the scaffold offers it as a commented optional line. The
+  plugin protocol follows Astra `8c36a7033`: `RequestSettingsChange`,
+  `PluginSettingChange`, `PluginSettingsChangeRequest`,
+  `PluginSettingsChangeOutcome` and `PluginSettingsChangeResponse`. The
+  embedded conformance list is unchanged: it lists the hooks a plugin serves,
+  and this is one a plugin calls.
+
+- **A new `[capabilities]` key, `image_provider`**, from the vendored
+  `astra-plugin-manifest` re-synced with Astra `21790d761` (branch
+  `feat/plugin-api-gaps`): the plugin draws pictures for the assistant's
+  `generate_image` tool. **In no Astra release yet:** the daemon side is behind
+  the `plugin-provider-slots` build feature. `--capabilities image_provider`
+  scaffolds `ImageGenerate` (answering `not_configured` in band until you
+  implement it) and the optional `ImageGetModels` (one model) in all three
+  languages; the scaffold needs the SDKs that bind them (Rust 0.7.5, Python
+  0.6.5, TypeScript 0.7.4). `astra-plugin test` probes both for a plugin that
+  declares the key: `ImageGenerate` with a real prompt, allowed 60 seconds,
+  failing on what the daemon would misread or refuse — an `error_code` outside
+  `quota`, `rate_limited`, `not_configured`, `unavailable` and `refused`, an
+  answer with neither a picture nor a code, more than one picture, or a picture
+  that is not PNG, JPEG or WEBP by its bytes; `ImageGetModels` the way the
+  daemon admits the list (the model-id rule `AiGetModels` has, and a
+  `default_model` in the list). `UNIMPLEMENTED` there is "no list", which is
+  allowed. The plugin protocol follows Astra `21790d761`:
+  `PluginCapabilityService.ImageGenerate` / `ImageGetModels`,
+  `PluginImageGenerateRequest`, `PluginImageGenerateResponse`,
+  `PluginImageModelInfo` and `PluginImageModelsResponse`.
+
+- **A new `[permissions]` id, `receive_attachments`**, from the vendored
+  `astra-plugin-manifest` re-synced with Astra `4b5d3081f`: a plugin's tools
+  that declare `wants_attachments` are handed the pictures the person attached
+  to the message a call answers (`PluginCallToolRequest.attachments`). Not a
+  host RPC — the daemon sends them. **High-risk**, its own consent checkbox, not
+  refused to a local import. **In no Astra release yet:** the daemon side is
+  behind the `plugin-provider-slots` build feature. `astra-plugin check` accepts
+  the id instead of warning that this Astra grants nothing for it, and the
+  scaffold offers it as a commented optional line. The plugin protocol follows
+  Astra `4b5d3081f`: `PluginToolDef.wants_attachments = 4` and
+  `PluginCallToolRequest.attachments = 4`; `astra-plugin test` sends no
+  pictures.
+
+- **Two new `[permissions]` ids**, from the vendored `astra-plugin-manifest`
+  re-synced with Astra `d6fc58808`: `speak` (`Speak` / `StopSpeaking`
+  — the plugin's words in Astra's voice; high-risk, its own consent checkbox,
+  not refused to a local import) and `read_user_identity` (`GetUserIdentity` —
+  per-plugin pseudonyms for the installation and the signed-in account; not
+  high-risk). `astra-plugin check` accepts both instead of warning that this
+  Astra grants nothing for them, and the scaffold offers both as commented
+  optional lines beside `read_ai_settings`.
+
+- **`astra-plugin test` probes `AiGetModels`** for a plugin that declares
+  `ai_provider`: Astra (from `17587566b`) calls it again, when the plugin starts
+  and on the AI page's refresh, and `spec/hooks.yaml` lists it `live`. The probe
+  checks the list the way the daemon admits it — a model whose id is empty,
+  longer than 200 characters or carries a control character, a `default_model`
+  not in the list, and a `tool_loading` other than `""`/`"all"` are errors here,
+  where Astra would drop or ignore them in silence. `UNIMPLEMENTED` is "no
+  list", which is allowed (the hook is optional).
+- **The `ai-provider` scaffold lists its models, with hints**, in all three
+  languages: `demo-1`, the default, and `demo-vision`, whose hints say it reads
+  pictures (`accepts_images`, a 128k context window). Hints change only Astra's
+  turns on that model, and only in a daemon built with `plugin-provider-slots`.
+  The scaffold needs the SDKs that can state them (Rust 0.7.5, Python 0.6.5,
+  TypeScript 0.7.4).
+- **The plugin protocol follows Astra `17587566b`.** `AiGetModels` is no longer
+  deprecated; `PluginAiModelHints` (new), `PluginAiModelInfo.hints = 3`,
+  `PluginAiModelsResponse.provider_hints = 3`, `PluginImage` (new) and
+  `PluginAiMessage.images = 5`.
 
 - **The UI Kit matches Astra `ff6f952e92c4` (main).** `astra-plugin new` vendors
   the kit's declarations into `frontend/vendor/astra-plugin-ui/`, resynced

@@ -44,6 +44,24 @@ reference, test use only).
   cloaking). They run whenever the file is present with that sha256. To run
   them, point `CONTENT_EXTERNAL_ROOT` at a checkout or `git archive` of those
   commits.
+- **`derive`** on an index golden names the entry members a publisher reads
+  from the artefact's bytes (`min_astra`, `credits`, `thumbnail`, `licence`,
+  an animset's `clips`, `states`, `dimension`). The checker finds the artefact
+  among the valid goldens by the entry's `artefact.sha256`, re-derives each
+  member (`entry_facts`) and compares, so a golden entry cannot say something
+  no publisher could have read. The `no-thumbnail` goldens are the entries a
+  v1 publisher emits for an item with no picture to list. A character's and a
+  model's `thumbnail` is the publisher's re-encoding of a source, which the
+  checker cannot reproduce, so it derives as "listed or absent but never the
+  source's own bytes", whatever the artefact (an uploaded preview the checker
+  cannot see may exist; common-v1.md §3.3.1): a model's against its VRM
+  meta's picture (`index/models/vrm-thumbnail`, `index/models/uploaded-preview`);
+  a character's against her root `thumb.png`
+  (`index/characters/thumb-and-credit`, `index/characters/uploaded-preview`,
+  and `index/characters/thumb-raw-bytes`, which the derivation refuses).
+  `valid.json` keeps a thumbnail and a free-form credit on every kind
+  so a client is still held to accepting them. Each kind spec's
+  `min_astra` table is read from the page and compared with `MIN_ASTRA`.
 - **`reason-codes.yaml`** is held in both directions: every `E_`/`F_` code a spec
   cites is listed there, and every listed code is specified in a spec.
 

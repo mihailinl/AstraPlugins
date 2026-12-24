@@ -38,7 +38,7 @@ use tracing::{info, warn};
 
 use crate::auth::{CapabilityAuth, CapabilityInterceptor};
 use crate::capability::{
-    AiChunk, AudioChunk, PluginCapability, SttEvent, TtsRequest, WebSearchRequest,
+    AiChunk, AudioChunk, ImageRequest, PluginCapability, SttEvent, TtsRequest, WebSearchRequest,
 };
 use crate::context::{Host, PluginContext, install_context};
 use crate::error::{ToolError, hook_status};
@@ -46,8 +46,13 @@ use crate::error::{ToolError, hook_status};
 /// A music hook's `Err` that is a refusal the plugin MEANT, as the three
 /// in-band fields (`error_code`, `error_message`, `retry_after_secs`).
 fn music_refusal(e: &anyhow::Error) -> Option<(String, String, u32)> {
-    e.downcast_ref::<crate::music::MusicRefusal>()
-        .map(|r| (r.code.as_str().to_string(), r.message.clone(), r.retry_after_secs))
+    e.downcast_ref::<crate::music::MusicRefusal>().map(|r| {
+        (
+            r.code.as_str().to_string(),
+            r.message.clone(),
+            r.retry_after_secs,
+        )
+    })
 }
 use crate::events;
 use crate::host_client::HostClient;
@@ -431,7 +436,12 @@ pub async fn run_with<P: PluginCapability>(plugin: P, config: RunConfig) -> Resu
     let is_client_plugin = plugin.is_client() || capabilities.iter().any(|c| c == "client");
 
     let (host, reg_response) = match bootstrap
-        .register(port, capabilities, args.auth_token.clone())
+        .register(
+            port,
+            capabilities,
+            args.auth_token.clone(),
+            plugin.ai_max_tokens_zero_is_default(),
+        )
         .await
     {
         Ok(pair) => pair,
@@ -483,6 +493,10 @@ pub async fn run_with<P: PluginCapability>(plugin: P, config: RunConfig) -> Resu
     // EVERY plugin (host_service.rs, SECURITY(B1)) because every host RPC needs
     // one, so an empty-token test says nothing about capability.
     if is_client_plugin && !reg_response.client_session_token.is_empty() {
+        // `DaemonClient` is deprecated for AUTHORS (Astra refuses a plugin's
+        // token on its main services); the runner still builds it so a plugin
+        // that reads `ctx.daemon()` behaves exactly as it did before.
+        #[allow(deprecated)]
         let daemon_client = crate::DaemonClient::connect(
             &args.daemon_addr,
             reg_response.client_session_token.clone(),
@@ -659,7 +673,7 @@ pub async fn run_with<P: PluginCapability>(plugin: P, config: RunConfig) -> Resu
         );
     }
     let server = Server::builder()
-        .add_service(PluginCapabilityServiceServer::with_interceptor(svc, guard))
+        .add_service(capability_server(svc, guard))
         .serve_with_incoming_shutdown(
             tokio_stream::wrappers::TcpListenerStream::new(listener),
             async move {
@@ -790,6 +804,28 @@ struct CapabilityServiceImpl<P: PluginCapability> {
     shutdown: ShutdownTrigger,
 }
 
+/// The capability server as it is served: behind the auth guard, and receiving
+/// messages up to [`PLUGIN_MAX_MESSAGE_BYTES`](crate::limits::PLUGIN_MAX_MESSAGE_BYTES).
+///
+/// tonic's default receive limit is 4 MiB, and an `AiComplete` request to a
+/// model whose hints say `accepts_images` carries up to 20 MiB of pictures —
+/// with the default, the plugin would refuse the very request its own hint
+/// asked for, as `RESOURCE_EXHAUSTED`, before any hook ran. One function, so
+/// the tests serve exactly what `run` serves.
+fn capability_server<P: PluginCapability>(
+    svc: CapabilityServiceImpl<P>,
+    guard: CapabilityInterceptor,
+) -> tonic::service::interceptor::InterceptedService<
+    PluginCapabilityServiceServer<CapabilityServiceImpl<P>>,
+    CapabilityInterceptor,
+> {
+    tonic::service::interceptor::InterceptedService::new(
+        PluginCapabilityServiceServer::new(svc)
+            .max_decoding_message_size(crate::limits::PLUGIN_MAX_MESSAGE_BYTES as usize),
+        guard,
+    )
+}
+
 impl<P: PluginCapability> CapabilityServiceImpl<P> {
     /// A session key this plugin never reported, answered `not_found` before
     /// the hook runs. The daemon only sends keys it read from a snapshot, so
@@ -900,11 +936,14 @@ impl<P: PluginCapability> proto::plugin_capability_service_server::PluginCapabil
         request: tonic::Request<proto::PluginCallToolRequest>,
     ) -> Result<tonic::Response<proto::PluginCallToolResponse>, tonic::Status> {
         let ctx = self.scoped(&request);
-        let req = request.into_inner();
+        let mut req = request.into_inner();
         // The lease is in the metadata and `scoped` already read it; the
         // invocation is in the BODY, so it can only be attached once the
         // message has been taken out of the request.
         let ctx = ctx.with_invocation(invocation_of(req.invocation.as_ref()));
+        // The pictures the person attached ride in the BODY too, and on this
+        // arm only. Moved, not cloned: they can weigh 20 MiB.
+        let ctx = ctx.with_attachments(std::mem::take(&mut req.attachments));
         // In-band, not `Status`: a tool that failed still ANSWERED, and the AI
         // loop has to read the answer. `wire_string()` prefixes the stable code
         // so "NOT_CONFIGURED" survives the trip through a `string error` field.
@@ -1275,9 +1314,11 @@ impl<P: PluginCapability> proto::plugin_capability_service_server::PluginCapabil
         _request: tonic::Request<proto::Empty>,
     ) -> Result<tonic::Response<proto::PluginAiModelsResponse>, tonic::Status> {
         let (models, default) = catch("ai_models", self.plugin.ai_models()).await?;
+        let provider_hints = catch("ai_provider_hints", self.plugin.ai_provider_hints()).await?;
         Ok(tonic::Response::new(proto::PluginAiModelsResponse {
             models: models.into_iter().map(Into::into).collect(),
             default_model: default,
+            provider_hints: provider_hints.map(Into::into),
         }))
     }
 
@@ -1301,6 +1342,50 @@ impl<P: PluginCapability> proto::plugin_capability_service_server::PluginCapabil
         }
     }
 
+    // ── Image provider ──
+
+    async fn image_generate(
+        &self,
+        request: tonic::Request<proto::PluginImageGenerateRequest>,
+    ) -> Result<tonic::Response<proto::PluginImageGenerateResponse>, tonic::Status> {
+        let ctx = self.scoped(&request);
+        // Moved, not cloned: the pictures to edit can weigh 20 MiB.
+        let req: ImageRequest = request.into_inner().into();
+        // A refusal the plugin MEANT travels in the body (`error_code`) — the
+        // shape of `web_search` — so the daemon can tell "my allowance is
+        // spent, try the person's own provider" from "this plugin is broken".
+        // Only an `Err` or a panic becomes a status, and an un-overridden hook
+        // answers UNIMPLEMENTED.
+        match catch("image_generate", self.plugin.image_generate(&ctx, req)).await? {
+            // An empty picture is neither a picture nor a refusal. Sent as is,
+            // the daemon would refuse its bytes; a status says what happened:
+            // this plugin answered nothing.
+            Ok(crate::capability::ImageResponse::Drawn { data, .. }) if data.is_empty() => Err(
+                tonic::Status::internal("image_generate drew an empty picture"),
+            ),
+            Ok(response) => Ok(tonic::Response::new(response.into_proto())),
+            Err(e) => Err(hook_status(e)),
+        }
+    }
+
+    async fn image_get_models(
+        &self,
+        request: tonic::Request<proto::Empty>,
+    ) -> Result<tonic::Response<proto::PluginImageModelsResponse>, tonic::Status> {
+        let ctx = self.scoped(&request);
+        // Optional: the default answers UNIMPLEMENTED, which the daemon reads
+        // as "no list" — and then sends this provider no picture to edit.
+        match catch("image_models", self.plugin.image_models(&ctx)).await? {
+            Ok((models, default_model)) => {
+                Ok(tonic::Response::new(proto::PluginImageModelsResponse {
+                    models: models.into_iter().map(Into::into).collect(),
+                    default_model,
+                }))
+            }
+            Err(e) => Err(hook_status(e)),
+        }
+    }
+
     // ── Music provider ──
     //
     // A refusal the plugin MEANT (`MusicRefusal`) travels in the body; any
@@ -1308,7 +1393,10 @@ impl<P: PluginCapability> proto::plugin_capability_service_server::PluginCapabil
     // answers UNIMPLEMENTED.
 
     type MusicSubscribeStream = std::pin::Pin<
-        Box<dyn tokio_stream::Stream<Item = Result<proto::PluginMusicSnapshot, tonic::Status>> + Send>,
+        Box<
+            dyn tokio_stream::Stream<Item = Result<proto::PluginMusicSnapshot, tonic::Status>>
+                + Send,
+        >,
     >;
 
     async fn music_subscribe(
@@ -1316,7 +1404,9 @@ impl<P: PluginCapability> proto::plugin_capability_service_server::PluginCapabil
         _request: tonic::Request<proto::Empty>,
     ) -> Result<tonic::Response<Self::MusicSubscribeStream>, tonic::Status> {
         let Some(publisher) = self.plugin.music_publisher() else {
-            return Err(tonic::Status::unimplemented("this plugin is not a music provider"));
+            return Err(tonic::Status::unimplemented(
+                "this plugin is not a music provider",
+            ));
         };
         let stream = tokio_stream::StreamExt::map(publisher.stream(), Ok);
         Ok(tonic::Response::new(Box::pin(stream)))
@@ -1340,7 +1430,11 @@ impl<P: PluginCapability> proto::plugin_capability_service_server::PluginCapabil
             Ok(()) => Ok(tonic::Response::new(proto::PluginMusicResult::default())),
             Err(e) => match music_refusal(&e) {
                 Some((error_code, error_message, retry_after_secs)) => {
-                    Ok(tonic::Response::new(proto::PluginMusicResult { error_code, error_message, retry_after_secs }))
+                    Ok(tonic::Response::new(proto::PluginMusicResult {
+                        error_code,
+                        error_message,
+                        retry_after_secs,
+                    }))
                 }
                 None => Err(hook_status(e)),
             },
@@ -1365,7 +1459,12 @@ impl<P: PluginCapability> proto::plugin_capability_service_server::PluginCapabil
         let limit = req.limit as usize;
         match catch("music_get_queue", self.plugin.music_get_queue(&ctx, req)).await? {
             Ok(queue) => Ok(tonic::Response::new(proto::PluginMusicQueueResponse {
-                items: queue.items.into_iter().take(limit).map(Into::into).collect(),
+                items: queue
+                    .items
+                    .into_iter()
+                    .take(limit)
+                    .map(Into::into)
+                    .collect(),
                 current_index: queue.current_index,
                 ..Default::default()
             })),
@@ -1441,6 +1540,45 @@ impl<P: PluginCapability> proto::plugin_capability_service_server::PluginCapabil
                 }
                 None => Err(hook_status(e)),
             },
+        }
+    }
+
+    // ── Native widgets ──
+
+    type NativeWidgetSubscribeStream = std::pin::Pin<
+        Box<
+            dyn tokio_stream::Stream<Item = Result<proto::PluginNativeWidgets, tonic::Status>>
+                + Send,
+        >,
+    >;
+
+    async fn native_widget_subscribe(
+        &self,
+        _request: tonic::Request<proto::Empty>,
+    ) -> Result<tonic::Response<Self::NativeWidgetSubscribeStream>, tonic::Status> {
+        let Some(publisher) = self.plugin.native_widgets() else {
+            return Err(tonic::Status::unimplemented(
+                "this plugin draws no native widgets",
+            ));
+        };
+        let stream = tokio_stream::StreamExt::map(publisher.stream(), Ok);
+        Ok(tonic::Response::new(Box::pin(stream)))
+    }
+
+    async fn native_widget_action(
+        &self,
+        request: tonic::Request<proto::PluginNativeWidgetAction>,
+    ) -> Result<tonic::Response<proto::Empty>, tonic::Status> {
+        let ctx = self.scoped(&request);
+        let action = request.into_inner().into();
+        match catch(
+            "native_widget_action",
+            self.plugin.native_widget_action(&ctx, action),
+        )
+        .await?
+        {
+            Ok(()) => Ok(tonic::Response::new(proto::Empty {})),
+            Err(e) => Err(hook_status(e)),
         }
     }
 
@@ -1894,6 +2032,9 @@ mod tests {
         async fn get_daemon_info(&self) -> Result<proto::PluginDaemonInfoResponse> {
             Ok(Default::default())
         }
+        async fn get_ai_settings(&self) -> Result<proto::PluginAiSettings> {
+            Ok(Default::default())
+        }
         async fn set_variable(&self, _: &str, _: &str, _: &str) -> Result<()> {
             Ok(())
         }
@@ -1949,7 +2090,7 @@ mod tests {
         let guard = CapabilityInterceptor::new(token, mode);
         tokio::spawn(
             Server::builder()
-                .add_service(PluginCapabilityServiceServer::with_interceptor(svc, guard))
+                .add_service(capability_server(svc, guard))
                 .serve_with_incoming_shutdown(
                     tokio_stream::wrappers::TcpListenerStream::new(listener),
                     async move {
@@ -2089,6 +2230,7 @@ mod tests {
                 tool_name: "ask".into(),
                 arguments_json: "{}".into(),
                 invocation: None,
+                attachments: Vec::new(),
             })
             .await
             .expect("a failed tool call is still a successful RPC")
@@ -2133,6 +2275,7 @@ mod tests {
                 tool_name: "roll_dice".into(),
                 arguments_json: "{}".into(),
                 invocation: None,
+                attachments: Vec::new(),
             });
             if let Some(cause) = cause {
                 req.metadata_mut()
@@ -2273,6 +2416,153 @@ mod tests {
         assert!(chunks.last().unwrap().is_last);
     }
 
+    /// `AiGetModels` over a socket: a model's own hints, the provider's hints
+    /// for every model without them — and then a completion request carrying
+    /// more pictures than tonic's 4 MiB default, which is what a model whose
+    /// hints say `accepts_images` is sent.
+    #[tokio::test]
+    async fn a_provider_lists_its_models_with_hints_and_receives_large_pictures() {
+        use crate::capability::{AiModelHints, AiModelInfo, AiReasoningEffort, AiToolLoading};
+
+        struct Provider;
+        #[async_trait::async_trait]
+        impl PluginCapability for Provider {
+            type Config = NoConfig;
+
+            async fn ai_models(&self) -> (Vec<AiModelInfo>, String) {
+                (
+                    vec![
+                        AiModelInfo::new("vision", "Vision").with_hints(
+                            AiModelHints::new()
+                                .accepts_images()
+                                .with_context_window(128_000)
+                                .with_max_output_tokens(32_768)
+                                .with_reasoning_efforts(&[
+                                    AiReasoningEffort::Max,
+                                    AiReasoningEffort::Low,
+                                    AiReasoningEffort::Off,
+                                ]),
+                        ),
+                        AiModelInfo::new("text", "Text"),
+                    ],
+                    "text".into(),
+                )
+            }
+
+            async fn ai_provider_hints(&self) -> Option<AiModelHints> {
+                Some(AiModelHints::new().with_tool_loading(AiToolLoading::All))
+            }
+
+            async fn ai_complete(
+                &self,
+                _ctx: &PluginContext,
+                req: AiRequest,
+                chunks: tokio::sync::mpsc::Sender<AiChunk>,
+            ) -> Result<()> {
+                let pictures: usize = req
+                    .messages
+                    .iter()
+                    .flat_map(|m| &m.images)
+                    .map(|image| image.data.len())
+                    .sum();
+                chunks
+                    .send(AiChunk::text(format!("{} {pictures}", req.model)))
+                    .await?;
+                Ok(())
+            }
+        }
+
+        use tokio_stream::StreamExt;
+        let addr = serve_plugin(Provider, "", CapabilityAuth::Off).await;
+        let mut c = connect(&addr).await;
+
+        let list = c.ai_get_models(proto::Empty {}).await.unwrap().into_inner();
+        assert_eq!(list.default_model, "text");
+        let ids: Vec<_> = list.models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["vision", "text"]);
+        let vision = list.models[0].hints.clone().expect("the model's own hints");
+        assert!(vision.accepts_images);
+        assert_eq!(vision.context_window, 128_000);
+        assert_eq!(vision.max_output_tokens, 32_768);
+        assert_eq!(
+            vision.reasoning_efforts,
+            ["off", "low", "max"],
+            "the levels, lowest first, in the words a request's reasoning_effort carries"
+        );
+        assert_eq!(
+            vision.tool_loading, "",
+            "Auto is the empty string on the wire"
+        );
+        assert!(
+            list.models[1].hints.is_none(),
+            "absent = the provider's hints"
+        );
+        let provider = list.provider_hints.expect("the provider's hints");
+        assert_eq!(provider.tool_loading, "all");
+        assert!(!provider.accepts_images);
+        assert_eq!(provider.max_output_tokens, 0);
+        assert!(
+            provider.reasoning_efforts.is_empty(),
+            "none listed = not stated, and Astra decides from the model's name"
+        );
+
+        // 20 MiB of pictures — the daemon's per-request budget — is five times
+        // tonic's default receive limit, and must still reach the hook.
+        let size = crate::limits::PLUGIN_IMAGE_REQUEST_MAX_BYTES as usize;
+        let mut stream = c
+            .ai_complete(proto::PluginAiCompleteRequest {
+                model: "vision".into(),
+                messages: vec![proto::PluginAiMessage {
+                    role: "user".into(),
+                    content: "what is this?".into(),
+                    images: vec![proto::PluginImage {
+                        mime_type: "image/png".into(),
+                        data: vec![0u8; size],
+                        filename: "big.png".into(),
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })
+            .await
+            .expect("a 20 MiB request is inside the capability server's limit")
+            .into_inner();
+        use proto::plugin_ai_stream_chunk::Content;
+        let first = stream.next().await.unwrap().unwrap().content.unwrap();
+        assert!(
+            matches!(&first, Content::TextDelta(t) if *t == format!("vision {size}")),
+            "{first:?}"
+        );
+    }
+
+    /// A provider that states no hints sends none: `provider_hints` absent,
+    /// every model's `hints` absent — the daemon then drives it like any model.
+    #[tokio::test]
+    async fn a_provider_without_hints_sends_none() {
+        use crate::capability::AiModelInfo;
+
+        struct Plain;
+        #[async_trait::async_trait]
+        impl PluginCapability for Plain {
+            type Config = NoConfig;
+
+            async fn ai_models(&self) -> (Vec<AiModelInfo>, String) {
+                (vec![AiModelInfo::new("m", "M")], String::new())
+            }
+        }
+
+        let addr = serve_plugin(Plain, "", CapabilityAuth::Off).await;
+        let list = connect(&addr)
+            .await
+            .ai_get_models(proto::Empty {})
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(list.provider_hints.is_none());
+        assert!(list.models[0].hints.is_none());
+        assert_eq!(list.default_model, "");
+    }
+
     /// `web_search` over a socket: the request reaches the hook typed, the
     /// answer is cut to the requested count, and a refusal the plugin MEANT is
     /// a successful RPC with `error_code` set — never a status, because the
@@ -2304,9 +2594,12 @@ mod tests {
                         assert_eq!(req.country.as_deref(), Some("DE"));
                         assert_eq!(req.language, None, "an empty language is None");
                         Ok(WebSearchResponse::hits((0..5).map(|i| {
-                            WebSearchHit::new(format!("hit {i}"), format!("https://example.com/{i}"))
-                                .with_snippet("text")
-                                .with_published("2026-10-01")
+                            WebSearchHit::new(
+                                format!("hit {i}"),
+                                format!("https://example.com/{i}"),
+                            )
+                            .with_snippet("text")
+                            .with_published("2026-10-01")
                         })))
                     }
                 }

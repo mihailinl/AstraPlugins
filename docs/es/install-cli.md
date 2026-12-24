@@ -7,31 +7,24 @@ página que te consigue ese comando. El binario se llama
 **`astra-plugin`** — no `astra-plugin-cli`, que es solo el nombre del
 crate.
 
+**La instalación en una línea está en [Publicar un plugin](publishing.md).** Esta página es lo mismo a mano, y desde el código fuente.
+
 ## Dos vías, y cuál quieres
 
-**Descarga el binario.** El release [`cli-v0.2.1`][rel] trae archivos
-precompilados para Linux y Windows, un archivo de sumas de verificación,
+**Descarga el binario.** El release [`cli-v0.6.0`][rel] trae archivos
+precompilados para Linux, macOS y Windows, un archivo de sumas de verificación,
 y un paquete Sigstore que puedes verificar. No hay nada que compilar y no
 interviene ninguna toolchain. Esta es la vía que quiere la mayoría de la
 gente, y es la de abajo.
 
-**O compila desde el código fuente**, lo cual necesita Rust 1.85 o más
+**O compila desde el código fuente**, lo cual necesita Rust 1.88 o más
 nuevo y `protoc`. Toma esta vía si estás en una plataforma sin archivo —
-macOS y ARM Linux, hoy — o si quieres leer o modificar la CLI además de
+ARM Linux y Macs con Intel, hoy — o si quieres leer o modificar la CLI además de
 ejecutarla.
 
-**`cargo install astra-plugin-cli` no es una de las vías hasta que la CLI
-esté en crates.io, y hasta la 0.4.0 inclusive nunca lo estuvo.** El crate
-dependía de su `astra-plugin-manifest` vendorizado solo por ruta, y
-`cargo publish` lo rechaza con *all dependencies must have a version
-requirement specified*, así que las versiones `cli-v0.2.1`, `cli-v0.3.0` y
-`cli-v0.4.0` publicaron binarios y no subieron nada a crates.io. La dependencia
-lleva ahora una versión, y la publicación de la CLI sube primero
-`astra-plugin-manifest` y después la CLI. Mientras
-`https://index.crates.io/as/tr/astra-plugin-cli` responda `404` y no `200`,
-descarga un binario o compila desde el código fuente.
+**O desde crates.io**, con Rust y `protoc`: `cargo install astra-plugin-cli --locked`.
 
-[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.2.1
+[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.6.0
 
 ## Descargar un binario
 
@@ -39,9 +32,10 @@ descarga un binario o compila desde el código fuente.
 
 | Estás en | Toma |
 |---|---|
-| **Cualquier Linux** | `astra-plugin-0.2.1-linux-x64-musl.tar.gz` |
-| Linux, y quieres específicamente la compilación glibc | `astra-plugin-0.2.1-linux-x64-gnu.tar.gz` |
-| **Windows** | `astra-plugin-0.2.1-windows-x64.zip` |
+| **Cualquier Linux** | `astra-plugin-0.6.0-linux-x64-musl.tar.gz` |
+| Linux, y quieres específicamente la compilación glibc | `astra-plugin-0.6.0-linux-x64-gnu.tar.gz` |
+| **macOS** (Apple Silicon) | `astra-plugin-0.6.0-macos-arm64.tar.gz` |
+| **Windows** | `astra-plugin-0.6.0-windows-x64.zip` |
 
 **musl es la opción segura por defecto, y la razón no es gusto.** La
 compilación gnu está enlazada dinámicamente y su tabla de símbolos
@@ -53,13 +47,14 @@ cualquiera de ellos. Toma gnu solo si sabes que lo quieres.
 
 La lista completa de assets de ese release, es decir, todo lo publicado:
 
-<!-- doctest: output from="gh release view cli-v0.2.1 --repo mihailinl/AstraPlugins --json assets" unrun="reads a GitHub release over the network; re-run the command in the from= to confirm the list, or open the release page" -->
+<!-- doctest: output from="gh release view cli-v0.6.0 --repo mihailinl/AstraPlugins --json assets --jq .assets[].name" unrun="reads a GitHub release over the network; re-run the command in the from= to confirm the list, or open the release page" -->
 ```
-astra-plugin-0.2.1-linux-x64-gnu.tar.gz     3372607
-astra-plugin-0.2.1-linux-x64-musl.tar.gz    3425289
-astra-plugin-0.2.1-windows-x64.zip          3450755
-SHA256SUMS.txt                                  314
-astra-plugin-0.2.1.sigstore.jsonl             11414
+SHA256SUMS.txt
+astra-plugin-0.6.0-linux-x64-gnu.tar.gz
+astra-plugin-0.6.0-linux-x64-musl.tar.gz
+astra-plugin-0.6.0-macos-arm64.tar.gz
+astra-plugin-0.6.0-windows-x64.zip
+astra-plugin-0.6.0.sigstore.jsonl
 ```
 
 ### Descárgalo y verifícalo
@@ -68,45 +63,47 @@ Linux, usando `curl` — nada aquí necesita `gh` ni una cuenta de GitHub:
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
-./astra-plugin-0.2.1-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
+./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
 ```
 
 Esta es una transcripción real de esos comandos:
 
 <!-- doctest: output from="sha256sum -c --ignore-missing SHA256SUMS.txt" unrun="needs the release archive downloaded next to the checksum file; re-run the two curl lines above and then this one" -->
 ```
-astra-plugin-0.2.1-linux-x64-musl.tar.gz: OK
+astra-plugin-0.6.0-linux-x64-musl.tar.gz: OK
 ```
 
-**Usa `--ignore-missing`.** `SHA256SUMS.txt` lista los tres archivos, así
-que un `sha256sum -c SHA256SUMS.txt` normal reporta los dos que no
+**Usa `--ignore-missing`.** `SHA256SUMS.txt` lista los cuatro archivos, así
+que un `sha256sum -c SHA256SUMS.txt` normal reporta los tres que no
 descargaste como `FAILED open or read` y **sale con 1** — que se ve
 exactamente como una descarga corrupta y no lo es:
 
-<!-- doctest: output from="sha256sum -c SHA256SUMS.txt" unrun="needs one of the three archives present and the other two absent; re-run the curl lines above and then this one to reproduce it" -->
+<!-- doctest: output from="sha256sum -c SHA256SUMS.txt" unrun="needs one of the four archives present and the other three absent; re-run the curl lines above and then this one to reproduce it" -->
 ```
-sha256sum: astra-plugin-0.2.1-linux-x64-gnu.tar.gz: No such file or directory
-astra-plugin-0.2.1-linux-x64-gnu.tar.gz: FAILED open or read
-astra-plugin-0.2.1-linux-x64-musl.tar.gz: OK
-sha256sum: astra-plugin-0.2.1-windows-x64.zip: No such file or directory
-astra-plugin-0.2.1-windows-x64.zip: FAILED open or read
-sha256sum: WARNING: 2 listed files could not be read
+sha256sum: astra-plugin-0.6.0-linux-x64-gnu.tar.gz: No such file or directory
+astra-plugin-0.6.0-linux-x64-gnu.tar.gz: FAILED open or read
+astra-plugin-0.6.0-linux-x64-musl.tar.gz: OK
+sha256sum: astra-plugin-0.6.0-macos-arm64.tar.gz: No such file or directory
+astra-plugin-0.6.0-macos-arm64.tar.gz: FAILED open or read
+sha256sum: astra-plugin-0.6.0-windows-x64.zip: No such file or directory
+astra-plugin-0.6.0-windows-x64.zip: FAILED open or read
+sha256sum: WARNING: 3 listed files could not be read
 ```
 
 El archivo se descomprime en un directorio con el binario y sus archivos
 de licencia:
 
-<!-- doctest: output from="tar tzf astra-plugin-0.2.1-linux-x64-musl.tar.gz" unrun="needs the downloaded archive; re-run the curl line above and then this one" -->
+<!-- doctest: output from="tar tzf astra-plugin-0.6.0-linux-x64-musl.tar.gz" unrun="needs the downloaded archive; re-run the curl line above and then this one" -->
 ```
-astra-plugin-0.2.1-linux-x64-musl/
-astra-plugin-0.2.1-linux-x64-musl/LICENSE
-astra-plugin-0.2.1-linux-x64-musl/NOTICE
-astra-plugin-0.2.1-linux-x64-musl/README.md
-astra-plugin-0.2.1-linux-x64-musl/astra-plugin
+astra-plugin-0.6.0-linux-x64-musl/
+astra-plugin-0.6.0-linux-x64-musl/LICENSE
+astra-plugin-0.6.0-linux-x64-musl/NOTICE
+astra-plugin-0.6.0-linux-x64-musl/README.md
+astra-plugin-0.6.0-linux-x64-musl/astra-plugin
 ```
 
 Mueve `astra-plugin` a algún lugar de tu `PATH` — `~/.local/bin` es la
@@ -115,7 +112,7 @@ respuesta habitual, y no necesita `sudo`:
 <!-- doctest: cli -->
 ```bash
 mkdir -p ~/.local/bin
-cp astra-plugin-0.2.1-linux-x64-musl/astra-plugin ~/.local/bin/
+cp astra-plugin-0.6.0-linux-x64-musl/astra-plugin ~/.local/bin/
 astra-plugin --version
 ```
 
@@ -133,8 +130,8 @@ de compilación de GitHub:
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1.sigstore.jsonl
-gh attestation verify astra-plugin-0.2.1-linux-x64-musl.tar.gz --bundle astra-plugin-0.2.1.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0.sigstore.jsonl
+gh attestation verify astra-plugin-0.6.0-linux-x64-musl.tar.gz --bundle astra-plugin-0.6.0.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml
 astra-plugin --version
 ```
 
@@ -142,25 +139,25 @@ astra-plugin --version
 `0`.** Eso desconcierta la primera vez; comprueba `echo $?` en lugar de
 buscar una marca. Un fallo es ruidoso y sale con `1`:
 
-<!-- doctest: output from="gh attestation verify tampered.tar.gz --bundle astra-plugin-0.2.1.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml" unrun="needs the bundle and a deliberately corrupted copy of the archive; append a byte to the archive and re-run to reproduce it" -->
+<!-- doctest: output from="gh attestation verify tampered.tar.gz --bundle astra-plugin-0.6.0.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml" unrun="needs the bundle and a deliberately corrupted copy of the archive; append a byte to the archive and re-run to reproduce it" -->
 ```
 Error: verifying with issuer "sigstore.dev"
 ```
 
 Eso se produjo añadiendo un byte al archivo; apuntar `--repo` a un
 repositorio que no lo compiló, o `--signer-workflow` a un workflow que no lo
-firmó, falla igual. Un paquete cubre los tres
+firmó, falla igual. Un paquete cubre los cuatro
 archivos, y lo que certifica se puede leer con `--format json`: el
 workflow que firma es
-`https://github.com/mihailinl/AstraPlugins/.github/workflows/release-cli.yml@refs/tags/cli-v0.2.1`,
-el issuer es `https://token.actions.githubusercontent.com`, y los tres
-digests de subject son las tres líneas de `SHA256SUMS.txt`. `gh
+`https://github.com/mihailinl/AstraPlugins/.github/workflows/release-cli.yml@refs/tags/cli-v0.6.0`,
+el issuer es `https://token.actions.githubusercontent.com`, y los cuatro
+digests de subject son las cuatro líneas de `SHA256SUMS.txt`. `gh
 attestation verify` necesita acceso a la red para obtener la raíz de
 confianza, pero no un login de GitHub.
 
 ## Compilar desde el código fuente
 
-Toma esta vía en macOS o ARM Linux, donde todavía no hay archivo, o para
+Toma esta vía en ARM Linux o un Mac con Intel, donde todavía no hay archivo, o para
 trabajar en la CLI misma. No es un plan de reserva para una descarga
 fallida — el binario de arriba es el mismo programa.
 
@@ -168,12 +165,11 @@ fallida — el binario de arriba es el mismo programa.
 
 | | Por qué | Comprobar |
 |---|---|---|
-| **Rust 1.85 o más nuevo** | cada crate aquí es `edition = "2024"`, y 1.85 es el primer release que la entiende | `cargo --version` |
+| **Rust 1.88 o más nuevo** | la CLI declara `rust-version = "1.88"`, y cargo rechaza una toolchain anterior | `cargo --version` |
 | **`protoc` en el `PATH`** | la CLI depende de `astra-plugin-sdk`, cuyo `build.rs` compila `proto/plugin.proto` con `tonic-build`, que invoca externamente un `protoc` | `protoc --version` |
 | **`git`** | `cargo install --git` clona con él | `git --version` |
 
-Ningún crate declara un `rust-version`, y la CI compila en `stable`, así
-que la edición es el único piso realmente exigido.
+El mínimo es la `rust-version` de la propia CLI, fijada por sus dependencias.
 
 Instalar `protoc`, que es lo que la gente se salta:
 
@@ -252,7 +248,7 @@ checkout de la etiqueta del release:
 
 <!-- doctest: cli -->
 ```bash
-git clone --branch cli-v0.2.1 https://github.com/mihailinl/AstraPlugins
+git clone --branch cli-v0.6.0 https://github.com/mihailinl/AstraPlugins
 cargo install --path AstraPlugins/astra-plugin-cli --locked
 astra-plugin --version
 ```
@@ -270,12 +266,12 @@ astra-plugin --help
 astra-plugin <version>
 ```
 
-Un binario descargado imprime `astra-plugin 0.2.1`, porque el archivo está
-compilado desde la etiqueta `cli-v0.2.1` y nada más. `<version>` es un
+Un binario descargado imprime `astra-plugin 0.6.0`, porque el archivo está
+compilado desde la etiqueta `cli-v0.6.0` y nada más. `<version>` es un
 marcador de posición solo en la vía del código fuente: `cargo install
 --git` compila lo que `master` lleve en ese momento, así que lo que
 obtienes es la versión que está en el `Cargo.toml` de ese commit, que
-puede ir por delante del release más reciente. `0.2.1` es la entrada más
+puede ir por delante del release más reciente. `0.6.0` es la entrada más
 reciente en [el changelog de la CLI](../../astra-plugin-cli/CHANGELOG.md).
 
 Si la shell no lo encuentra: un binario descargado está donde lo hayas
@@ -368,9 +364,9 @@ Commands:
   doctor   Answer, in one command, every question asked when a plugin will not start: toolchains, the daemon, the manifest, the entry point, permissions, the platform block, the release workflow
   logs     Read a plugin's output from the daemon that spawned it
   check    Check a plugin manifest, config schema and release workflow
-  init-ci  Write .github/workflows/release.yml, pinned to a commit of the Astra reusable workflow. Re-run it to upgrade the pin; it keeps your inputs
+  init-ci  Write .github/workflows/release.yml: a short workflow you own that builds and releases on a tag. --reusable writes a pinned caller of the Astra reusable workflow instead
   version  Set the version in plugin.toml and every other manifest at once
-  publish  Get a release listed: preflight it, or open the panel's submission page
+  publish  Release this version and submit it: check, tag, wait, submit
   keygen   Generate the OPTIONAL Ed25519 keypair `astra-plugin sign` uses
   locale   Manage `locales/` — the plugin's translations, and its store card's text
   help     Print this message or the help of the given subcommand(s)
@@ -386,7 +382,7 @@ RUST_LOG controls trace output, e.g. RUST_LOG=astra_plugin=debug.
 
 No hay **`astra-plugin login`**, y eso es deliberado, no algo sin
 terminar: nada en esta toolchain te pide jamás una credencial. Consulta
-[Conseguir el listado](5-publish/get-listed.md).
+[Conseguir el listado](publishing.md).
 
 ## Mantenerla actualizada
 
@@ -402,13 +398,13 @@ nueva.
 
 | Síntoma | Causa |
 |---|---|
-| `FAILED open or read` de `sha256sum -c` | Descargaste un archivo y el archivo de sumas lista tres. Añade `--ignore-missing` |
+| `FAILED open or read` de `sha256sum -c` | Descargaste un archivo y el archivo de sumas lista cuatro. Añade `--ignore-missing` |
 | `Error: verifying with issuer "sigstore.dev"` | El archivo no coincide con el paquete, o `--repo` nombra un repositorio que no lo compiló, o `--signer-workflow` un workflow que no lo firmó (distingue mayúsculas y minúsculas). Vuelve a descargar en lugar de razonar sobre ello |
 | `gh attestation verify` no imprimió nada en absoluto | Eso es un éxito. Es silencioso cuando la salida no es un terminal; `echo $?` muestra `0` |
 | El binario no arranca, y el loader se queja de que no encuentra una versión `GLIBC_2.39` | Tomaste el archivo gnu en un sistema con glibc más antiguo. Toma el musl, no necesita libc |
 | `error: could not find `astra-plugin-cli` in registry `crates-io` with version `*`` | `cargo install astra-plugin-cli` no puede funcionar, y esto es lo que dice al respecto. Ver el principio de esta página |
 | `Could not find `protoc`` | `protoc` no está en el `PATH`. Consulta la tabla de arriba |
-| `feature `edition2024` is required` | Rust anterior a 1.85 |
+| `feature `edition2024` is required` | Rust anterior a 1.88 |
 | `astra-plugin: command not found` tras una instalación exitosa | El directorio con el binario no está en el `PATH` — para una compilación desde el código fuente eso es `~/.cargo/bin` |
 | `error: could not find `Cargo.toml`` al ejecutar `cargo install --path .` en la raíz del repositorio | No hay ningún manifiesto de workspace en la raíz. Apunta `--path` a `astra-plugin-cli/` |
 | `unrecognized subcommand 'new'` | Un `astra-plugin` más antiguo aparece antes en tu `PATH`. `--version` no te dirá cuál es cuál — ejecuta `which astra-plugin` (`where` en Windows) para ver qué archivo estás ejecutando realmente |
