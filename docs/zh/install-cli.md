@@ -9,7 +9,7 @@
 
 ## 两种方式，选哪一个
 
-**下载二进制文件。** 发布 [`cli-v0.6.0`][rel] 带有 Linux、macOS 和 Windows 的
+**下载二进制文件。** 发布 [`cli-v0.6.2`][rel] 带有 Linux、macOS 和 Windows 的
 预编译归档文件、一个校验和文件，以及一个你可以验证的 Sigstore 包。不需要
 编译任何东西，也不涉及任何工具链。这是大多数人想要的路，下面就是它的
 说明。
@@ -20,7 +20,7 @@
 
 **或者从 crates.io 安装**（需要 Rust 和 `protoc`）：`cargo install astra-plugin-cli --locked`。
 
-[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.6.0
+[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.6.2
 
 ## 下载二进制文件
 
@@ -28,10 +28,10 @@
 
 | 你在用 | 选择 |
 |---|---|
-| **任意 Linux** | `astra-plugin-0.6.0-linux-x64-musl.tar.gz` |
-| Linux，且特别想要 glibc 构建版本 | `astra-plugin-0.6.0-linux-x64-gnu.tar.gz` |
-| **macOS** (Apple Silicon) | `astra-plugin-0.6.0-macos-arm64.tar.gz` |
-| **Windows** | `astra-plugin-0.6.0-windows-x64.zip` |
+| **任意 Linux** | `astra-plugin-0.6.2-linux-x64-musl.tar.gz` |
+| Linux，且特别想要 glibc 构建版本 | `astra-plugin-0.6.2-linux-x64-gnu.tar.gz` |
+| **macOS** (Apple Silicon) | `astra-plugin-0.6.2-macos-arm64.tar.gz` |
+| **Windows** | `astra-plugin-0.6.2-windows-x64.zip` |
 
 **musl 是安全的默认选择，理由不是口味问题。** gnu 那个构建是动态链接
 的，它的符号表需要 **glibc 2.39 或更新版本**，而 Ubuntu 22.04（2.35）、
@@ -42,14 +42,14 @@ gnu 版本时才选它。
 
 那次发布的完整资产列表，也就是所有已发布的内容：
 
-<!-- doctest: output from="gh release view cli-v0.6.0 --repo mihailinl/AstraPlugins --json assets --jq .assets[].name" unrun="reads a GitHub release over the network; re-run the command in the from= to confirm the list, or open the release page" -->
+<!-- doctest: output from="gh release view cli-v0.6.2 --repo mihailinl/AstraPlugins --json assets --jq .assets[].name" unrun="reads a GitHub release over the network; re-run the command in the from= to confirm the list, or open the release page" -->
 ```
 SHA256SUMS.txt
-astra-plugin-0.6.0-linux-x64-gnu.tar.gz
-astra-plugin-0.6.0-linux-x64-musl.tar.gz
-astra-plugin-0.6.0-macos-arm64.tar.gz
-astra-plugin-0.6.0-windows-x64.zip
-astra-plugin-0.6.0.sigstore.jsonl
+astra-plugin-0.6.2-linux-x64-gnu.tar.gz
+astra-plugin-0.6.2-linux-x64-musl.tar.gz
+astra-plugin-0.6.2-macos-arm64.tar.gz
+astra-plugin-0.6.2-windows-x64.zip
+astra-plugin-0.6.2.sigstore.jsonl
 ```
 
 ### 获取并验证它
@@ -58,18 +58,18 @@ astra-plugin-0.6.0.sigstore.jsonl
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/astra-plugin-0.6.2-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
-./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.2-linux-x64-musl.tar.gz
+./astra-plugin-0.6.2-linux-x64-musl/astra-plugin --version
 ```
 
 这是这些命令的一份真实记录：
 
 <!-- doctest: output from="sha256sum -c --ignore-missing SHA256SUMS.txt" unrun="needs the release archive downloaded next to the checksum file; re-run the two curl lines above and then this one" -->
 ```
-astra-plugin-0.6.0-linux-x64-musl.tar.gz: OK
+astra-plugin-0.6.2-linux-x64-musl.tar.gz: OK
 ```
 
 **请使用 `--ignore-missing`。** `SHA256SUMS.txt` 列出了全部四个归档
@@ -79,25 +79,25 @@ astra-plugin-0.6.0-linux-x64-musl.tar.gz: OK
 
 <!-- doctest: output from="sha256sum -c SHA256SUMS.txt" unrun="needs one of the four archives present and the other three absent; re-run the curl lines above and then this one to reproduce it" -->
 ```
-sha256sum: astra-plugin-0.6.0-linux-x64-gnu.tar.gz: No such file or directory
-astra-plugin-0.6.0-linux-x64-gnu.tar.gz: FAILED open or read
-astra-plugin-0.6.0-linux-x64-musl.tar.gz: OK
-sha256sum: astra-plugin-0.6.0-macos-arm64.tar.gz: No such file or directory
-astra-plugin-0.6.0-macos-arm64.tar.gz: FAILED open or read
-sha256sum: astra-plugin-0.6.0-windows-x64.zip: No such file or directory
-astra-plugin-0.6.0-windows-x64.zip: FAILED open or read
+sha256sum: astra-plugin-0.6.2-linux-x64-gnu.tar.gz: No such file or directory
+astra-plugin-0.6.2-linux-x64-gnu.tar.gz: FAILED open or read
+astra-plugin-0.6.2-linux-x64-musl.tar.gz: OK
+sha256sum: astra-plugin-0.6.2-macos-arm64.tar.gz: No such file or directory
+astra-plugin-0.6.2-macos-arm64.tar.gz: FAILED open or read
+sha256sum: astra-plugin-0.6.2-windows-x64.zip: No such file or directory
+astra-plugin-0.6.2-windows-x64.zip: FAILED open or read
 sha256sum: WARNING: 3 listed files could not be read
 ```
 
 这个归档会解压出一个目录，其中包含二进制文件和它的许可证文件：
 
-<!-- doctest: output from="tar tzf astra-plugin-0.6.0-linux-x64-musl.tar.gz" unrun="needs the downloaded archive; re-run the curl line above and then this one" -->
+<!-- doctest: output from="tar tzf astra-plugin-0.6.2-linux-x64-musl.tar.gz" unrun="needs the downloaded archive; re-run the curl line above and then this one" -->
 ```
-astra-plugin-0.6.0-linux-x64-musl/
-astra-plugin-0.6.0-linux-x64-musl/LICENSE
-astra-plugin-0.6.0-linux-x64-musl/NOTICE
-astra-plugin-0.6.0-linux-x64-musl/README.md
-astra-plugin-0.6.0-linux-x64-musl/astra-plugin
+astra-plugin-0.6.2-linux-x64-musl/
+astra-plugin-0.6.2-linux-x64-musl/LICENSE
+astra-plugin-0.6.2-linux-x64-musl/NOTICE
+astra-plugin-0.6.2-linux-x64-musl/README.md
+astra-plugin-0.6.2-linux-x64-musl/astra-plugin
 ```
 
 把 `astra-plugin` 移动到 `PATH` 中的某个位置 —— `~/.local/bin` 是常见
@@ -106,7 +106,7 @@ astra-plugin-0.6.0-linux-x64-musl/astra-plugin
 <!-- doctest: cli -->
 ```bash
 mkdir -p ~/.local/bin
-cp astra-plugin-0.6.0-linux-x64-musl/astra-plugin ~/.local/bin/
+cp astra-plugin-0.6.2-linux-x64-musl/astra-plugin ~/.local/bin/
 astra-plugin --version
 ```
 
@@ -122,8 +122,8 @@ SHA256` 是内置的校验和工具，把它的输出和 `SHA256SUMS.txt` 用肉
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0.sigstore.jsonl
-gh attestation verify astra-plugin-0.6.0-linux-x64-musl.tar.gz --bundle astra-plugin-0.6.0.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/astra-plugin-0.6.2.sigstore.jsonl
+gh attestation verify astra-plugin-0.6.2-linux-x64-musl.tar.gz --bundle astra-plugin-0.6.2.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml
 astra-plugin --version
 ```
 
@@ -131,7 +131,7 @@ astra-plugin --version
 遇到这个会让人费解；请检查 `echo $?`，而不是去找一个对勾。失败时会
 很吵闹，并以 `1` 退出：
 
-<!-- doctest: output from="gh attestation verify tampered.tar.gz --bundle astra-plugin-0.6.0.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml" unrun="needs the bundle and a deliberately corrupted copy of the archive; append a byte to the archive and re-run to reproduce it" -->
+<!-- doctest: output from="gh attestation verify tampered.tar.gz --bundle astra-plugin-0.6.2.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml" unrun="needs the bundle and a deliberately corrupted copy of the archive; append a byte to the archive and re-run to reproduce it" -->
 ```
 Error: verifying with issuer "sigstore.dev"
 ```
@@ -140,7 +140,7 @@ Error: verifying with issuer "sigstore.dev"
 构建过它的仓库，或把 `--signer-workflow` 指向一个没有签名过它的工作流，
 也会以同样的方式失败。一个包会覆盖全部四个归档文件，
 它证明的内容可以用 `--format json` 读取：签名用的工作流是
-`https://github.com/mihailinl/AstraPlugins/.github/workflows/release-cli.yml@refs/tags/cli-v0.6.0`，
+`https://github.com/mihailinl/AstraPlugins/.github/workflows/release-cli.yml@refs/tags/cli-v0.6.2`，
 issuer 是 `https://token.actions.githubusercontent.com`，四个 subject
 摘要值就是 `SHA256SUMS.txt` 的四行。`gh attestation verify` 需要网络
 访问来获取信任根，但不需要 GitHub 登录。
@@ -229,7 +229,7 @@ astra-plugin --version
 
 <!-- doctest: cli -->
 ```bash
-git clone --branch cli-v0.6.0 https://github.com/mihailinl/AstraPlugins
+git clone --branch cli-v0.6.2 https://github.com/mihailinl/AstraPlugins
 cargo install --path AstraPlugins/astra-plugin-cli --locked
 astra-plugin --version
 ```
@@ -247,11 +247,11 @@ astra-plugin --help
 astra-plugin <version>
 ```
 
-下载的二进制文件会打印出 `astra-plugin 0.6.0`，因为这个归档是从标签
-`cli-v0.6.0` 构建的，别无其他来源。`<version>` 只在源码这条路上才是
+下载的二进制文件会打印出 `astra-plugin 0.6.2`，因为这个归档是从标签
+`cli-v0.6.2` 构建的，别无其他来源。`<version>` 只在源码这条路上才是
 占位符：`cargo install --git` 构建的是那一刻 `master` 上的内容，所以
 你拿到的就是那个 commit 的 `Cargo.toml` 里写的版本，它可能领先于最新
-的发布版本。`0.6.0` 是 [CLI 的 changelog](../../astra-plugin-cli/CHANGELOG.md)
+的发布版本。`0.6.2` 是 [CLI 的 changelog](../../astra-plugin-cli/CHANGELOG.md)
 里最新的一条。
 
 如果 shell 找不到它：下载的二进制文件就在你复制到的那个位置，而

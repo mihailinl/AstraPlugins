@@ -10,7 +10,7 @@
 
 ## 2 つの方法、どちらを選ぶか
 
-**バイナリをダウンロードします。** リリース [`cli-v0.6.0`][rel] には Linux、macOS、Windows 向けのビルド済みアーカイブ、チェックサムファイル、そして検証できる
+**バイナリをダウンロードします。** リリース [`cli-v0.6.2`][rel] には Linux、macOS、Windows 向けのビルド済みアーカイブ、チェックサムファイル、そして検証できる
 Sigstore バンドルが含まれています。コンパイルは不要で、ツールチェーンも一切
 関わりません。これがほとんどの人が求める道であり、以下で説明します。
 
@@ -20,7 +20,7 @@ Sigstore バンドルが含まれています。コンパイルは不要で、�
 
 **または crates.io から** — Rust と `protoc` が必要です: `cargo install astra-plugin-cli --locked`。
 
-[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.6.0
+[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.6.2
 
 ## バイナリをダウンロードする
 
@@ -28,10 +28,10 @@ Sigstore バンドルが含まれています。コンパイルは不要で、�
 
 | あなたの環境 | 選ぶもの |
 |---|---|
-| **Linux 全般** | `astra-plugin-0.6.0-linux-x64-musl.tar.gz` |
-| Linux で、特に glibc ビルドが欲しい | `astra-plugin-0.6.0-linux-x64-gnu.tar.gz` |
-| **macOS** (Apple Silicon) | `astra-plugin-0.6.0-macos-arm64.tar.gz` |
-| **Windows** | `astra-plugin-0.6.0-windows-x64.zip` |
+| **Linux 全般** | `astra-plugin-0.6.2-linux-x64-musl.tar.gz` |
+| Linux で、特に glibc ビルドが欲しい | `astra-plugin-0.6.2-linux-x64-gnu.tar.gz` |
+| **macOS** (Apple Silicon) | `astra-plugin-0.6.2-macos-arm64.tar.gz` |
+| **Windows** | `astra-plugin-0.6.2-windows-x64.zip` |
 
 **musl が安全なデフォルトであり、その理由は好みではありません。** gnu
 ビルドは動的リンクされており、そのシンボルテーブルは **glibc 2.39 以降**
@@ -43,14 +43,14 @@ Sigstore バンドルが含まれています。コンパイルは不要で、�
 
 そのリリースのアセット一覧全体、つまり公開されているものすべてです:
 
-<!-- doctest: output from="gh release view cli-v0.6.0 --repo mihailinl/AstraPlugins --json assets --jq .assets[].name" unrun="reads a GitHub release over the network; re-run the command in the from= to confirm the list, or open the release page" -->
+<!-- doctest: output from="gh release view cli-v0.6.2 --repo mihailinl/AstraPlugins --json assets --jq .assets[].name" unrun="reads a GitHub release over the network; re-run the command in the from= to confirm the list, or open the release page" -->
 ```
 SHA256SUMS.txt
-astra-plugin-0.6.0-linux-x64-gnu.tar.gz
-astra-plugin-0.6.0-linux-x64-musl.tar.gz
-astra-plugin-0.6.0-macos-arm64.tar.gz
-astra-plugin-0.6.0-windows-x64.zip
-astra-plugin-0.6.0.sigstore.jsonl
+astra-plugin-0.6.2-linux-x64-gnu.tar.gz
+astra-plugin-0.6.2-linux-x64-musl.tar.gz
+astra-plugin-0.6.2-macos-arm64.tar.gz
+astra-plugin-0.6.2-windows-x64.zip
+astra-plugin-0.6.2.sigstore.jsonl
 ```
 
 ### 取得して検証する
@@ -60,18 +60,18 @@ Linux では `curl` を使います — ここでは `gh` も GitHub アカウ�
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/astra-plugin-0.6.2-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
-./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.2-linux-x64-musl.tar.gz
+./astra-plugin-0.6.2-linux-x64-musl/astra-plugin --version
 ```
 
 これはそれらのコマンドの実際のトランスクリプトです:
 
 <!-- doctest: output from="sha256sum -c --ignore-missing SHA256SUMS.txt" unrun="needs the release archive downloaded next to the checksum file; re-run the two curl lines above and then this one" -->
 ```
-astra-plugin-0.6.0-linux-x64-musl.tar.gz: OK
+astra-plugin-0.6.2-linux-x64-musl.tar.gz: OK
 ```
 
 **`--ignore-missing` を使ってください。** `SHA256SUMS.txt` は 4 つの
@@ -82,26 +82,26 @@ astra-plugin-0.6.0-linux-x64-musl.tar.gz: OK
 
 <!-- doctest: output from="sha256sum -c SHA256SUMS.txt" unrun="needs one of the four archives present and the other three absent; re-run the curl lines above and then this one to reproduce it" -->
 ```
-sha256sum: astra-plugin-0.6.0-linux-x64-gnu.tar.gz: No such file or directory
-astra-plugin-0.6.0-linux-x64-gnu.tar.gz: FAILED open or read
-astra-plugin-0.6.0-linux-x64-musl.tar.gz: OK
-sha256sum: astra-plugin-0.6.0-macos-arm64.tar.gz: No such file or directory
-astra-plugin-0.6.0-macos-arm64.tar.gz: FAILED open or read
-sha256sum: astra-plugin-0.6.0-windows-x64.zip: No such file or directory
-astra-plugin-0.6.0-windows-x64.zip: FAILED open or read
+sha256sum: astra-plugin-0.6.2-linux-x64-gnu.tar.gz: No such file or directory
+astra-plugin-0.6.2-linux-x64-gnu.tar.gz: FAILED open or read
+astra-plugin-0.6.2-linux-x64-musl.tar.gz: OK
+sha256sum: astra-plugin-0.6.2-macos-arm64.tar.gz: No such file or directory
+astra-plugin-0.6.2-macos-arm64.tar.gz: FAILED open or read
+sha256sum: astra-plugin-0.6.2-windows-x64.zip: No such file or directory
+astra-plugin-0.6.2-windows-x64.zip: FAILED open or read
 sha256sum: WARNING: 3 listed files could not be read
 ```
 
 アーカイブはバイナリとそのライセンスファイルを含むディレクトリに展開
 されます:
 
-<!-- doctest: output from="tar tzf astra-plugin-0.6.0-linux-x64-musl.tar.gz" unrun="needs the downloaded archive; re-run the curl line above and then this one" -->
+<!-- doctest: output from="tar tzf astra-plugin-0.6.2-linux-x64-musl.tar.gz" unrun="needs the downloaded archive; re-run the curl line above and then this one" -->
 ```
-astra-plugin-0.6.0-linux-x64-musl/
-astra-plugin-0.6.0-linux-x64-musl/LICENSE
-astra-plugin-0.6.0-linux-x64-musl/NOTICE
-astra-plugin-0.6.0-linux-x64-musl/README.md
-astra-plugin-0.6.0-linux-x64-musl/astra-plugin
+astra-plugin-0.6.2-linux-x64-musl/
+astra-plugin-0.6.2-linux-x64-musl/LICENSE
+astra-plugin-0.6.2-linux-x64-musl/NOTICE
+astra-plugin-0.6.2-linux-x64-musl/README.md
+astra-plugin-0.6.2-linux-x64-musl/astra-plugin
 ```
 
 `astra-plugin` を `PATH` 上のどこかへ移動してください — `~/.local/bin`
@@ -110,7 +110,7 @@ astra-plugin-0.6.0-linux-x64-musl/astra-plugin
 <!-- doctest: cli -->
 ```bash
 mkdir -p ~/.local/bin
-cp astra-plugin-0.6.0-linux-x64-musl/astra-plugin ~/.local/bin/
+cp astra-plugin-0.6.2-linux-x64-musl/astra-plugin ~/.local/bin/
 astra-plugin --version
 ```
 
@@ -127,8 +127,8 @@ Sigstore バンドルがあり、`gh` がそれを GitHub のビルド証明と�
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0.sigstore.jsonl
-gh attestation verify astra-plugin-0.6.0-linux-x64-musl.tar.gz --bundle astra-plugin-0.6.0.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/astra-plugin-0.6.2.sigstore.jsonl
+gh attestation verify astra-plugin-0.6.2-linux-x64-musl.tar.gz --bundle astra-plugin-0.6.2.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml
 astra-plugin --version
 ```
 
@@ -137,7 +137,7 @@ astra-plugin --version
 なく `echo $?` を確認してください。失敗は騒がしく、終了コード `1` に
 なります:
 
-<!-- doctest: output from="gh attestation verify tampered.tar.gz --bundle astra-plugin-0.6.0.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml" unrun="needs the bundle and a deliberately corrupted copy of the archive; append a byte to the archive and re-run to reproduce it" -->
+<!-- doctest: output from="gh attestation verify tampered.tar.gz --bundle astra-plugin-0.6.2.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml" unrun="needs the bundle and a deliberately corrupted copy of the archive; append a byte to the archive and re-run to reproduce it" -->
 ```
 Error: verifying with issuer "sigstore.dev"
 ```
@@ -148,7 +148,7 @@ Error: verifying with issuer "sigstore.dev"
 します。1 つのバンドルが 4 つのアーカイブすべてをカバーしており、
 それが証明する内容は `--format json` で読み取れます: 署名する
 ワークフローは
-`https://github.com/mihailinl/AstraPlugins/.github/workflows/release-cli.yml@refs/tags/cli-v0.6.0`
+`https://github.com/mihailinl/AstraPlugins/.github/workflows/release-cli.yml@refs/tags/cli-v0.6.2`
 で、issuer は `https://token.actions.githubusercontent.com`、そして
 4 つの subject ダイジェストは `SHA256SUMS.txt` の 4 行です。`gh
 attestation verify` には信頼のルートを取得するためのネットワークアクセス
@@ -242,7 +242,7 @@ astra-plugin --version
 
 <!-- doctest: cli -->
 ```bash
-git clone --branch cli-v0.6.0 https://github.com/mihailinl/AstraPlugins
+git clone --branch cli-v0.6.2 https://github.com/mihailinl/AstraPlugins
 cargo install --path AstraPlugins/astra-plugin-cli --locked
 astra-plugin --version
 ```
@@ -260,12 +260,12 @@ astra-plugin --help
 astra-plugin <version>
 ```
 
-ダウンロードしたバイナリは `astra-plugin 0.6.0` と表示します。アーカイブは
-タグ `cli-v0.6.0` からビルドされており、それ以外の何ものでもないからです。
+ダウンロードしたバイナリは `astra-plugin 0.6.2` と表示します。アーカイブは
+タグ `cli-v0.6.2` からビルドされており、それ以外の何ものでもないからです。
 `<version>` がプレースホルダなのはソースからの道だけです: `cargo install
 --git` はその時点で `master` が持っているものをビルドするので、手に入る
 のはそのコミットの `Cargo.toml` にあるバージョンであり、それは最新の
-リリースより先を行っている場合があります。`0.6.0` は
+リリースより先を行っている場合があります。`0.6.2` は
 [CLI の changelog](../../astra-plugin-cli/CHANGELOG.md) の最新エントリです。
 
 シェルが見つけられない場合: ダウンロードしたバイナリはあなたがコピーした
