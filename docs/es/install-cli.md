@@ -11,7 +11,7 @@ crate.
 
 ## Dos vías, y cuál quieres
 
-**Descarga el binario.** El release [`cli-v0.6.2`][rel] trae archivos
+**Descarga el binario.** El release [`cli-v0.6.3`][rel] trae archivos
 precompilados para Linux, macOS y Windows, un archivo de sumas de verificación,
 y un paquete Sigstore que puedes verificar. No hay nada que compilar y no
 interviene ninguna toolchain. Esta es la vía que quiere la mayoría de la
@@ -24,7 +24,7 @@ ejecutarla.
 
 **O desde crates.io**, con Rust y `protoc`: `cargo install astra-plugin-cli --locked`.
 
-[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.6.2
+[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.6.3
 
 ## Descargar un binario
 
@@ -32,10 +32,10 @@ ejecutarla.
 
 | Estás en | Toma |
 |---|---|
-| **Cualquier Linux** | `astra-plugin-0.6.2-linux-x64-musl.tar.gz` |
-| Linux, y quieres específicamente la compilación glibc | `astra-plugin-0.6.2-linux-x64-gnu.tar.gz` |
-| **macOS** (Apple Silicon) | `astra-plugin-0.6.2-macos-arm64.tar.gz` |
-| **Windows** | `astra-plugin-0.6.2-windows-x64.zip` |
+| **Cualquier Linux** | `astra-plugin-0.6.3-linux-x64-musl.tar.gz` |
+| Linux, y quieres específicamente la compilación glibc | `astra-plugin-0.6.3-linux-x64-gnu.tar.gz` |
+| **macOS** (Apple Silicon) | `astra-plugin-0.6.3-macos-arm64.tar.gz` |
+| **Windows** | `astra-plugin-0.6.3-windows-x64.zip` |
 
 **musl es la opción segura por defecto, y la razón no es gusto.** La
 compilación gnu está enlazada dinámicamente y su tabla de símbolos
@@ -47,14 +47,14 @@ cualquiera de ellos. Toma gnu solo si sabes que lo quieres.
 
 La lista completa de assets de ese release, es decir, todo lo publicado:
 
-<!-- doctest: output from="gh release view cli-v0.6.2 --repo mihailinl/AstraPlugins --json assets --jq .assets[].name" unrun="reads a GitHub release over the network; re-run the command in the from= to confirm the list, or open the release page" -->
+<!-- doctest: output from="gh release view cli-v0.6.3 --repo mihailinl/AstraPlugins --json assets --jq .assets[].name" unrun="reads a GitHub release over the network; re-run the command in the from= to confirm the list, or open the release page" -->
 ```
 SHA256SUMS.txt
-astra-plugin-0.6.2-linux-x64-gnu.tar.gz
-astra-plugin-0.6.2-linux-x64-musl.tar.gz
-astra-plugin-0.6.2-macos-arm64.tar.gz
-astra-plugin-0.6.2-windows-x64.zip
-astra-plugin-0.6.2.sigstore.jsonl
+astra-plugin-0.6.3-linux-x64-gnu.tar.gz
+astra-plugin-0.6.3-linux-x64-musl.tar.gz
+astra-plugin-0.6.3-macos-arm64.tar.gz
+astra-plugin-0.6.3-windows-x64.zip
+astra-plugin-0.6.3.sigstore.jsonl
 ```
 
 ### Descárgalo y verifícalo
@@ -63,18 +63,18 @@ Linux, usando `curl` — nada aquí necesita `gh` ni una cuenta de GitHub:
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/astra-plugin-0.6.2-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.3/astra-plugin-0.6.3-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.3/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.6.2-linux-x64-musl.tar.gz
-./astra-plugin-0.6.2-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.3-linux-x64-musl.tar.gz
+./astra-plugin-0.6.3-linux-x64-musl/astra-plugin --version
 ```
 
 Esta es una transcripción real de esos comandos:
 
 <!-- doctest: output from="sha256sum -c --ignore-missing SHA256SUMS.txt" unrun="needs the release archive downloaded next to the checksum file; re-run the two curl lines above and then this one" -->
 ```
-astra-plugin-0.6.2-linux-x64-musl.tar.gz: OK
+astra-plugin-0.6.3-linux-x64-musl.tar.gz: OK
 ```
 
 **Usa `--ignore-missing`.** `SHA256SUMS.txt` lista los cuatro archivos, así
@@ -84,26 +84,26 @@ exactamente como una descarga corrupta y no lo es:
 
 <!-- doctest: output from="sha256sum -c SHA256SUMS.txt" unrun="needs one of the four archives present and the other three absent; re-run the curl lines above and then this one to reproduce it" -->
 ```
-sha256sum: astra-plugin-0.6.2-linux-x64-gnu.tar.gz: No such file or directory
-astra-plugin-0.6.2-linux-x64-gnu.tar.gz: FAILED open or read
-astra-plugin-0.6.2-linux-x64-musl.tar.gz: OK
-sha256sum: astra-plugin-0.6.2-macos-arm64.tar.gz: No such file or directory
-astra-plugin-0.6.2-macos-arm64.tar.gz: FAILED open or read
-sha256sum: astra-plugin-0.6.2-windows-x64.zip: No such file or directory
-astra-plugin-0.6.2-windows-x64.zip: FAILED open or read
+sha256sum: astra-plugin-0.6.3-linux-x64-gnu.tar.gz: No such file or directory
+astra-plugin-0.6.3-linux-x64-gnu.tar.gz: FAILED open or read
+astra-plugin-0.6.3-linux-x64-musl.tar.gz: OK
+sha256sum: astra-plugin-0.6.3-macos-arm64.tar.gz: No such file or directory
+astra-plugin-0.6.3-macos-arm64.tar.gz: FAILED open or read
+sha256sum: astra-plugin-0.6.3-windows-x64.zip: No such file or directory
+astra-plugin-0.6.3-windows-x64.zip: FAILED open or read
 sha256sum: WARNING: 3 listed files could not be read
 ```
 
 El archivo se descomprime en un directorio con el binario y sus archivos
 de licencia:
 
-<!-- doctest: output from="tar tzf astra-plugin-0.6.2-linux-x64-musl.tar.gz" unrun="needs the downloaded archive; re-run the curl line above and then this one" -->
+<!-- doctest: output from="tar tzf astra-plugin-0.6.3-linux-x64-musl.tar.gz" unrun="needs the downloaded archive; re-run the curl line above and then this one" -->
 ```
-astra-plugin-0.6.2-linux-x64-musl/
-astra-plugin-0.6.2-linux-x64-musl/LICENSE
-astra-plugin-0.6.2-linux-x64-musl/NOTICE
-astra-plugin-0.6.2-linux-x64-musl/README.md
-astra-plugin-0.6.2-linux-x64-musl/astra-plugin
+astra-plugin-0.6.3-linux-x64-musl/
+astra-plugin-0.6.3-linux-x64-musl/LICENSE
+astra-plugin-0.6.3-linux-x64-musl/NOTICE
+astra-plugin-0.6.3-linux-x64-musl/README.md
+astra-plugin-0.6.3-linux-x64-musl/astra-plugin
 ```
 
 Mueve `astra-plugin` a algún lugar de tu `PATH` — `~/.local/bin` es la
@@ -112,7 +112,7 @@ respuesta habitual, y no necesita `sudo`:
 <!-- doctest: cli -->
 ```bash
 mkdir -p ~/.local/bin
-cp astra-plugin-0.6.2-linux-x64-musl/astra-plugin ~/.local/bin/
+cp astra-plugin-0.6.3-linux-x64-musl/astra-plugin ~/.local/bin/
 astra-plugin --version
 ```
 
@@ -130,8 +130,8 @@ de compilación de GitHub:
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/astra-plugin-0.6.2.sigstore.jsonl
-gh attestation verify astra-plugin-0.6.2-linux-x64-musl.tar.gz --bundle astra-plugin-0.6.2.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.3/astra-plugin-0.6.3.sigstore.jsonl
+gh attestation verify astra-plugin-0.6.3-linux-x64-musl.tar.gz --bundle astra-plugin-0.6.3.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml
 astra-plugin --version
 ```
 
@@ -139,7 +139,7 @@ astra-plugin --version
 `0`.** Eso desconcierta la primera vez; comprueba `echo $?` en lugar de
 buscar una marca. Un fallo es ruidoso y sale con `1`:
 
-<!-- doctest: output from="gh attestation verify tampered.tar.gz --bundle astra-plugin-0.6.2.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml" unrun="needs the bundle and a deliberately corrupted copy of the archive; append a byte to the archive and re-run to reproduce it" -->
+<!-- doctest: output from="gh attestation verify tampered.tar.gz --bundle astra-plugin-0.6.3.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow mihailinl/AstraPlugins/.github/workflows/release-cli.yml" unrun="needs the bundle and a deliberately corrupted copy of the archive; append a byte to the archive and re-run to reproduce it" -->
 ```
 Error: verifying with issuer "sigstore.dev"
 ```
@@ -149,7 +149,7 @@ repositorio que no lo compiló, o `--signer-workflow` a un workflow que no lo
 firmó, falla igual. Un paquete cubre los cuatro
 archivos, y lo que certifica se puede leer con `--format json`: el
 workflow que firma es
-`https://github.com/mihailinl/AstraPlugins/.github/workflows/release-cli.yml@refs/tags/cli-v0.6.2`,
+`https://github.com/mihailinl/AstraPlugins/.github/workflows/release-cli.yml@refs/tags/cli-v0.6.3`,
 el issuer es `https://token.actions.githubusercontent.com`, y los cuatro
 digests de subject son las cuatro líneas de `SHA256SUMS.txt`. `gh
 attestation verify` necesita acceso a la red para obtener la raíz de
@@ -248,7 +248,7 @@ checkout de la etiqueta del release:
 
 <!-- doctest: cli -->
 ```bash
-git clone --branch cli-v0.6.2 https://github.com/mihailinl/AstraPlugins
+git clone --branch cli-v0.6.3 https://github.com/mihailinl/AstraPlugins
 cargo install --path AstraPlugins/astra-plugin-cli --locked
 astra-plugin --version
 ```
@@ -266,12 +266,12 @@ astra-plugin --help
 astra-plugin <version>
 ```
 
-Un binario descargado imprime `astra-plugin 0.6.2`, porque el archivo está
-compilado desde la etiqueta `cli-v0.6.2` y nada más. `<version>` es un
+Un binario descargado imprime `astra-plugin 0.6.3`, porque el archivo está
+compilado desde la etiqueta `cli-v0.6.3` y nada más. `<version>` es un
 marcador de posición solo en la vía del código fuente: `cargo install
 --git` compila lo que `master` lleve en ese momento, así que lo que
 obtienes es la versión que está en el `Cargo.toml` de ese commit, que
-puede ir por delante del release más reciente. `0.6.2` es la entrada más
+puede ir por delante del release más reciente. `0.6.3` es la entrada más
 reciente en [el changelog de la CLI](../../astra-plugin-cli/CHANGELOG.md).
 
 Si la shell no lo encuentra: un binario descargado está donde lo hayas

@@ -16,17 +16,17 @@
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/astra-plugin-0.6.2-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.3/astra-plugin-0.6.3-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.3/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.6.2-linux-x64-musl.tar.gz
-./astra-plugin-0.6.2-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.3-linux-x64-musl.tar.gz
+./astra-plugin-0.6.3-linux-x64-musl/astra-plugin --version
 ```
 
 展開した `astra-plugin` を、`~/.local/bin` など `PATH` 上のどこかに置いて
 ください。どの Linux でも **musl** アーカイブを使ってください — gnu の
 ほうは Ubuntu 22.04、Debian 12、RHEL 9 にはない glibc 2.39 以降を必要と
-します。Windows では `astra-plugin-0.6.2-windows-x64.zip` を使ってください。
+します。Windows では `astra-plugin-0.6.3-windows-x64.zip` を使ってください。
 `--ignore-missing` は重要です: `SHA256SUMS.txt` は 4 つのアーカイブすべてを
 列挙しているため、これがないとダウンロードしなかった 3 つのせいで
 `sha256sum` が終了コード 1 を返します。
@@ -36,7 +36,7 @@ tar xzf astra-plugin-0.6.2-linux-x64-musl.tar.gz
 astra-plugin <version>
 ```
 
-ダウンロードした `0.6.2` バイナリは `astra-plugin 0.6.2` と表示します。
+ダウンロードした `0.6.3` バイナリは `astra-plugin 0.6.3` と表示します。
 
 **あるいはソースからビルドします** — アーカイブがまだない ARM Linux と Intel Mac での道です。数分かかります:
 
