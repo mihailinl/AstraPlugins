@@ -38,6 +38,10 @@ reads to find out how to get the tool.
 - `build` asks git about the plugin's own repository inside a git hook too, and a repository inside
   an ignored folder stays out.
 - A Python module that is left out gets a warning, because a plugin that imports it does not start.
+- `check` refuses a plugin whose `[entry]` starts a script that isn't there, as `build` does since
+  0.6.1. A script that `npm run build` writes is left to `build`.
+- `build` also looks for the start file of `bun`, `deno` and `python3.12`, not only of `node` and
+  `python`.
 
 ## [0.6.2] — 2026-12-24
 

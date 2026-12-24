@@ -1460,7 +1460,12 @@ fn entry_files(manifest: &toml::Value) -> Vec<String> {
         .filter_map(|a| a.as_str())
         .collect();
     let command = entry.get("command").and_then(|c| c.as_str()).unwrap_or("");
-    let interpreter = command.rsplit(['/', '\\']).next().unwrap_or("").trim_end_matches(".exe");
+    let program = command.rsplit(['/', '\\']).next().unwrap_or("").to_lowercase();
+    let mut interpreter = program.trim_end_matches(".exe");
+    // `python3.12` is `python`.
+    if interpreter.strip_prefix("python").is_some_and(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.')) {
+        interpreter = "python";
+    }
     // Astra starts the plugin in `[entry] cwd`, relative to the plugin's folder.
     let cwd = entry.get("cwd").and_then(|c| c.as_str()).unwrap_or(".");
     let clean = |p: &str| {
@@ -1474,7 +1479,7 @@ fn entry_files(manifest: &toml::Value) -> Vec<String> {
         parts.join("/")
     };
     match interpreter {
-        "python" | "python3" | "py" => {
+        "python" | "py" => {
             if let Some(at) = args.iter().position(|a| *a == "-m") {
                 let Some(module) = args.get(at + 1) else {
                     return Vec::new();
@@ -1487,9 +1492,9 @@ fn entry_files(manifest: &toml::Value) -> Vec<String> {
             }
             args.iter().find(|a| is_python(a)).map(|a| clean(a)).into_iter().collect()
         }
-        "node" => args
+        "node" | "bun" | "deno" => args
             .iter()
-            .find(|a| [".js", ".cjs", ".mjs"].iter().any(|e| a.ends_with(e)))
+            .find(|a| [".js", ".cjs", ".mjs", ".ts", ".mts"].iter().any(|e| a.ends_with(e)))
             .map(|a| clean(a))
             .into_iter()
             .collect(),
@@ -1497,28 +1502,55 @@ fn entry_files(manifest: &toml::Value) -> Vec<String> {
     }
 }
 
-/// A bundle without the file its own `[entry]` starts installs everywhere and runs nowhere.
-///
-/// `-m uvicorn` starts an installed package, which is no file of the plugin's: a module is asked
-/// for only when its first name is a file or folder of the project.
-fn refuse_absent_entry(manifest: &toml::Value, dir: &Path, builder: &BundleBuilder) -> Result<()> {
+/// [`entry_files`], without a module that is nobody's file here: `-m uvicorn` starts an installed
+/// package. A module is the plugin's own when its first name is a file or folder of the project,
+/// or `src`, which is no package's name.
+fn own_entry_files(manifest: &toml::Value, dir: &Path) -> Vec<String> {
     let wanted = entry_files(manifest);
-    if wanted.is_empty() || wanted.iter().any(|f| builder.contains(f)) {
-        return Ok(());
-    }
     if let [file, main] = &wanted[..] {
         let cwd = manifest.get("entry").and_then(|e| e.get("cwd")).and_then(|c| c.as_str());
-        let depth = cwd.unwrap_or(".").split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").count();
+        let depth =
+            cwd.unwrap_or(".").split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").count();
         let top: Vec<&str> = main.split('/').take(depth + 1).collect();
-        if !dir.join(top.join("/")).exists() && !dir.join(file).exists() {
-            return Ok(());
+        if top.last() != Some(&"src") && !dir.join(top.join("/")).exists() && !dir.join(file).exists()
+        {
+            return Vec::new();
         }
+    }
+    wanted
+}
+
+/// A bundle without the file its own `[entry]` starts installs everywhere and runs nowhere. The
+/// registry refuses one too (`E_ENTRY_NOT_IN_BUNDLE`), so this is where the author hears it first.
+fn refuse_absent_entry(manifest: &toml::Value, dir: &Path, builder: &BundleBuilder) -> Result<()> {
+    let wanted = own_entry_files(manifest, dir);
+    if wanted.is_empty() || wanted.iter().any(|f| builder.contains(f)) {
+        return Ok(());
     }
     Err(crate::output::Rejected::err(format!(
         "refusing to pack: `[entry]` starts {}, and the bundle would not contain it. Nothing was \
          written.\n\n  Check the path in plugin.toml. It is relative to the plugin's folder.",
         wanted[0]
     )))
+}
+
+/// `check`'s half of [`refuse_absent_entry`]: the script `[entry]` starts, when the project does
+/// not have it. One that a build step writes (`npm run build`) may be absent until `build` runs.
+pub fn absent_start_file(manifest: &toml::Value, dir: &Path) -> Option<String> {
+    let wanted = own_entry_files(manifest, dir);
+    if wanted.is_empty() || wanted.iter().any(|f| dir.join(f).is_file()) {
+        return None;
+    }
+    let script = &wanted[0];
+    if !is_python(script)
+        && fs::read_to_string(dir.join("package.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .is_some_and(|p| p.pointer("/scripts/build").is_some())
+    {
+        return None;
+    }
+    Some(script.clone())
 }
 
 fn add_python_lockfiles(dir: &Path, builder: &mut BundleBuilder) -> Result<()> {

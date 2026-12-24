@@ -197,6 +197,18 @@ pub fn run_full(opts: CheckOptions<'_>) -> Result<Verdict> {
     check_registry_ids(&manifest, &mut report);
     let binding = check_binding(dir, opts.tag, &mut report)?;
 
+    // Not among the errors `build` asks for: it looks into the bundle itself, which is the better
+    // answer (`refuse_absent_entry`).
+    if let Some(script) = toml::from_str(&content)
+        .ok()
+        .and_then(|m| crate::commands::build::absent_start_file(&m, dir))
+    {
+        report.errors.push(format!(
+            "[entry] starts {script}, and there is no such file. Installed, the plugin would never \
+             start. The path is relative to the plugin's folder."
+        ));
+    }
+
     check_versions_agree(dir, &manifest.plugin.version, &mut report.warnings);
     check_release_workflow(dir, opts.resolve_pin, &mut report.warnings, &mut report.notes);
 
@@ -2148,6 +2160,36 @@ label = "Sink"
     use super::reserved_key_fixtures::{
         FUTURE_ITEM, KIND_REFUSAL, REQUIRES_REFUSAL, dir_with, plugin_with,
     };
+
+    /// drinking-buddy, project-map and vrm-workshop were published without the script they start.
+    #[test]
+    fn check_refuses_a_start_script_that_is_not_there() {
+        let verdict = |tag: &str, entry: &str, files: &[(&str, &str)]| {
+            let dir = plugin_dir(tag, "start-file");
+            let toml = std::fs::read_to_string(dir.join("plugin.toml")).unwrap();
+            let mut toml: toml::Table = toml::from_str(&toml).unwrap();
+            toml.insert("entry".into(), toml::from_str::<toml::Table>(entry).unwrap().into());
+            std::fs::write(dir.join("plugin.toml"), toml::to_string(&toml).unwrap()).unwrap();
+            for (name, text) in files {
+                std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+                std::fs::write(dir.join(name), text).unwrap();
+            }
+            check_verdict(&dir, false, Gate::Check)
+        };
+        let main = "command = \"python\"\nargs = [\"-u\", \"main.py\"]";
+        let module = "command = \"python3.12\"\nargs = [\"-m\", \"src.plugin\"]";
+        let node = "command = \"node\"\nargs = [\"dist/index.js\"]";
+        assert_eq!(verdict("start-py", main, &[("main.py", "")]), Verdict::Pass);
+        assert_eq!(verdict("start-py-none", main, &[("src/main.py", "")]), Verdict::Fail);
+        assert_eq!(verdict("start-mod", module, &[("src/plugin.py", "")]), Verdict::Pass);
+        assert_eq!(verdict("start-mod-none", module, &[]), Verdict::Fail);
+        // Somebody else's package, and a script that a build step writes.
+        let uvicorn = "command = \"python\"\nargs = [\"-m\", \"uvicorn\", \"app:app\"]";
+        assert_eq!(verdict("start-pkg", uvicorn, &[]), Verdict::Pass);
+        let builds = [("package.json", "{\"scripts\":{\"build\":\"tsc\"}}")];
+        assert_eq!(verdict("start-node", node, &builds), Verdict::Pass);
+        assert_eq!(verdict("start-node-none", node, &[("package.json", "{}")]), Verdict::Fail);
+    }
 
     /// `check`'s answer for a manifest the reserved keys refuse: an error, the
     /// sentence, exit 1. Anything else — a `Verdict`, exit 2 — is a test failure
