@@ -7,7 +7,8 @@ WebAssembly, on the Freedoom data set.
 
 Adds a page to Astra's navigation. Open it and you are playing a first-person
 shooter inside your assistant. Keyboard input goes to the game while the page
-has focus; the canvas scales to the window according to the setting below.
+has focus; the picture scales to the window according to the setting below. A changed setting
+applies the next time you open the page.
 
 Everything runs locally in the Astra window — the engine is a `.wasm` binary in
 the bundle, and the game data is packed beside it. There is no server, no
@@ -38,7 +39,7 @@ your window.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Scale Mode | `fit` | `fit` (letterboxed), `stretch`, or `pixel-perfect` (integer scaling, sharpest) |
+| Scale Mode | `fit` | `fit` (keeps the shape, black bars), `stretch` (fills the page), or `pixel-perfect` (whole multiples of the picture, sharpest) |
 
 ## Licensing — read this before forking
 
@@ -82,6 +83,8 @@ The engine and data are committed, so there is nothing to download first.
 - `src/main.rs` — the backend: declares the page and serves its config.
 - `ui/doom.js` — the page: canvas, input, engine bootstrap.
 - `ui/chocolate-doom.{js,wasm,data}` — the engine build and Freedoom data.
-- `icon.svg` — the store icon, hand-drawn SVG.
+- `tests/` — where the picture lands in each Scale Mode:
+  `node --test examples/doom/tests/*.test.mjs`.
+- `icon.png` — the store icon.
 
 MIT licensed (`src/` and `ui/doom.js` — see the licensing section above).
