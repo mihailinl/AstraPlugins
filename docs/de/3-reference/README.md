@@ -31,7 +31,7 @@ Hook-Tabellen je SDK, aus derselben Spezifikation gerendert:
 
 ## Handgeschrieben — von einem Menschen geprüft
 
-Zwei Seiten beschreiben Dinge, die kein Generator von einem Typ ablesen
+Diese Seiten beschreiben Dinge, die kein Generator von einem Typ ablesen
 kann: was eine Permission dem Nutzer, der um ihre Gewährung gebeten wird,
 *bedeutet*, und wie die drei verschiedenen Dinge, die „Config" heißen,
 zusammenpassen.
@@ -41,6 +41,7 @@ zusammenpassen.
 | [Permissions](permissions.md) | Jede ID, was sie gewährt, und wie man einen `reason` schreibt |
 | [Config- und Settings-Felder](config-fields.md) | `[config]`, typisierte Einstellungen, und die TTS/STT-Feld-Hooks |
 | [Lokalisierung](localisation.md) | `locales/<code>.json`, der `$key`-Marker, und wo das Englisch-Gate greift — **nur auf Englisch** |
+| [Umgebung](environment.md) | Was Astra dem Prozess eines Plugins mitteilt: wo er läuft und welche Variablen er bekommt |
 
 Jedes Codebeispiel auf diesen Seiten wird in der CI von
 [`docs/tools/doctest.py`](../../tools/doctest.py) ausgeführt.

@@ -31,7 +31,7 @@ Tablas de hooks por SDK, renderizadas a partir de la misma spec:
 
 ## Escrita a mano — revisada por una persona
 
-Dos páginas describen cosas que ningún generador puede leer de un tipo: qué
+Estas páginas describen cosas que ningún generador puede leer de un tipo: qué
 *significa* un permiso para el usuario al que se le pide concederlo, y cómo
 encajan las tres cosas distintas llamadas "config".
 
@@ -40,6 +40,7 @@ encajan las tres cosas distintas llamadas "config".
 | [Permisos](permissions.md) | Cada id, qué otorga, y cómo escribir un `reason` |
 | [Campos de config y ajustes](config-fields.md) | `[config]`, ajustes tipados, y los hooks de campo TTS/STT |
 | [Localización](localisation.md) | `locales/<code>.json`, el marcador `$key`, y dónde actúa la verificación de inglés — **solo en inglés** |
+| [Entorno](environment.md) | Lo que Astra le dice al proceso de un plugin: dónde se ejecuta y qué variables recibe |
 
 Cada ejemplo de código en estas páginas se ejecuta en la CI mediante
 [`docs/tools/doctest.py`](../../tools/doctest.py).
