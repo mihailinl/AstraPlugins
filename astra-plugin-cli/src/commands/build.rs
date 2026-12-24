@@ -329,8 +329,7 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
     for sub in ["ui", "locales"] {
         let path = dir.join(sub);
         if path.exists() {
-            let mut hidden = private_files(&dir, sub, false, &[]);
-            hidden.retain(|_, why| *why == HIDDEN);
+            let hidden = hidden_files(&dir, sub);
             for (left_out, why) in &hidden {
                 say_left_out(left_out, why);
             }
@@ -361,7 +360,7 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
         } else if path.exists() {
             let private = match root.as_str() {
                 // A bundler wrote it, and it is ignored by git as a rule.
-                "dist" => BTreeMap::new(),
+                "dist" => hidden_files(&dir, &root),
                 "src" | "." => private_files(&dir, &root, false, &starts),
                 _ => {
                     hprintln!("  Packing {root}/");
@@ -1484,7 +1483,7 @@ fn private_files(
         if !entry.file_type().is_file() || starts.contains(&rel) {
             continue;
         }
-        let why = if rel.split('/').any(|part| part.starts_with('.')) {
+        let why = if is_hidden(&rel) {
             HIDDEN
         } else if (strict || private_name(&rel))
             && ignored.as_ref().is_some_and(|files| is_ignored(files, &rel))
@@ -1502,22 +1501,38 @@ fn private_files(
 
 const HIDDEN: &str = "hidden";
 
+/// Of [`private_files`] the hidden ones alone, for a folder that is packed as somebody made it.
+fn hidden_files(dir: &Path, root: &str) -> BTreeMap<String, &'static str> {
+    let mut hidden = private_files(dir, root, false, &[]);
+    hidden.retain(|_, why| *why == HIDDEN);
+    hidden
+}
+
+/// `.libs` and `.dylibs` hold the native libraries of a Python wheel, `.vite` a bundler's list of
+/// what it wrote.
+fn is_hidden(path: &str) -> bool {
+    path.split('/').any(|part| {
+        part.starts_with('.') && !matches!(part, ".libs" | ".dylibs" | ".vite")
+    })
+}
+
 /// A repository inside an ignored folder is listed as the folder alone, `data/other/`.
 fn is_ignored(ignored: &BTreeSet<String>, path: &str) -> bool {
     ignored.contains(path) || ignored.iter().any(|f| f.ends_with('/') && path.starts_with(f.as_str()))
 }
 
-/// Names that usually hold a password or a key. Code is never judged by its name.
+/// Names that usually hold a password or a key. Code is never judged by its name, and `tokens.txt`
+/// or `special_tokens_map.json` is a language model's.
 fn private_name(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
     let is = |ends: &[&str]| ends.iter().any(|e| name.ends_with(e));
     !is(&[".py", ".pyw", ".js", ".cjs", ".mjs", ".ts", ".mts", ".jsx", ".tsx", ".css", ".html"])
         && (is(&[".pem", ".key", ".pfx", ".p12"])
             || name.contains("password")
-            || name.starts_with("id_")
+            || ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"].iter().any(|key| name.starts_with(key))
             || name.starts_with("credentials")
             || name.contains("secret")
-            || (name.contains("token") && !name.contains("tokenizer")))
+            || (name.contains("token") && !name.contains("tokens") && !name.contains("tokenizer")))
 }
 
 fn say_left_out(file: &str, why: &str) {
@@ -2706,6 +2721,23 @@ actions = true
         let private: Vec<String> = private_files(&dir, ".", false, &["bin/token-counter".to_string()]).into_keys().collect();
         assert_eq!(private, [".env", ".gitignore", "id_rsa", "passwords.txt"]);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Local builds of speech plugins and of plugins with vendored wheels lost these on the way.
+    #[test]
+    fn a_models_files_and_a_wheels_libraries_are_not_private() {
+        for name in ["tokens.txt", "special_tokens_map.json", "tokenizer.json", "id_map.json", "token.py", "token.js"] {
+            assert!(!private_name(name), "{name}");
+        }
+        for name in ["token.json", "id_rsa", "id_ed25519.pub", "my_secret.txt", "Passwords.txt", "a/b.pem"] {
+            assert!(private_name(name), "{name}");
+        }
+        for path in ["src/vendor/PIL/.dylibs/libjpeg.dylib", "numpy/.libs/blas.dll", "ui/.vite/manifest.json"] {
+            assert!(!is_hidden(path), "{path}");
+        }
+        for path in [".env", "dist/.env", "src/.git/x", "vendor/.libs/.env"] {
+            assert!(is_hidden(path), "{path}");
+        }
     }
 
     /// The scaffold's shape stays as it was: a helper script at the root is not the plugin's.
