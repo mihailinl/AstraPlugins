@@ -28,7 +28,17 @@ and `cli-v0.2.1` was pushed 47 minutes later, on 2026-08-15; the paragraph was
 not part of either commit and stayed false for eight days, in the file an author
 reads to find out how to get the tool.
 
-## [0.6.1] — unreleased
+## [0.6.2] — unreleased
+
+### Fixed
+
+- **Hidden files and what git ignores stay out of the folders 0.6.1 began to pack** for a Python
+  plugin that starts beside plugin.toml, and git-ignored modules beside the script too. A build on
+  the author's own machine could take in a `data/.env`. `build` names what it leaves out.
+- `build` looks for the start file in `[entry] cwd`, finds `-m pkg` as `pkg/__main__.py` and
+  `main.pyw`, and does not refuse `-m uvicorn`, which starts an installed package.
+
+## [0.6.1] — 2026-12-24
 
 ### Fixed
 

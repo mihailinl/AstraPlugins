@@ -333,7 +333,15 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
         }
     }
 
-    for root in packed_roots(&dir) {
+    let roots = packed_roots(&dir);
+    if roots.iter().any(|r| is_python(r)) {
+        for module in ignored_by_git(&dir).iter().filter(|f| is_python(f) && !f.contains('/')) {
+            if !roots.contains(module) {
+                hprintln!("  Left out {module}: ignored by git");
+            }
+        }
+    }
+    for root in roots {
         let path = if root == "." {
             dir.clone()
         } else {
@@ -343,16 +351,22 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
             hprintln!("  Packing {root}");
             builder.add_path(&root, &path)?;
         } else if path.exists() {
-            if !packed_source_roots(&language).contains(&root.as_str()) {
-                hprintln!("  Packing {root}/ with everything in it");
+            if packed_source_roots(&language).contains(&root.as_str()) {
+                add_directory_recursive(&path, &mut builder, &dir)?;
+            } else {
+                hprintln!("  Packing {root}/");
+                let private = private_files(&dir, &root);
+                for left_out in &private {
+                    hprintln!("    without {left_out}: hidden, or ignored by git");
+                }
+                add_directory_except(&path, &mut builder, &dir, &private)?;
             }
-            add_directory_recursive(&path, &mut builder, &dir)?;
         }
     }
     if matches!(language.as_str(), "python" | "py") {
         add_python_lockfiles(&dir, &mut builder)?;
     }
-    refuse_absent_entry(&manifest, &builder)?;
+    refuse_absent_entry(&manifest, &dir, &builder)?;
 
     // The plugin's face: whatever picture the author put next to plugin.toml,
     // plus the prose, the licence, and the staleness lock. The registry reads
@@ -1301,7 +1315,9 @@ pub fn packed_source_roots(language: &str) -> &'static [&'static str] {
 /// Taken are the script, the modules beside it, packages (a folder with `__init__.py`), and the
 /// folders this code names in quotes, `"data"` or `"data/x.json"`: two of the three plugins read
 /// their lists and a helper program from such folders, and without them start and do nothing.
-/// Everything else stays out. The folder as it stands would also ship a `.env`.
+/// Everything else stays out: the folder as it stands would also ship a `.env`. So do hidden files
+/// and what git ignores, in these folders ([`private_files`]) and among the modules: a build on the
+/// author's own machine sees files that no release from CI ever has.
 pub fn packed_roots(dir: &Path) -> Vec<String> {
     let language = detect_language(dir);
     let mut roots: Vec<String> =
@@ -1312,11 +1328,14 @@ pub fn packed_roots(dir: &Path) -> Vec<String> {
     let manifest = fs::read_to_string(dir.join("plugin.toml"))
         .ok()
         .and_then(|s| toml::from_str::<toml::Value>(&s).ok());
-    let Some(script) = manifest.as_ref().and_then(|m| entry_files(m).into_iter().next()) else {
+    let Some(script) = manifest
+        .as_ref()
+        .and_then(|m| entry_files(m).into_iter().find(|f| dir.join(f).is_file()))
+    else {
         return roots;
     };
     let top = script.split('/').next().unwrap_or_default();
-    if top == "src" || !dir.join(&script).is_file() {
+    if top == "src" {
         return roots;
     }
     if top != script {
@@ -1327,7 +1346,7 @@ pub fn packed_roots(dir: &Path) -> Vec<String> {
         let (Ok(name), Ok(kind)) = (e.file_name().into_string(), e.file_type()) else {
             continue;
         };
-        if kind.is_file() && name.ends_with(".py") {
+        if kind.is_file() && is_python(&name) {
             files.push(name);
         } else if kind.is_dir()
             && !name.starts_with('.')
@@ -1337,6 +1356,8 @@ pub fn packed_roots(dir: &Path) -> Vec<String> {
             folders.push(name);
         }
     }
+    let ignored = ignored_by_git(dir);
+    files.retain(|f| *f == script || !ignored.contains(f));
     let code: String = files
         .iter()
         .chain([&script])
@@ -1355,6 +1376,46 @@ pub fn packed_roots(dir: &Path) -> Vec<String> {
     roots
 }
 
+fn is_python(name: &str) -> bool {
+    name.ends_with(".py") || name.ends_with(".pyw")
+}
+
+/// What stays out of a packed folder: hidden files, and what git ignores. Bundle paths.
+fn private_files(dir: &Path, root: &str) -> BTreeSet<String> {
+    let within = format!("{root}/");
+    let mut private: BTreeSet<String> =
+        ignored_by_git(dir).into_iter().filter(|f| f.starts_with(&within)).collect();
+    for entry in WalkDir::new(dir.join(root)).min_depth(1).into_iter().flatten() {
+        let Ok(rel) = entry.path().strip_prefix(dir) else { continue };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        let hidden = rel.split('/').any(|part| part.starts_with('.'));
+        if entry.file_type().is_file() && hidden {
+            private.insert(rel);
+        }
+    }
+    private
+}
+
+/// The files in `dir` that git ignores, relative to it. None without git or a repository, and none
+/// when the whole project lies in an ignored folder: then being ignored says nothing about a file.
+fn ignored_by_git(dir: &Path) -> BTreeSet<String> {
+    let listed = std::process::Command::new("git")
+        .args(["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", "."])
+        .current_dir(dir)
+        .output();
+    match listed {
+        Ok(out) if out.status.success() => {
+            let files: BTreeSet<String> = String::from_utf8_lossy(&out.stdout)
+                .split('\0')
+                .filter(|p| !p.is_empty())
+                .map(str::to_string)
+                .collect();
+            if files.contains(PLUGIN_TOML_ENTRY) { BTreeSet::new() } else { files }
+        }
+        _ => BTreeSet::new(),
+    }
+}
+
 /// The files `[entry]` starts through an interpreter, as paths in the bundle. More than one when
 /// either would do: `-m pkg.plugin` is `pkg/plugin.py` or `pkg/plugin/__main__.py`.
 fn entry_files(manifest: &toml::Value) -> Vec<String> {
@@ -1370,7 +1431,12 @@ fn entry_files(manifest: &toml::Value) -> Vec<String> {
         .collect();
     let command = entry.get("command").and_then(|c| c.as_str()).unwrap_or("");
     let interpreter = command.rsplit(['/', '\\']).next().unwrap_or("").trim_end_matches(".exe");
-    let clean = |p: &str| p.replace('\\', "/").trim_start_matches("./").to_string();
+    // Astra starts the plugin in `[entry] cwd`, relative to the plugin's folder.
+    let cwd = entry.get("cwd").and_then(|c| c.as_str()).unwrap_or(".");
+    let clean = |p: &str| {
+        let joined = format!("{cwd}/{p}").replace('\\', "/");
+        joined.split('/').filter(|part| !part.is_empty() && *part != ".").collect::<Vec<_>>().join("/")
+    };
     match interpreter {
         "python" | "python3" | "py" => {
             if let Some(at) = args.iter().position(|a| *a == "-m") {
@@ -1378,9 +1444,12 @@ fn entry_files(manifest: &toml::Value) -> Vec<String> {
                     return Vec::new();
                 };
                 let path = module.replace('.', "/");
-                return vec![format!("{path}.py"), format!("{path}/__main__.py")];
+                return vec![
+                    clean(&format!("{path}.py")),
+                    clean(&format!("{path}/__main__.py")),
+                ];
             }
-            args.iter().find(|a| a.ends_with(".py")).map(|a| clean(a)).into_iter().collect()
+            args.iter().find(|a| is_python(a)).map(|a| clean(a)).into_iter().collect()
         }
         "node" => args
             .iter()
@@ -1393,10 +1462,21 @@ fn entry_files(manifest: &toml::Value) -> Vec<String> {
 }
 
 /// A bundle without the file its own `[entry]` starts installs everywhere and runs nowhere.
-fn refuse_absent_entry(manifest: &toml::Value, builder: &BundleBuilder) -> Result<()> {
+///
+/// `-m uvicorn` starts an installed package, which is no file of the plugin's: a module is asked
+/// for only when its first name is a file or folder of the project.
+fn refuse_absent_entry(manifest: &toml::Value, dir: &Path, builder: &BundleBuilder) -> Result<()> {
     let wanted = entry_files(manifest);
     if wanted.is_empty() || wanted.iter().any(|f| builder.contains(f)) {
         return Ok(());
+    }
+    if let [file, main] = &wanted[..] {
+        let cwd = manifest.get("entry").and_then(|e| e.get("cwd")).and_then(|c| c.as_str());
+        let depth = cwd.unwrap_or(".").split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").count();
+        let top: Vec<&str> = main.split('/').take(depth + 1).collect();
+        if !dir.join(top.join("/")).exists() && !dir.join(file).exists() {
+            return Ok(());
+        }
     }
     Err(crate::output::Rejected::err(format!(
         "refusing to pack: `[entry]` starts {}, and the bundle would not contain it. Nothing was \
@@ -1416,6 +1496,15 @@ fn add_python_lockfiles(dir: &Path, builder: &mut BundleBuilder) -> Result<()> {
 }
 
 fn add_directory_recursive(target: &Path, builder: &mut BundleBuilder, base: &Path) -> Result<()> {
+    add_directory_except(target, builder, base, &BTreeSet::new())
+}
+
+fn add_directory_except(
+    target: &Path,
+    builder: &mut BundleBuilder,
+    base: &Path,
+    left_out: &BTreeSet<String>,
+) -> Result<()> {
     // Sorted so the walk order is a property of the tree, not of the file
     // system's directory iteration order. The builder sorts too, but a
     // deterministic walk is what makes the *error* on a duplicate path
@@ -1446,7 +1535,7 @@ fn add_directory_recursive(target: &Path, builder: &mut BundleBuilder, base: &Pa
             .replace('\\', "/");
 
         // The bundle's own generated entries never come from the tree.
-        if rel == PLUGIN_TOML_ENTRY {
+        if rel == PLUGIN_TOML_ENTRY || left_out.contains(&rel) {
             continue;
         }
         // Nor does a bundle from an earlier build sitting in the plugin
@@ -2196,11 +2285,22 @@ actions = true
 
     /// A Python plugin's folder packed as `build` packs it: the names in the bundle, or the refusal.
     fn packed_python(tag: &str, args: &str, files: &[&str]) -> Result<Vec<String>, String> {
+        packed_python_in(tag, args, files, "")
+    }
+
+    /// The same with more lines for `[entry]`. A `.gitignore` among `files` makes it a repository
+    /// that ignores `secret*`.
+    fn packed_python_in(
+        tag: &str,
+        args: &str,
+        files: &[&str],
+        entry: &str,
+    ) -> Result<Vec<String>, String> {
         let dir = dir_with(
             tag,
             &format!(
                 "[plugin]\nid = \"one\"\nname = \"One\"\nversion = \"1.0.0\"\ndescription = \"A plugin\"\n\n\
-                 [entry]\ncommand = \"python\"\nargs = {args}\nruntimes = [\"python\"]\n\n[capabilities]\ntools = true\n"
+                 [entry]\ncommand = \"python\"\nargs = {args}\nruntimes = [\"python\"]\n{entry}\n[capabilities]\ntools = true\n"
             ),
         );
         fs::write(dir.join("requirements.txt"), "").unwrap();
@@ -2208,8 +2308,16 @@ actions = true
         for f in files {
             let path = dir.join(f);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            let text = if *f == "logic.py" { "A = BASE / \"data\"\nB = 'prompts/one.txt'\n" } else { "x = 1\n" };
+            let text = match *f {
+                "logic.py" => "A = BASE / \"data\"\nB = 'prompts/one.txt'\n",
+                ".gitignore" => "secret*\n",
+                _ => "x = 1\n",
+            };
             fs::write(path, text).unwrap();
+        }
+        if files.contains(&".gitignore") {
+            let made = std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status();
+            assert!(made.unwrap().success());
         }
         let out = dir.join("out.astraplugin");
         let got = run(BuildOptions {
@@ -2244,6 +2352,37 @@ actions = true
             names.unwrap(),
             ["data/list.txt", "logic.py", "main.py", "pkg/__init__.py", "pkg/a.py", "prompts/one.txt"]
         );
+    }
+
+    /// A build on the author's own machine sees files that no release from CI has.
+    #[test]
+    fn hidden_files_and_what_git_ignores_stay_out_of_the_packed_folders() {
+        let names = packed_python(
+            "py-private",
+            r#"["main.py"]"#,
+            &[
+                "main.py", "logic.py", "data/list.txt", "data/.env", "data/.keys/a.pem", "data/secret.pem",
+                "secret_settings.py", ".gitignore",
+            ],
+        );
+        assert_eq!(names.unwrap(), ["data/list.txt", "logic.py", "main.py"]);
+    }
+
+    #[test]
+    fn the_start_file_is_looked_for_where_astra_starts_it() {
+        for (cwd, args, files, want) in [
+            ("src", r#"["plugin.py"]"#, &["src/plugin.py"][..], &["src/plugin.py"][..]),
+            ("./app", r#"["-m", "run"]"#, &["app/run.py", "app/x.txt"], &["app/run.py", "app/x.txt"]),
+            (".", r#"["-m", "pkg"]"#, &["pkg/__main__.py"], &["pkg/__main__.py"]),
+            (".", r#"["main.pyw"]"#, &["main.pyw"], &["main.pyw"]),
+            // An installed package starts the plugin: no file of the project's to ask for.
+            (".", r#"["-m", "uvicorn", "src.app:app"]"#, &["src/app.py"], &["src/app.py"]),
+        ] {
+            let names = packed_python_in("py-cwd", args, files, &format!("cwd = \"{cwd}\"\n"));
+            assert_eq!(names.unwrap(), want, "{cwd} {args}");
+        }
+        let gone = packed_python_in("py-gone", r#"["plugin.py"]"#, &["src/other.py"], "cwd = \"src\"\n");
+        assert!(gone.unwrap_err().contains("starts src/plugin.py"));
     }
 
     #[test]
