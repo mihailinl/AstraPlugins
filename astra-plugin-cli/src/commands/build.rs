@@ -106,7 +106,9 @@ pub fn run_all_targets(opts: BuildOptions<'_>) -> Result<()> {
     refuse_reserved_keys(&dir)?;
     let language = detect_language(&dir);
 
-    if matches!(language.as_str(), "typescript" | "ts" | "python" | "py") {
+    let script = is_script(&language);
+    let targets = if script { script_targets(&dir) } else { Target::NATIVE.to_vec() };
+    if targets == [Target::Noarch] {
         hprintln!(
             "  --all-targets: {language} plugins are noarch — one bundle serves every platform."
         );
@@ -125,7 +127,7 @@ pub fn run_all_targets(opts: BuildOptions<'_>) -> Result<()> {
 
     let mut built = Vec::new();
     let mut skipped = Vec::new();
-    for target in Target::NATIVE.iter().copied() {
+    for target in targets {
         hprintln!();
         match run(BuildOptions {
             path: opts.path,
@@ -238,7 +240,13 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
     }
 
     let language = detect_language(&dir);
-    let target = resolve_target(opts.target, &language)?;
+    let target = resolve_target(opts.target, &language, &dir)?;
+    if target == Target::Noarch && is_script(&language) && script_targets(&dir) != [Target::Noarch] {
+        hprintln!(
+            "  Warning: [platform] os names only some systems, but a noarch bundle is offered on \
+             every one. `astra-plugin build --all-targets` packs one bundle for each system named."
+        );
+    }
 
     hprintln!(
         "Building plugin '{plugin_id}' v{version} ({language}) for {}...",
@@ -698,14 +706,41 @@ fn trust_note() -> String {
 /// this build can have produced. Interpreted plugins are `noarch`: the index
 /// writes one URL under every platform key, so a TypeScript plugin is built
 /// once and installs everywhere.
-fn resolve_target(explicit: Option<Target>, language: &str) -> Result<Target> {
+fn resolve_target(explicit: Option<Target>, language: &str, dir: &Path) -> Result<Target> {
     if let Some(target) = explicit {
         return Ok(target);
     }
-    match language {
-        "typescript" | "ts" | "python" | "py" => Ok(Target::Noarch),
-        _ => Target::host(),
+    if !is_script(language) {
+        return Target::host();
     }
+    Ok(match script_targets(dir)[..] {
+        [only] => only,
+        _ => Target::Noarch,
+    })
+}
+
+fn is_script(language: &str) -> bool {
+    matches!(language, "typescript" | "ts" | "python" | "py")
+}
+
+/// The bundles a script plugin needs: one `noarch`, or one for each system when `[platform] os`
+/// leaves a system out. `noarch` is offered everywhere and its stamp empties `[platform]`, so until
+/// 0.6.1 a plugin that calls PowerShell and says `os = ["windows"]` was offered on Linux and macOS.
+fn script_targets(dir: &Path) -> Vec<Target> {
+    let os: Vec<String> = fs::read_to_string(dir.join("plugin.toml"))
+        .ok()
+        .and_then(|s| toml::from_str::<toml::Value>(&s).ok())
+        .and_then(|m| m.get("platform")?.get("os")?.clone().try_into().ok())
+        .unwrap_or_default();
+    let named: Vec<Target> = Target::NATIVE
+        .iter()
+        .copied()
+        .filter(|t| t.toml_platform().0.iter().any(|o| os.iter().any(|n| n.as_str() == &**o)))
+        .collect();
+    if named.is_empty() || named.len() == Target::NATIVE.len() {
+        return vec![Target::Noarch];
+    }
+    named
 }
 
 /// `[bundle] executables = [...]` — archive paths that must carry the exec bit.
@@ -1895,12 +1930,34 @@ actions = true
 
     #[test]
     fn interpreted_languages_default_to_noarch() {
-        assert_eq!(resolve_target(None, "typescript").unwrap(), Target::Noarch);
-        assert_eq!(resolve_target(None, "python").unwrap(), Target::Noarch);
+        let dir = dir_with("targets", BASE);
+        for language in ["typescript", "python"] {
+            assert_eq!(resolve_target(None, language, &dir).unwrap(), Target::Noarch);
+        }
         assert_eq!(
-            resolve_target(Some(Target::WindowsX64), "rust").unwrap(),
+            resolve_target(Some(Target::WindowsX64), "rust", &dir).unwrap(),
             Target::WindowsX64
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Ten plugins in the catalogue said `os = ["windows"]` and were offered on every system.
+    #[test]
+    fn a_script_plugin_that_leaves_a_system_out_gets_a_bundle_for_each_it_names() {
+        use Target::*;
+        for (os, targets, default) in [
+            ("[]", vec![Noarch], Noarch),
+            (r#"["windows", "linux", "macos"]"#, vec![Noarch], Noarch),
+            (r#"["solaris"]"#, vec![Noarch], Noarch),
+            (r#"["windows"]"#, vec![WindowsX64], WindowsX64),
+            (r#"["windows", "linux"]"#, vec![LinuxX64, WindowsX64], Noarch),
+        ] {
+            let dir = dir_with("os", &format!("{BASE}\n[platform]\nos = {os}\n"));
+            assert_eq!(script_targets(&dir), targets, "{os}");
+            assert_eq!(resolve_target(None, "python", &dir).unwrap(), default, "{os}");
+            assert_eq!(resolve_target(Some(Noarch), "python", &dir).unwrap(), Noarch, "{os}");
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     /// `max_icon_bytes`, the registry's cap on the icon a release carries into

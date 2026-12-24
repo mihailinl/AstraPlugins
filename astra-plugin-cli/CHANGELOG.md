@@ -38,6 +38,11 @@ reads to find out how to get the tool.
   beside it, and every folder this code names in quotes (`"data"`, `"prompts/one.txt"`). `build`
   prints each. Other files and folders beside plugin.toml stay out, `.env` and `tests` too.
   Nothing changes for a plugin started from `src/`.
+- **`[platform] os` counts for TypeScript and Python plugins.** `os = ["windows"]` was emptied in
+  the `noarch` bundle, so a plugin its author calls Windows-only was offered on Linux and macOS.
+  When `os` names some of the three systems, `build --all-targets` and the workflow `init-ci`
+  writes make one bundle for each; `build` alone does so when it names one, and otherwise packs
+  `noarch` and says what that means. The reusable `plugin-release.yml` still packs `noarch`.
 - **`build` refuses a bundle that would not contain the file `[entry]` starts**, for Python and
   for Node.
 
