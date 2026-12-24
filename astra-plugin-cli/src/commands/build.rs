@@ -335,9 +335,9 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
 
     let roots = packed_roots(&dir);
     if roots.iter().any(|r| is_python(r)) {
-        for module in ignored_by_git(&dir).iter().filter(|f| is_python(f) && !f.contains('/')) {
-            if !roots.contains(module) {
-                hprintln!("  Left out {module}: ignored by git");
+        for module in ignored_by_git(&dir).unwrap_or_default() {
+            if is_python(&module) && !module.contains('/') && !roots.contains(&module) {
+                say_left_out(&module, "ignored by git");
             }
         }
     }
@@ -356,8 +356,8 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
             } else {
                 hprintln!("  Packing {root}/");
                 let private = private_files(&dir, &root);
-                for left_out in &private {
-                    hprintln!("    without {left_out}: hidden, or ignored by git");
+                for (left_out, why) in &private {
+                    say_left_out(left_out, why);
                 }
                 add_directory_except(&path, &mut builder, &dir, &private)?;
             }
@@ -1356,7 +1356,7 @@ pub fn packed_roots(dir: &Path) -> Vec<String> {
             folders.push(name);
         }
     }
-    let ignored = ignored_by_git(dir);
+    let ignored = ignored_by_git(dir).unwrap_or_default();
     files.retain(|f| *f == script || !ignored.contains(f));
     let code: String = files
         .iter()
@@ -1380,40 +1380,70 @@ fn is_python(name: &str) -> bool {
     name.ends_with(".py") || name.ends_with(".pyw")
 }
 
-/// What stays out of a packed folder: hidden files, and what git ignores. Bundle paths.
-fn private_files(dir: &Path, root: &str) -> BTreeSet<String> {
-    let within = format!("{root}/");
-    let mut private: BTreeSet<String> =
-        ignored_by_git(dir).into_iter().filter(|f| f.starts_with(&within)).collect();
+/// What stays out of a packed folder, as bundle paths, and why: hidden files, what git ignores, and
+/// where git cannot be asked the names that usually hold a password or key.
+fn private_files(dir: &Path, root: &str) -> BTreeMap<String, &'static str> {
+    let ignored = ignored_by_git(dir);
+    // A repository inside an ignored folder is listed as the folder alone, `data/other/`.
+    let folders: Vec<&String> =
+        ignored.iter().flatten().filter(|f| f.ends_with('/')).collect();
+    let mut private = BTreeMap::new();
     for entry in WalkDir::new(dir.join(root)).min_depth(1).into_iter().flatten() {
         let Ok(rel) = entry.path().strip_prefix(dir) else { continue };
         let rel = rel.to_string_lossy().replace('\\', "/");
-        let hidden = rel.split('/').any(|part| part.starts_with('.'));
-        if entry.file_type().is_file() && hidden {
-            private.insert(rel);
+        if !entry.file_type().is_file() {
+            continue;
         }
+        let why = if rel.split('/').any(|part| part.starts_with('.')) {
+            "hidden"
+        } else if ignored.as_ref().is_some_and(|files| files.contains(&rel))
+            || folders.iter().any(|f| rel.starts_with(f.as_str()))
+        {
+            "ignored by git"
+        } else if ignored.is_none() && private_name(&rel) {
+            "its name looks private, and git could not be asked"
+        } else {
+            continue;
+        };
+        private.insert(rel, why);
     }
     private
 }
 
-/// The files in `dir` that git ignores, relative to it. None without git or a repository, and none
-/// when the whole project lies in an ignored folder: then being ignored says nothing about a file.
-fn ignored_by_git(dir: &Path) -> BTreeSet<String> {
-    let listed = std::process::Command::new("git")
-        .args(["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", "."])
-        .current_dir(dir)
-        .output();
-    match listed {
-        Ok(out) if out.status.success() => {
-            let files: BTreeSet<String> = String::from_utf8_lossy(&out.stdout)
-                .split('\0')
-                .filter(|p| !p.is_empty())
-                .map(str::to_string)
-                .collect();
-            if files.contains(PLUGIN_TOML_ENTRY) { BTreeSet::new() } else { files }
-        }
-        _ => BTreeSet::new(),
+/// Names that usually hold a password or a key. Code is never judged by its name.
+fn private_name(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    !is_python(&name)
+        && (name.ends_with(".pem")
+            || name.ends_with(".key")
+            || name.starts_with("id_")
+            || name.starts_with("credentials")
+            || name.contains("secret")
+            || (name.contains("token") && !name.contains("tokenizer")))
+}
+
+fn say_left_out(file: &str, why: &str) {
+    if is_python(file) {
+        hprintln!(
+            "  Warning: {file} is left out ({why}). If the plugin imports it, it will not start: \
+             take it out of .gitignore or rename it."
+        );
+    } else {
+        hprintln!("    without {file}: {why}");
     }
+}
+
+/// The files in `dir` that git ignores, relative to it. `None` when git cannot say: not installed,
+/// failing, no repository, or the whole project lies in an ignored folder.
+fn ignored_by_git(dir: &Path) -> Option<BTreeSet<String>> {
+    let args = ["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", "."];
+    let out = crate::git::command(dir, &args).output().ok().filter(|o| o.status.success())?;
+    let files: BTreeSet<String> = String::from_utf8_lossy(&out.stdout)
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect();
+    (!files.contains(PLUGIN_TOML_ENTRY)).then_some(files)
 }
 
 /// The files `[entry]` starts through an interpreter, as paths in the bundle. More than one when
@@ -1435,7 +1465,13 @@ fn entry_files(manifest: &toml::Value) -> Vec<String> {
     let cwd = entry.get("cwd").and_then(|c| c.as_str()).unwrap_or(".");
     let clean = |p: &str| {
         let joined = format!("{cwd}/{p}").replace('\\', "/");
-        joined.split('/').filter(|part| !part.is_empty() && *part != ".").collect::<Vec<_>>().join("/")
+        let mut parts: Vec<&str> = Vec::new();
+        for part in joined.split('/').filter(|part| !part.is_empty() && *part != ".") {
+            if part != ".." || parts.pop().is_none() {
+                parts.push(part);
+            }
+        }
+        parts.join("/")
     };
     match interpreter {
         "python" | "python3" | "py" => {
@@ -1496,14 +1532,14 @@ fn add_python_lockfiles(dir: &Path, builder: &mut BundleBuilder) -> Result<()> {
 }
 
 fn add_directory_recursive(target: &Path, builder: &mut BundleBuilder, base: &Path) -> Result<()> {
-    add_directory_except(target, builder, base, &BTreeSet::new())
+    add_directory_except(target, builder, base, &BTreeMap::new())
 }
 
 fn add_directory_except(
     target: &Path,
     builder: &mut BundleBuilder,
     base: &Path,
-    left_out: &BTreeSet<String>,
+    left_out: &BTreeMap<String, &'static str>,
 ) -> Result<()> {
     // Sorted so the walk order is a property of the tree, not of the file
     // system's directory iteration order. The builder sorts too, but a
@@ -1535,7 +1571,7 @@ fn add_directory_except(
             .replace('\\', "/");
 
         // The bundle's own generated entries never come from the tree.
-        if rel == PLUGIN_TOML_ENTRY || left_out.contains(&rel) {
+        if rel == PLUGIN_TOML_ENTRY || left_out.contains_key(&rel) {
             continue;
         }
         // Nor does a bundle from an earlier build sitting in the plugin
@@ -2368,6 +2404,42 @@ actions = true
         assert_eq!(names.unwrap(), ["data/list.txt", "logic.py", "main.py"]);
     }
 
+    /// No repository, so nobody can say what is ignored: the usual names of keys stay out.
+    #[test]
+    fn without_git_the_names_of_keys_stay_out_and_code_does_not() {
+        let names = packed_python(
+            "py-names",
+            r#"["main.py"]"#,
+            &[
+                "main.py", "logic.py", "data/list.txt", "data/a.pem", "data/A.KEY", "data/id_rsa",
+                "data/my-token.txt", "data/credentials", "data/client_secret.txt",
+                "data/tokenizer.txt", "data/token_tools.py", "secrets.py",
+            ],
+        );
+        assert_eq!(
+            names.unwrap(),
+            ["data/list.txt", "data/token_tools.py", "data/tokenizer.txt", "logic.py", "main.py", "secrets.py"]
+        );
+    }
+
+    /// git lists it as the folder alone, and never the files in it.
+    #[test]
+    fn a_repository_inside_an_ignored_folder_stays_out() {
+        let dir = dir_with("py-nested", BASE);
+        for (f, text) in [(".gitignore", "own/\n"), ("data/own/a.txt", "x"), ("data/b.txt", "x")] {
+            let path = dir.join(f);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        for at in [dir.clone(), dir.join("data/own")] {
+            assert!(crate::git::command(&at, &["init", "-q"]).status().unwrap().success());
+        }
+        let private = private_files(&dir, "data");
+        assert_eq!(private.get("data/own/a.txt"), Some(&"ignored by git"));
+        assert!(!private.contains_key("data/b.txt"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_start_file_is_looked_for_where_astra_starts_it() {
         for (cwd, args, files, want) in [
@@ -2375,6 +2447,7 @@ actions = true
             ("./app", r#"["-m", "run"]"#, &["app/run.py", "app/x.txt"], &["app/run.py", "app/x.txt"]),
             (".", r#"["-m", "pkg"]"#, &["pkg/__main__.py"], &["pkg/__main__.py"]),
             (".", r#"["main.pyw"]"#, &["main.pyw"], &["main.pyw"]),
+            ("app", r#"["../main.py"]"#, &["main.py", "app/x.txt"], &["main.py"]),
             // An installed package starts the plugin: no file of the project's to ask for.
             (".", r#"["-m", "uvicorn", "src.app:app"]"#, &["src/app.py"], &["src/app.py"]),
         ] {

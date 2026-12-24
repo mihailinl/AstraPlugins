@@ -28,7 +28,18 @@ and `cli-v0.2.1` was pushed 47 minutes later, on 2026-08-15; the paragraph was
 not part of either commit and stayed false for eight days, in the file an author
 reads to find out how to get the tool.
 
-## [0.6.2] — unreleased
+## [0.6.3] — unreleased
+
+### Fixed
+
+- **Where git cannot say what is ignored** (not installed, failing, no repository), files named like
+  a key stay out of the packed folders of a Python plugin: `*.pem`, `*.key`, `id_*`, `credentials*`,
+  and names with `secret` or `token`. Code is never judged by its name.
+- `build` asks git about the plugin's own repository inside a git hook too, and a repository inside
+  an ignored folder stays out.
+- A Python module that is left out gets a warning, because a plugin that imports it does not start.
+
+## [0.6.2] — 2026-12-24
 
 ### Fixed
 
