@@ -253,6 +253,8 @@ jobs:
       - run: bun test tools/ui-kit.test.mjs
       # Host Save may close a widget editor before deferred field writes run.
       - run: node --test tools/desktop-widget.test.mjs
+      # The examples whose behaviour is in their page script.
+      - run: node --test examples/doom/tests/*.test.mjs examples/bad-apple/tests/*.test.mjs
 
   # A YAML parser is not a GitHub parser. `yaml.safe_load` accepts every file
   # in this directory, and GitHub rejected one of them at parse time — a
