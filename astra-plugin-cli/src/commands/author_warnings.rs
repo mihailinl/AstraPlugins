@@ -126,8 +126,7 @@ fn not_english(text: &str) -> bool {
 
 fn check_reasons(m: &PluginManifest, out: &mut Vec<Finding>) {
     for (id, request) in &m.permissions.0 {
-        // `$…` is already E12, an error.
-        if request.reason.starts_with('$') || !not_english(&request.reason) {
+        if !not_english(&request.reason) {
             continue;
         }
         out.push((
@@ -151,7 +150,7 @@ fn literal_labels(schema: &Value, out: &mut BTreeSet<String>) {
             property
                 .get(key)
                 .and_then(Value::as_str)
-                .is_some_and(|s| !s.starts_with('$') && not_english(s))
+                .is_some_and(not_english)
         });
         if written {
             out.insert(name.clone());
