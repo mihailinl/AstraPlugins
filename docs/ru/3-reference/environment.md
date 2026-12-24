@@ -39,6 +39,36 @@ may_sell = os.environ.get("ASTRA_DISTRIBUTION", "website") != "steam"
 
 Плагин на Python получает также `PYTHONUNBUFFERED=1` и `PYTHONIOENCODING=utf-8`.
 
+## Что должно пережить обновление, храните вне папки плагина
+
+**Обновление заменяет папку плагина**, а удаление плагина стирает её. Astra
+переносит только настройки плагина: сохранённые там вход в аккаунт, история или база
+данных после следующего обновления пропадут. То же случится с файлом, записанным по
+относительному пути, потому что плагин работает в этой папке.
+
+Храните такие данные в своей папке среди данных пользователя:
+
+<!-- doctest: python-plugin -->
+```python
+import os
+import sys
+from pathlib import Path
+
+
+def data_dir(plugin_id: str) -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ["APPDATA"])
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path.home() / ".local" / "share"
+    folder = base / plugin_id
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+```
+
+`XDG_DATA_HOME` не передаётся, поэтому в Linux стройте путь от `HOME`.
+
 ## Что передаётся от пользователя
 
 **Везде:** `PATH`, `HOME`, `TEMP`, `TMP`, `TMPDIR`, `RUST_LOG`

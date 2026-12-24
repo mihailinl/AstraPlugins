@@ -39,6 +39,38 @@ may_sell = os.environ.get("ASTRA_DISTRIBUTION", "website") != "steam"
 
 Ein Python-Plugin bekommt außerdem `PYTHONUNBUFFERED=1` und `PYTHONIOENCODING=utf-8`.
 
+## Was ein Update überleben muss, gehört nicht in den Plugin-Ordner
+
+**Ein Update ersetzt den Ordner des Plugins**, und beim Entfernen des Plugins wird
+er gelöscht. Astra übernimmt nur die Einstellungen des Plugins: Eine dort
+gespeicherte Anmeldung, ein Verlauf oder eine Datenbank ist nach dem nächsten Update
+weg. Dasselbe gilt für eine Datei mit relativem Pfad, denn das Plugin läuft in
+diesem Ordner.
+
+Lege solche Daten in einem eigenen Ordner bei den Benutzerdaten ab:
+
+<!-- doctest: python-plugin -->
+```python
+import os
+import sys
+from pathlib import Path
+
+
+def data_dir(plugin_id: str) -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ["APPDATA"])
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path.home() / ".local" / "share"
+    folder = base / plugin_id
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+```
+
+`XDG_DATA_HOME` wird nicht weitergegeben. Bilde den Pfad unter Linux daher aus
+`HOME`.
+
 ## Was vom Nutzer weitergereicht wird
 
 **Überall:** `PATH`, `HOME`, `TEMP`, `TMP`, `TMPDIR`, `RUST_LOG`

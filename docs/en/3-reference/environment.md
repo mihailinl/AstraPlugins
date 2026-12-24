@@ -37,6 +37,36 @@ may_sell = os.environ.get("ASTRA_DISTRIBUTION", "website") != "steam"
 
 A Python plugin also gets `PYTHONUNBUFFERED=1` and `PYTHONIOENCODING=utf-8`.
 
+## Keep what must survive outside the plugin's folder
+
+**An update replaces the plugin's folder**, and removing the plugin deletes it.
+Astra carries over the plugin's settings and nothing else: a sign-in, a history or a
+database you saved there is gone after the next update. The same goes for a file you
+write with a relative path, because the plugin runs in that folder.
+
+Keep such data in a folder of your own among the user's data:
+
+<!-- doctest: python-plugin -->
+```python
+import os
+import sys
+from pathlib import Path
+
+
+def data_dir(plugin_id: str) -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ["APPDATA"])
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path.home() / ".local" / "share"
+    folder = base / plugin_id
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+```
+
+No `XDG_DATA_HOME` is passed on, so on Linux build the path from `HOME`.
+
 ## What is passed on from the user
 
 **Everywhere:** `PATH`, `HOME`, `TEMP`, `TMP`, `TMPDIR`, `RUST_LOG`

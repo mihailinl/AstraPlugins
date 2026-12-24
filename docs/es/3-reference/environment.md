@@ -39,6 +39,38 @@ may_sell = os.environ.get("ASTRA_DISTRIBUTION", "website") != "steam"
 
 Un plugin de Python recibe además `PYTHONUNBUFFERED=1` y `PYTHONIOENCODING=utf-8`.
 
+## Guarda fuera de la carpeta del plugin lo que deba conservarse
+
+**Una actualización sustituye la carpeta del plugin**, y al quitar el plugin se
+borra. Astra solo conserva los ajustes del plugin: un inicio de sesión, un historial
+o una base de datos guardados ahí desaparecen con la siguiente actualización. Lo
+mismo pasa con un archivo escrito con una ruta relativa, porque el plugin se ejecuta
+en esa carpeta.
+
+Guarda esos datos en una carpeta propia entre los datos del usuario:
+
+<!-- doctest: python-plugin -->
+```python
+import os
+import sys
+from pathlib import Path
+
+
+def data_dir(plugin_id: str) -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ["APPDATA"])
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path.home() / ".local" / "share"
+    folder = base / plugin_id
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+```
+
+`XDG_DATA_HOME` no se transmite, así que en Linux construye la ruta a partir de
+`HOME`.
+
 ## Qué se pasa del usuario
 
 **En todas partes:** `PATH`, `HOME`, `TEMP`, `TMP`, `TMPDIR`, `RUST_LOG`

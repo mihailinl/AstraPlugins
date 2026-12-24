@@ -38,6 +38,33 @@ may_sell = os.environ.get("ASTRA_DISTRIBUTION", "website") != "steam"
 
 Python 插件还会得到 `PYTHONUNBUFFERED=1` 和 `PYTHONIOENCODING=utf-8`。
 
+## 更新后仍需保留的数据，请放在插件文件夹之外
+
+**更新会替换插件的文件夹**，删除插件时该文件夹也会被删除。Astra 只保留插件的设置：保存在那里的登录信息、历史记录或数据库会在下次更新后丢失。用相对路径写入的文件也是如此，因为插件就在该文件夹中运行。
+
+请把这类数据放在用户数据目录下你自己的文件夹中：
+
+<!-- doctest: python-plugin -->
+```python
+import os
+import sys
+from pathlib import Path
+
+
+def data_dir(plugin_id: str) -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ["APPDATA"])
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path.home() / ".local" / "share"
+    folder = base / plugin_id
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+```
+
+`XDG_DATA_HOME` 不会传递给插件，因此在 Linux 上请从 `HOME` 拼出路径。
+
 ## 从用户环境传递的变量
 
 **所有系统：** `PATH`, `HOME`, `TEMP`, `TMP`, `TMPDIR`, `RUST_LOG`

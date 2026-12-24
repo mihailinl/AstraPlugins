@@ -39,6 +39,33 @@ may_sell = os.environ.get("ASTRA_DISTRIBUTION", "website") != "steam"
 
 Python のプラグインには `PYTHONUNBUFFERED=1` と `PYTHONIOENCODING=utf-8` も渡されます。
 
+## 更新後も残すデータはプラグインのフォルダーの外に置く
+
+**更新するとプラグインのフォルダーは置き換えられ**、プラグインを削除するとフォルダーも消えます。Astra が引き継ぐのはプラグインの設定だけです。そこに保存したログイン情報、履歴、データベースは、次の更新で失われます。プラグインはそのフォルダーで動作するため、相対パスで書いたファイルも同じです。
+
+こうしたデータは、ユーザーデータの中の専用フォルダーに保存してください。
+
+<!-- doctest: python-plugin -->
+```python
+import os
+import sys
+from pathlib import Path
+
+
+def data_dir(plugin_id: str) -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ["APPDATA"])
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path.home() / ".local" / "share"
+    folder = base / plugin_id
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+```
+
+`XDG_DATA_HOME` は渡されません。Linux では `HOME` からパスを組み立ててください。
+
 ## ユーザーから渡されるもの
 
 **すべての OS:** `PATH`, `HOME`, `TEMP`, `TMP`, `TMPDIR`, `RUST_LOG`
