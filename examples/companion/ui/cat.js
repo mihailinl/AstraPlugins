@@ -251,24 +251,24 @@
   var sleeping = false;
 
   // ── Messages ──
-  function showMessage(text) {
-    if (text) {
-      bubble.textContent = text;
-    } else {
-      if (sleeping) return;
-      astra.callBackend("getRandomMessage", {}).then(function (result) {
-        if (result && result.message) {
-          bubble.textContent = result.message;
-          bubble.classList.add("visible");
-          clearTimeout(bubbleTimeout);
-          bubbleTimeout = setTimeout(function () { bubble.classList.remove("visible"); }, 3500);
-        }
-      }).catch(function () {});
-      return;
-    }
+  function showBubble(text) {
+    bubble.textContent = text;
     bubble.classList.add("visible");
     clearTimeout(bubbleTimeout);
     bubbleTimeout = setTimeout(function () { bubble.classList.remove("visible"); }, 3500);
+  }
+
+  // The words live in the plugin's locale files, so the backend picks them.
+  // `stillWanted` drops an answer that arrives after its moment has passed.
+  function sayFromBackend(method, stillWanted) {
+    astra.callBackend(method, {}).then(function (result) {
+      if (result && result.message && (!stillWanted || stillWanted())) showBubble(result.message);
+    }).catch(function () {});
+  }
+
+  function showMessage(text) {
+    if (text) showBubble(text);
+    else if (!sleeping) sayFromBackend("getRandomMessage");
   }
 
   // ═══════════════════════════════════
@@ -363,12 +363,6 @@
   // ═══════════════════════════════════════════
   var AFK_DELAY = 20000;
   var afkTimer = null;
-
-  var MISCHIEF_MESSAGES = [
-    "Ooh, what's this?", "Mine now!", "Hehe~",
-    "This looks fun to move", "Nobody's watching...",
-    "*grabs*", "I'm redecorating!", "This goes over here now",
-  ];
 
   var mischief = {
     active: false,
@@ -534,8 +528,7 @@
     var el = target.el;
     var rect = target.rect;
 
-    var msg = MISCHIEF_MESSAGES[Math.floor(Math.random() * MISCHIEF_MESSAGES.length)];
-    showMessage(msg);
+    sayFromBackend("getMischiefMessage", function () { return mischief.active; });
 
     // Fly to the element
     return flyTo(rect.left - 10, rect.top - 55, 2000).then(function () {
