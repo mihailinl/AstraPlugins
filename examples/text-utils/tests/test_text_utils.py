@@ -115,6 +115,32 @@ def test_case_convert(h, mode, expected):
     assert h.call_tool("case_convert", text="hello world", mode=mode).json == expected
 
 
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("helloWorld Foo-bar", "hello_world_foo_bar"),
+        ("HTTPServer2Go", "http_server2_go"),
+        ("  Already_snake - case ", "already_snake_case"),
+        ("ABC", "abc"),
+    ],
+)
+def test_snake_case_puts_one_underscore_between_words(h, text, expected):
+    assert h.call_tool("case_convert", text=text, mode="snake").json == expected
+
+
+def test_title_case_does_not_capitalise_after_an_apostrophe(h):
+    text, expected = "it's the dog’s 3rd BONE_yard", "It's The Dog’s 3rd Bone_Yard"
+    assert h.call_tool("case_convert", text=text, mode="title").json == expected
+    assert h.execute_action("transform_text", operation="title", input_text=text).result == expected
+
+
+@pytest.mark.parametrize(
+    "text,lines", [("a\nb\n", 2), ("a\nb", 2), ("a\r\nb\r\n", 2), ("\n", 1), ("a\n\n", 2)]
+)
+def test_a_final_line_break_does_not_add_a_line(h, text, lines):
+    assert h.call_tool("word_count", text=text).json["lines"] == lines
+
+
 def test_regex_match_returns_every_match_and_a_count(h):
     result = h.call_tool("regex_match", text="a1 b22 c333", pattern=r"\d+").json
     assert result == {"pattern": r"\d+", "matches": ["1", "22", "333"], "count": 3}
