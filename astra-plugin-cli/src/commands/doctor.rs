@@ -545,16 +545,7 @@ fn permissions(manifest: &astra_plugin_manifest::PluginManifest) -> Finding {
     let granted: Vec<String> = manifest.permissions.raw().keys().cloned().collect();
     let caps = manifest.capabilities.as_list();
 
-    // The pairs a capability cannot work without. Same table the scaffold
-    // writes, and the same reason: declaring the capability does not grant the
-    // permission.
-    const NEEDS: &[(&str, &str)] = &[
-        ("triggers", "fire_trigger"),
-        ("event_handlers", "subscribe_events"),
-        ("client", "send_chat_message"),
-        ("ui_contributions", "push_to_ui"),
-    ];
-    let missing: Vec<String> = NEEDS
+    let missing: Vec<String> = super::CAPABILITY_NEEDS
         .iter()
         .filter(|(cap, perm)| {
             caps.iter().any(|c| c == cap) && !granted.iter().any(|g| g == perm)

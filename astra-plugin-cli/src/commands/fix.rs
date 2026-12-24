@@ -148,12 +148,6 @@ fn object_root_on_config_schema(doc: &mut DocumentMut) -> Vec<String> {
 /// what the user is shown at install and is the whole basis of their consent,
 /// so it is the one thing this must not invent quietly.
 fn missing_required_permissions(doc: &mut DocumentMut) -> Vec<String> {
-    const NEEDS: &[(&str, &str)] = &[
-        ("triggers", "fire_trigger"),
-        ("event_handlers", "subscribe_events"),
-        ("client", "send_chat_message"),
-        ("ui_contributions", "push_to_ui"),
-    ];
     const PLACEHOLDER: &str = "TODO: say why, in one line - the user reads this at install";
 
     let declared: Vec<String> = doc
@@ -168,7 +162,7 @@ fn missing_required_permissions(doc: &mut DocumentMut) -> Vec<String> {
         .unwrap_or_default();
 
     let mut added = Vec::new();
-    for (cap, perm) in NEEDS {
+    for (cap, perm) in super::CAPABILITY_NEEDS {
         if !declared.iter().any(|d| d == cap) {
             continue;
         }

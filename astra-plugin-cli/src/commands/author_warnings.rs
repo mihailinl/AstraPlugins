@@ -230,7 +230,16 @@ const RAW_CLIENT: &[&str] = &[
 ];
 
 fn check_unused_permissions(dir: &Path, m: &PluginManifest, out: &mut Vec<Finding>) {
-    let asked: Vec<_> = USES.iter().filter(|(p, _)| m.permissions.contains(*p)).collect();
+    let declared = m.capabilities.as_list();
+    let needed = |id: &str| {
+        super::CAPABILITY_NEEDS
+            .iter()
+            .any(|(cap, permission)| *permission == id && declared.iter().any(|c| c == cap))
+    };
+    let asked: Vec<_> = USES
+        .iter()
+        .filter(|(p, _)| m.permissions.contains(*p) && !needed(p.id()))
+        .collect();
     if asked.is_empty() {
         return;
     }

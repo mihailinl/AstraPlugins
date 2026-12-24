@@ -82,6 +82,13 @@ fn a_permission_nothing_asks_for_looks_unused_in_each_language() {
     }
 }
 
+/// `doctor` asks for the permission a declared capability needs; this must not ask to remove it.
+#[test]
+fn what_a_declared_capability_needs_is_not_called_unused() {
+    let extra = format!("[capabilities]\nclient = true\n\n{SPEAK}");
+    assert!(codes("needed", &extra, &[("src/main.py", "import astra_plugin_sdk")]).is_empty());
+}
+
 #[test]
 fn silence_when_the_call_may_be_where_this_cannot_read() {
     let sdk = ("src/main.py", "import astra_plugin_sdk");
