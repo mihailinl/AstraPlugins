@@ -1690,6 +1690,10 @@ jobs:
         if: ${{ !cancelled() && steps.registry.outcome == 'success' }}
         run: python3 tools/check-registry-mirrors.py --rules C36 --registry-dir _registry
 
+      - name: C41 the README limit is the registry's own
+        if: ${{ !cancelled() && steps.registry.outcome == 'success' }}
+        run: python3 tools/check-example-pages.py --registry-dir _registry
+
       # C27, C31 — the reserved-id mirror and the binding-line corpus, compared
       # with astra-registry itself: at the commit each copy says it was taken
       # from, and at the registry's head. Both modes, one step: neither rule
@@ -4552,6 +4556,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/check-attestation-commands.py --live
+
+      # C41 — an example plugin's page fits into what the catalogue keeps of it.
+      # telegram-client 0.6.2's notice about a leaked token stood past the cut.
+      - name: C41 no example's README is longer than the catalogue keeps
+        run: python3 tools/check-example-pages.py
+      - name: C41 is red one byte over, on a moved limit and on an empty tree
+        run: python3 tools/test_example_pages.py
 
       - name: C2-C11 the couplings nothing else checks
         run: |
