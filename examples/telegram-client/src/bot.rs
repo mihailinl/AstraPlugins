@@ -1994,6 +1994,28 @@ mod tests {
         ))
     }
 
+    /// An earlier version may have learned a stranger, and an update takes the file along: the
+    /// settings put the person back in charge and the stranger's guests go with the stranger.
+    #[tokio::test]
+    async fn the_settings_take_the_bot_back_from_a_stranger() {
+        let (state, config) = given(BotState::bound(Some(666), 0), "");
+        let i18n = i18n();
+        let stranger = said(666, 666, Some("stranger"), "/allow 667");
+        manage("allow", "/allow 667", &state, &config, &i18n, &stranger).await;
+        let guest = said(667, 667, None, "hi");
+        let person = said(7, 7, Some("person"), "hi");
+        assert!(admit(&state, &config, &guest).await);
+        assert!(!admit(&state, &config, &person).await);
+
+        config.write().await.allowed_usernames = "person".into();
+        assert!(admit(&state, &config, &person).await);
+        assert!(may_manage(&state, &config, &person).await);
+        for out in [&stranger, &guest] {
+            assert!(!admit(&state, &config, out).await);
+            assert!(!may_manage(&state, &config, out).await);
+        }
+    }
+
     #[test]
     fn an_account_is_told_once_a_minute_and_a_crowd_is_not_answered() {
         let (mut told, now) = (Told::default(), Instant::now());

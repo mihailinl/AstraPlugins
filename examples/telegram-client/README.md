@@ -17,9 +17,9 @@ conversation gets in Astra.
 
 ## Two things to check after updating
 
-- **English.** *The owner:* an update to 0.6.3 or earlier could make the bot forget its owner. This concerns you if "Allowed users" is empty in the plugin's settings. Write to your bot; if it does not answer as usual, do what its answer says. *The log:* after a network error, versions 0.2.0 to 0.6.1 could write the bot's token into the plugin's log, and since 0.6.0 a proxy password typed into the address field. If you gave such a log to somebody, make a new token with [@BotFather](https://t.me/BotFather) and change that password.
-- **Русский.** *Владелец:* обновление до 0.6.3 или более ранней версии могло стереть у бота память о владельце. Это касается вас, если в настройках плагина поле «Разрешённые пользователи» пустое. Напишите своему боту; если он отвечает не как обычно, сделайте, что сказано в его ответе. *Журнал:* после сбоя сети версии с 0.2.0 по 0.6.1 могли записать в журнал плагина ключ бота, а с версии 0.6.0 и пароль прокси, вписанный в поле адреса. Если вы кому-то передавали такой журнал, получите новый ключ у [@BotFather](https://t.me/BotFather) и смените этот пароль.
-- **Українська.** *Власник:* оновлення до 0.6.3 або ранішої версії могло стерти в бота пам'ять про власника. Це стосується вас, якщо в налаштуваннях плагіна поле «Allowed users» порожнє. Напишіть своєму боту; якщо він відповідає не так, як завжди, зробіть те, що сказано в його відповіді. *Журнал:* після збою мережі версії з 0.2.0 до 0.6.1 могли записати в журнал плагіна ключ бота, а з версії 0.6.0 і пароль проксі, вписаний у поле адреси. Якщо ви комусь передавали такий журнал, отримайте новий ключ у [@BotFather](https://t.me/BotFather) і змініть цей пароль.
+- **English.** *The owner:* an update to 0.6.3 or earlier could make the bot forget its owner. This concerns you if "Allowed users" is empty in the plugin's settings. Write to your bot; if it does not answer as usual, do what its answer says. If it does not answer you at all, write your Telegram username or number into that field and save: from then on it listens only to you and to the people you let in. *The log:* after a network error, versions 0.2.0 to 0.6.1 could write the bot's token into the plugin's log, and since 0.6.0 a proxy password typed into the address field. If you gave such a log to somebody, make a new token with [@BotFather](https://t.me/BotFather) and change that password.
+- **Русский.** *Владелец:* обновление до 0.6.3 или более ранней версии могло стереть у бота память о владельце. Это касается вас, если в настройках плагина поле «Разрешённые пользователи» пустое. Напишите своему боту; если он отвечает не как обычно, сделайте, что сказано в его ответе. Если он не отвечает вам совсем, впишите в это поле своё имя пользователя Telegram или номер и сохраните: после этого он слушает только вас и тех, кого добавите вы. *Журнал:* после сбоя сети версии с 0.2.0 по 0.6.1 могли записать в журнал плагина ключ бота, а с версии 0.6.0 и пароль прокси, вписанный в поле адреса. Если вы кому-то передавали такой журнал, получите новый ключ у [@BotFather](https://t.me/BotFather) и смените этот пароль.
+- **Українська.** *Власник:* оновлення до 0.6.3 або ранішої версії могло стерти в бота пам'ять про власника. Це стосується вас, якщо в налаштуваннях плагіна поле «Allowed users» порожнє. Напишіть своєму боту; якщо він відповідає не так, як завжди, зробіть те, що сказано в його відповіді. Якщо він не відповідає вам зовсім, впишіть у це поле своє ім'я користувача Telegram або номер і збережіть: після цього він слухає лише вас і тих, кого додасте ви. *Журнал:* після збою мережі версії з 0.2.0 до 0.6.1 могли записати в журнал плагіна ключ бота, а з версії 0.6.0 і пароль проксі, вписаний у поле адреси. Якщо ви комусь передавали такий журнал, отримайте новий ключ у [@BotFather](https://t.me/BotFather) і змініть цей пароль.
 
 ## What it does
 
@@ -41,13 +41,8 @@ conversation gets in Astra.
   Telegram the way they do in Astra's sidebar. The chat the command was typed in
   is left exactly as it was.
 
-  **Where that is possible is Telegram's answer, not a guess.** `createForumTopic`
-  is no longer only a group method: a bot with **topic mode** on has topics in its
-  *private* chats too, and each is a chat of its own in the Telegram client. So
-  `/new` asks, and uses what comes back — a topic in your private chat with the
-  bot, a topic in a forum group, or a plain refusal. Reading `chat.is_forum`
-  first would have been wrong in exactly the case this is for: `getChat` on a
-  private chat with topic mode answers **no** `is_forum` at all.
+  It works where Telegram allows it: in your private chat when the bot has
+  **topic mode** on, and in a group with Topics.
 
   The new topic is born named "New chat", because Telegram wants a name before
   there is a message to take one from, and **the first message written in it
@@ -61,15 +56,10 @@ conversation gets in Astra.
   owner can change, so that is reported rather than quietly turned into a
   `/clear`.
 
-  **`/new` cannot take you to the chat it opened, and nothing can.** The Bot API
-  has no method that moves a client's view, and there is no `t.me` link form for a
-  topic of a private chat — Telegram's deep-link reference has one for a group's
-  topics and none for a bot's. So the reply says where the new chat is (with a
-  link, where a link exists) and you open it. Telegram's own **New chat** button
-  is the one path that opens a chat *and* takes you there, which is why it is not
-  a worse way to do this: a chat opened that way gets its name from its first
-  message exactly as `/new`'s does, because Telegram marks the name it gave as a
-  placeholder and the bridge reads that mark.
+  **`/new` cannot take you to the chat it opened:** Telegram has no way for a bot
+  to do that. The reply says where the new chat is and you open it. Telegram's own
+  **New chat** button opens a chat *and* takes you there, and that chat is named
+  by its first message in the same way.
 - **`/clear`** starts **this** chat's conversation over, where it is: its next
   message begins with no memory of what came before, and **every other chat is
   left exactly where it was**. In a topic, that message renames the topic too —
