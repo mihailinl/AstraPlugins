@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: 4696223ba7f048f3c6d17e09d7eefb54ccd09b6ed621c36cff4c227a8adb569a
+// surface-sha256: c8f1749a5b6ed0c30ba3ee897d4681c3f0b31691210ef9d4a8bd533c7358efe5
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -3569,8 +3569,9 @@ message DockSettings {
     string style = 10;
 
     // The bar's colours (`astra_core::config::DockTheme`): "wallpaper" (the default: the
-    // wallpaper through its glass), or one of Astra's palettes — "obsidian", "titanium", "ember",
-    // "steel", "aurora", "pearl".
+    // wallpaper through its glass), "windows" (the Windows taskbar's colours, followed as they
+    // change), or one of Astra's palettes — "obsidian", "titanium", "ember", "steel", "aurora",
+    // "pearl".
     string theme = 11;
 
     // The screen's edge the bar stands on (`astra_core::config::DockEdge`): "bottom" (the
@@ -3588,6 +3589,15 @@ message DockSettings {
     // While the person types in the Astra menu, the search engine of their browser suggests
     // what they may be looking for (`LinkService.SearchSuggestions`). On by default.
     bool web_suggestions = 15;
+
+    // The Astra menu shows the person's phone beside itself (Astra Connect): its link and
+    // battery, sending files and the clipboard, the last transfers. On by default; the menu's own
+    // phone button writes it. Nothing shows in a build without Astra Connect.
+    bool start_phone = 16;
+
+    // How the search stands on the bar while it is among `items` (`astra_core::config::DockSearch`):
+    // "field" (the default) or "icon" (its magnifier alone, as on a bar at a side of the screen).
+    string search = 17;
 }
 
 // One item of the dock: one of `astra_core::config::DOCK_ITEMS`, its label `dock.item.<id>`; or a
@@ -8376,6 +8386,10 @@ message ConnectTransfer {
 
     // A pushed folder's file: its place inside the folder, as `PhoneFileOffer.rel_dir`.
     string rel_dir = 11;
+
+    // Its file is on the PC: `ActOnTransfer` opens it or shows it in its folder. Told also to the
+    // surfaces that get no `path`.
+    bool on_pc = 12;
 }
 
 message PhoneTransferEvent {

@@ -5599,6 +5599,14 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "webSuggestions": {
               "type": "bool",
               "id": 15
+            },
+            "startPhone": {
+              "type": "bool",
+              "id": 16
+            },
+            "search": {
+              "type": "string",
+              "id": 17
             }
           }
         },
@@ -12781,6 +12789,10 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
             "relDir": {
               "type": "string",
               "id": 11
+            },
+            "onPc": {
+              "type": "bool",
+              "id": 12
             }
           }
         },

@@ -16,8 +16,8 @@ are removable in.
 
 ## [0.7.8] — unreleased
 
-Proto re-synced to Astra `0116b4e22` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.7` and this release the protocol gained 5 fields on
-5 messages that already existed, 4 new messages and 0 new rpcs (`tools/check-protocol-counts.py --count sdk-v0.7.7`).
+Proto re-synced to Astra `0116b4e22` (on Astra's `main`, in no Astra release yet). Between `sdk-v0.7.7` and this release the protocol gained 8 fields on
+7 messages that already existed, 4 new messages and 0 new rpcs (`tools/check-protocol-counts.py --count sdk-v0.7.7`).
 All of it is the app's own: the weather and info cards in a reply (`AssistantCardEvt`), and fields the
 app's settings read. No SDK code uses it.
 
