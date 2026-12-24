@@ -241,6 +241,21 @@ impl Allowlist {
         self.usernames.is_empty() && self.ids.is_empty()
     }
 
+    /// The entries that can never match a person: a typo, a name with a space, two entries
+    /// without a comma between them, a group's id.
+    pub fn impossible(&self) -> Vec<String> {
+        self.entries()
+            .filter(|entry| match entry {
+                Entry::Id(id) => *id == 0,
+                Entry::Username(name) => Entry::typed(name).is_none(),
+            })
+            .map(|entry| match entry {
+                Entry::Id(id) => id.to_string(),
+                Entry::Username(name) => format!("\"{name}\""),
+            })
+            .collect()
+    }
+
     /// Whether this exact entry is on the list.
     pub fn contains(&self, entry: &Entry) -> bool {
         match entry {
@@ -301,7 +316,10 @@ mod tests {
     /// per message and need no restart.
     #[test]
     fn a_proxy_change_reconnects_the_bot() {
-        let base = BotConfig { bot_token: "t".into(), ..BotConfig::default() };
+        let base = BotConfig {
+            bot_token: "t".into(),
+            ..BotConfig::default()
+        };
         let with = |f: fn(&mut BotConfig)| {
             let mut c = base.clone();
             f(&mut c);
@@ -316,6 +334,22 @@ mod tests {
         assert!(!base.connects_differently(&with(|c| c.allow_screenshot = true)));
     }
     use super::*;
+
+    #[test]
+    fn an_entry_that_can_be_nobody_is_named() {
+        let of = |text: &str| {
+            let config = BotConfig {
+                allowed_usernames: text.into(),
+                ..BotConfig::default()
+            };
+            config.allowlist().impossible()
+        };
+        assert!(of("@Some_Name, 12345").is_empty());
+        assert_eq!(of("0, 12345"), ["0"]);
+        for typo in ["-100123", "my name", "7;8", "7 8"] {
+            assert_eq!(of(typo), [format!("\"{typo}\"")]);
+        }
+    }
 
     /// What a person types after `/allow`, read the way the settings field reads an entry, and
     /// refused when it cannot be a Telegram account.
