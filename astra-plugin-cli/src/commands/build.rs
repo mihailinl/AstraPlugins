@@ -106,7 +106,9 @@ pub fn run_all_targets(opts: BuildOptions<'_>) -> Result<()> {
     refuse_reserved_keys(&dir)?;
     let language = detect_language(&dir);
 
-    if matches!(language.as_str(), "typescript" | "ts" | "python" | "py") {
+    let script = is_script(&language);
+    let targets = if script { script_targets(&dir) } else { Target::NATIVE.to_vec() };
+    if targets == [Target::Noarch] {
         hprintln!(
             "  --all-targets: {language} plugins are noarch — one bundle serves every platform."
         );
@@ -125,7 +127,7 @@ pub fn run_all_targets(opts: BuildOptions<'_>) -> Result<()> {
 
     let mut built = Vec::new();
     let mut skipped = Vec::new();
-    for target in Target::NATIVE.iter().copied() {
+    for target in targets {
         hprintln!();
         match run(BuildOptions {
             path: opts.path,
@@ -238,7 +240,13 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
     }
 
     let language = detect_language(&dir);
-    let target = resolve_target(opts.target, &language)?;
+    let target = resolve_target(opts.target, &language, &dir)?;
+    if target == Target::Noarch && is_script(&language) && script_targets(&dir) != [Target::Noarch] {
+        hprintln!(
+            "  Warning: [platform] os names only some systems, but a noarch bundle is offered on \
+             every one. `astra-plugin build --all-targets` packs one bundle for each system named."
+        );
+    }
 
     hprintln!(
         "Building plugin '{plugin_id}' v{version} ({language}) for {}...",
@@ -325,19 +333,26 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
         }
     }
 
-    for root in packed_source_roots(&language) {
-        let path = if *root == "." {
+    for root in packed_roots(&dir) {
+        let path = if root == "." {
             dir.clone()
         } else {
-            dir.join(root)
+            dir.join(&root)
         };
-        if path.exists() {
+        if path.is_file() {
+            hprintln!("  Packing {root}");
+            builder.add_path(&root, &path)?;
+        } else if path.exists() {
+            if !packed_source_roots(&language).contains(&root.as_str()) {
+                hprintln!("  Packing {root}/ with everything in it");
+            }
             add_directory_recursive(&path, &mut builder, &dir)?;
         }
     }
     if matches!(language.as_str(), "python" | "py") {
         add_python_lockfiles(&dir, &mut builder)?;
     }
+    refuse_absent_entry(&manifest, &builder)?;
 
     // The plugin's face: whatever picture the author put next to plugin.toml,
     // plus the prose, the licence, and the staleness lock. The registry reads
@@ -691,14 +706,41 @@ fn trust_note() -> String {
 /// this build can have produced. Interpreted plugins are `noarch`: the index
 /// writes one URL under every platform key, so a TypeScript plugin is built
 /// once and installs everywhere.
-fn resolve_target(explicit: Option<Target>, language: &str) -> Result<Target> {
+fn resolve_target(explicit: Option<Target>, language: &str, dir: &Path) -> Result<Target> {
     if let Some(target) = explicit {
         return Ok(target);
     }
-    match language {
-        "typescript" | "ts" | "python" | "py" => Ok(Target::Noarch),
-        _ => Target::host(),
+    if !is_script(language) {
+        return Target::host();
     }
+    Ok(match script_targets(dir)[..] {
+        [only] => only,
+        _ => Target::Noarch,
+    })
+}
+
+fn is_script(language: &str) -> bool {
+    matches!(language, "typescript" | "ts" | "python" | "py")
+}
+
+/// The bundles a script plugin needs: one `noarch`, or one for each system when `[platform] os`
+/// leaves a system out. `noarch` is offered everywhere and its stamp empties `[platform]`, so until
+/// 0.6.1 a plugin that calls PowerShell and says `os = ["windows"]` was offered on Linux and macOS.
+fn script_targets(dir: &Path) -> Vec<Target> {
+    let os: Vec<String> = fs::read_to_string(dir.join("plugin.toml"))
+        .ok()
+        .and_then(|s| toml::from_str::<toml::Value>(&s).ok())
+        .and_then(|m| m.get("platform")?.get("os")?.clone().try_into().ok())
+        .unwrap_or_default();
+    let named: Vec<Target> = Target::NATIVE
+        .iter()
+        .copied()
+        .filter(|t| t.toml_platform().0.iter().any(|o| os.iter().any(|n| n.as_str() == &**o)))
+        .collect();
+    if named.is_empty() || named.len() == Target::NATIVE.len() {
+        return vec![Target::Noarch];
+    }
+    named
 }
 
 /// `[bundle] executables = [...]` — archive paths that must carry the exec bit.
@@ -1250,6 +1292,119 @@ pub fn packed_source_roots(language: &str) -> &'static [&'static str] {
     }
 }
 
+/// What `build` walks in THIS project: [`packed_source_roots`], and for a Python plugin that is
+/// not started from `src/` the code beside its script.
+///
+/// `plugin.toml` may say `args = ["main.py"]`. Until 0.6.1 only `src/` was packed, `check` and the
+/// registry accepted the bundle, and three published plugins contained no code at all.
+///
+/// Taken are the script, the modules beside it, packages (a folder with `__init__.py`), and the
+/// folders this code names in quotes, `"data"` or `"data/x.json"`: two of the three plugins read
+/// their lists and a helper program from such folders, and without them start and do nothing.
+/// Everything else stays out. The folder as it stands would also ship a `.env`.
+pub fn packed_roots(dir: &Path) -> Vec<String> {
+    let language = detect_language(dir);
+    let mut roots: Vec<String> =
+        packed_source_roots(&language).iter().map(|r| r.to_string()).collect();
+    if !matches!(language.as_str(), "python" | "py") {
+        return roots;
+    }
+    let manifest = fs::read_to_string(dir.join("plugin.toml"))
+        .ok()
+        .and_then(|s| toml::from_str::<toml::Value>(&s).ok());
+    let Some(script) = manifest.as_ref().and_then(|m| entry_files(m).into_iter().next()) else {
+        return roots;
+    };
+    let top = script.split('/').next().unwrap_or_default();
+    if top == "src" || !dir.join(&script).is_file() {
+        return roots;
+    }
+    if top != script {
+        roots.push(top.to_string());
+    }
+    let (mut files, mut folders) = (Vec::new(), Vec::new());
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let (Ok(name), Ok(kind)) = (e.file_name().into_string(), e.file_type()) else {
+            continue;
+        };
+        if kind.is_file() && name.ends_with(".py") {
+            files.push(name);
+        } else if kind.is_dir()
+            && !name.starts_with('.')
+            && !EXCLUDED_DIRS.contains(&name.as_str())
+            && !matches!(name.as_str(), "tests" | "test" | "src" | "ui" | "locales")
+        {
+            folders.push(name);
+        }
+    }
+    let code: String = files
+        .iter()
+        .chain([&script])
+        .filter_map(|f| fs::read_to_string(dir.join(f)).ok())
+        .collect();
+    let named = |folder: &str| {
+        ['"', '\''].iter().any(|q| {
+            code.contains(&format!("{q}{folder}{q}")) || code.contains(&format!("{q}{folder}/"))
+        })
+    };
+    folders.retain(|f| dir.join(f).join("__init__.py").is_file() || named(f));
+    let mut beside: Vec<String> =
+        files.into_iter().chain(folders).filter(|name| !roots.contains(name)).collect();
+    beside.sort();
+    roots.extend(beside);
+    roots
+}
+
+/// The files `[entry]` starts through an interpreter, as paths in the bundle. More than one when
+/// either would do: `-m pkg.plugin` is `pkg/plugin.py` or `pkg/plugin/__main__.py`.
+fn entry_files(manifest: &toml::Value) -> Vec<String> {
+    let Some(entry) = manifest.get("entry") else {
+        return Vec::new();
+    };
+    let args: Vec<&str> = entry
+        .get("args")
+        .and_then(|a| a.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.as_str())
+        .collect();
+    let command = entry.get("command").and_then(|c| c.as_str()).unwrap_or("");
+    let interpreter = command.rsplit(['/', '\\']).next().unwrap_or("").trim_end_matches(".exe");
+    let clean = |p: &str| p.replace('\\', "/").trim_start_matches("./").to_string();
+    match interpreter {
+        "python" | "python3" | "py" => {
+            if let Some(at) = args.iter().position(|a| *a == "-m") {
+                let Some(module) = args.get(at + 1) else {
+                    return Vec::new();
+                };
+                let path = module.replace('.', "/");
+                return vec![format!("{path}.py"), format!("{path}/__main__.py")];
+            }
+            args.iter().find(|a| a.ends_with(".py")).map(|a| clean(a)).into_iter().collect()
+        }
+        "node" => args
+            .iter()
+            .find(|a| [".js", ".cjs", ".mjs"].iter().any(|e| a.ends_with(e)))
+            .map(|a| clean(a))
+            .into_iter()
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A bundle without the file its own `[entry]` starts installs everywhere and runs nowhere.
+fn refuse_absent_entry(manifest: &toml::Value, builder: &BundleBuilder) -> Result<()> {
+    let wanted = entry_files(manifest);
+    if wanted.is_empty() || wanted.iter().any(|f| builder.contains(f)) {
+        return Ok(());
+    }
+    Err(crate::output::Rejected::err(format!(
+        "refusing to pack: `[entry]` starts {}, and the bundle would not contain it. Nothing was \
+         written.\n\n  Check the path in plugin.toml. It is relative to the plugin's folder.",
+        wanted[0]
+    )))
+}
+
 fn add_python_lockfiles(dir: &Path, builder: &mut BundleBuilder) -> Result<()> {
     for name in &["requirements.lock", "requirements.txt"] {
         let p = dir.join(name);
@@ -1775,12 +1930,34 @@ actions = true
 
     #[test]
     fn interpreted_languages_default_to_noarch() {
-        assert_eq!(resolve_target(None, "typescript").unwrap(), Target::Noarch);
-        assert_eq!(resolve_target(None, "python").unwrap(), Target::Noarch);
+        let dir = dir_with("targets", BASE);
+        for language in ["typescript", "python"] {
+            assert_eq!(resolve_target(None, language, &dir).unwrap(), Target::Noarch);
+        }
         assert_eq!(
-            resolve_target(Some(Target::WindowsX64), "rust").unwrap(),
+            resolve_target(Some(Target::WindowsX64), "rust", &dir).unwrap(),
             Target::WindowsX64
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Ten plugins in the catalogue said `os = ["windows"]` and were offered on every system.
+    #[test]
+    fn a_script_plugin_that_leaves_a_system_out_gets_a_bundle_for_each_it_names() {
+        use Target::*;
+        for (os, targets, default) in [
+            ("[]", vec![Noarch], Noarch),
+            (r#"["windows", "linux", "macos"]"#, vec![Noarch], Noarch),
+            (r#"["solaris"]"#, vec![Noarch], Noarch),
+            (r#"["windows"]"#, vec![WindowsX64], WindowsX64),
+            (r#"["windows", "linux"]"#, vec![LinuxX64, WindowsX64], Noarch),
+        ] {
+            let dir = dir_with("os", &format!("{BASE}\n[platform]\nos = {os}\n"));
+            assert_eq!(script_targets(&dir), targets, "{os}");
+            assert_eq!(resolve_target(None, "python", &dir).unwrap(), default, "{os}");
+            assert_eq!(resolve_target(Some(Noarch), "python", &dir).unwrap(), Noarch, "{os}");
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     /// `max_icon_bytes`, the registry's cap on the icon a release carries into
@@ -2015,5 +2192,80 @@ actions = true
             );
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A Python plugin's folder packed as `build` packs it: the names in the bundle, or the refusal.
+    fn packed_python(tag: &str, args: &str, files: &[&str]) -> Result<Vec<String>, String> {
+        let dir = dir_with(
+            tag,
+            &format!(
+                "[plugin]\nid = \"one\"\nname = \"One\"\nversion = \"1.0.0\"\ndescription = \"A plugin\"\n\n\
+                 [entry]\ncommand = \"python\"\nargs = {args}\nruntimes = [\"python\"]\n\n[capabilities]\ntools = true\n"
+            ),
+        );
+        fs::write(dir.join("requirements.txt"), "").unwrap();
+        fs::write(dir.join("pyproject.toml"), "").unwrap();
+        for f in files {
+            let path = dir.join(f);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let text = if *f == "logic.py" { "A = BASE / \"data\"\nB = 'prompts/one.txt'\n" } else { "x = 1\n" };
+            fs::write(path, text).unwrap();
+        }
+        let out = dir.join("out.astraplugin");
+        let got = run(BuildOptions {
+            path: dir.to_str().unwrap(),
+            output: Some(out.to_str().unwrap()),
+            target: Some(Target::Noarch),
+            reproducible: true,
+            no_sign: false,
+        });
+        assert_eq!(got.is_ok(), out.exists(), "written if and only if it packed");
+        let names = got.map_err(|e| format!("{e:#}")).map(|()| {
+            let mut zip = zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
+            let mut names: Vec<String> =
+                (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().unwrap().to_string()).collect();
+            names.retain(|n| !n.ends_with(".json") && !n.starts_with("requirements") && n != "plugin.toml");
+            names.sort();
+            names
+        });
+        let _ = fs::remove_dir_all(&dir);
+        names
+    }
+
+    /// Three published plugins started `main.py` beside plugin.toml, and their bundles had no code.
+    #[test]
+    fn a_script_beside_the_manifest_is_packed_with_what_its_code_uses_and_nothing_else() {
+        let names = packed_python(
+            "py-root",
+            r#"["-u", "main.py"]"#,
+            &["main.py", "logic.py", "pkg/__init__.py", "pkg/a.py", "tests/__init__.py", "tests/t.py", ".env", "notes/n.py", "venv/__init__.py", "data/list.txt", "prompts/one.txt"],
+        );
+        assert_eq!(
+            names.unwrap(),
+            ["data/list.txt", "logic.py", "main.py", "pkg/__init__.py", "pkg/a.py", "prompts/one.txt"]
+        );
+    }
+
+    #[test]
+    fn a_script_in_a_folder_of_its_own_is_packed_with_the_folder() {
+        let names = packed_python("py-app", r#"["./app/run.py"]"#, &["app/run.py", "app/data/x.txt"]);
+        assert_eq!(names.unwrap(), ["app/data/x.txt", "app/run.py"]);
+    }
+
+    /// The scaffold's shape stays as it was: a helper script at the root is not the plugin's.
+    #[test]
+    fn a_plugin_started_from_src_packs_src_alone() {
+        for args in [r#"["-m", "src.plugin"]"#, r#"["src/plugin.py"]"#] {
+            let names = packed_python("py-src", args, &["src/__init__.py", "src/plugin.py", "release.py"]);
+            assert_eq!(names.unwrap(), ["src/__init__.py", "src/plugin.py"], "{args}");
+        }
+    }
+
+    #[test]
+    fn a_bundle_without_its_own_start_file_is_refused() {
+        for args in [r#"["main.py"]"#, r#"["-m", "src.other"]"#] {
+            let said = packed_python("py-none", args, &["src/plugin.py"]).unwrap_err();
+            assert!(said.contains("`[entry]` starts "), "{said}");
+        }
     }
 }

@@ -28,6 +28,24 @@ and `cli-v0.2.1` was pushed 47 minutes later, on 2026-08-15; the paragraph was
 not part of either commit and stayed false for eight days, in the file an author
 reads to find out how to get the tool.
 
+## [0.6.1] — unreleased
+
+### Fixed
+
+- **`astra-plugin build` packs a Python plugin that is not started from `src/`.** With
+  `args = ["main.py"]` in `[entry]` the bundle contained no code: only `src/` was packed, and
+  neither `check` nor the registry said so. Packed now: the script, the modules and packages
+  beside it, and every folder this code names in quotes (`"data"`, `"prompts/one.txt"`). `build`
+  prints each. Other files and folders beside plugin.toml stay out, `.env` and `tests` too.
+  Nothing changes for a plugin started from `src/`.
+- **`[platform] os` counts for TypeScript and Python plugins.** `os = ["windows"]` was emptied in
+  the `noarch` bundle, so a plugin its author calls Windows-only was offered on Linux and macOS.
+  When `os` names some of the three systems, `build --all-targets` and the workflow `init-ci`
+  writes make one bundle for each; `build` alone does so when it names one, and otherwise packs
+  `noarch` and says what that means. The reusable `plugin-release.yml` still packs `noarch`.
+- **`build` refuses a bundle that would not contain the file `[entry]` starts**, for Python and
+  for Node.
+
 ## [0.6.0] — 2026-12-22
 
 ### Compatibility changes — read before upgrading a script

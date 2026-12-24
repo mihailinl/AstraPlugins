@@ -8,7 +8,7 @@ the reusable workflow's.
 
 `astra-plugin init-ci` writes `astra-plugin-cli/resources/init-ci/author-owned.yml`
 into an author's repository, and its `plan` step decides which builds a tag
-starts: one per `[platform].os` for a Rust plugin, one `noarch` otherwise. That
+starts: one per `[platform].os` for a Rust plugin, one `noarch` otherwise unless `os` leaves a system out. That
 is the same decision `plugin-release.yml`'s plan makes since #271, written a
 second time in a second file, and two files that must agree are how a Windows-only
 plugin once failed its Linux and macOS legs. So this does what
@@ -131,12 +131,21 @@ class OsFilteringTests(unittest.TestCase):
         toml = reusable.manifest('\n[platform]\nos = ["macos", "linux", "macos"]\n')
         self.assertPlans(self.plan("rust", toml), [LINUX, MACOS])
 
-    def test_interpreted_code_is_one_noarch_leg_whatever_os_says(self):
+    def test_interpreted_code_is_one_noarch_leg_unless_os_leaves_a_system_out(self):
+        # Nothing is compiled, so every leg is packed on Linux.
+        def on_linux(leg):
+            return {**leg, "runner": LINUX["runner"]}
+
         for language in ("typescript", "python"):
-            for platform in ('["windows"]', '["linux", "macos"]'):
+            for platform, want in (
+                ("[]", [NOARCH]),
+                ('["macos", "windows", "linux"]', [NOARCH]),
+                ('["windows"]', [on_linux(WINDOWS)]),
+                ('["macos", "linux"]', [LINUX, on_linux(MACOS)]),
+            ):
                 with self.subTest(language=language, os=platform):
                     p = self.plan(language, reusable.manifest(f"\n[platform]\nos = {platform}\n"))
-                    self.assertPlans(p, [NOARCH])
+                    self.assertPlans(p, want)
                     self.assertEqual(p.legs[0]["language"], language)
 
     def test_an_os_with_no_build_here_is_refused_before_a_runner_starts(self):
@@ -192,9 +201,18 @@ class AgreesWithTheReusableWorkflow(unittest.TestCase):
         ("rust", reusable.manifest('\n[platform]\nos = ["windows"]\narch = ["aarch64"]\n')),
         ("rust", reusable.manifest("\n[platform]\nos = []\n")),
         ("typescript", reusable.manifest()),
-        ("typescript", reusable.manifest('\n[platform]\nos = ["windows"]\n')),
         ("python", reusable.manifest()),
     ]
+
+    def test_a_script_plugin_that_leaves_a_system_out_is_where_they_differ(self):
+        # The reusable workflow still packs `noarch`. When it follows `os` too, this
+        # fails: move the case into SCENARIOS and delete this test.
+        toml = reusable.manifest('\n[platform]\nos = ["windows"]\n')
+        theirs, ours = reusable.Plan("typescript", toml), AuthorPlan("typescript", toml)
+        self.addCleanup(theirs.close)
+        self.addCleanup(ours.close)
+        self.assertEqual([l["target"] for l in theirs.legs], ["noarch"])
+        self.assertEqual([l["target"] for l in ours.legs], ["windows-x64"])
 
     def test_every_scenario_plans_the_same_legs(self):
         for language, toml in self.SCENARIOS:
