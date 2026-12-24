@@ -209,17 +209,26 @@ class PlanTests(unittest.TestCase):
         p = self.plan("rust", manifest('\n[platform]\nos = ["solaris"]\n'), tag="v9.9.9")
         self.assertRefused(p, "solaris", "does not match plugin.toml")
 
-    # ── interpreted code: one noarch leg, whatever os says ───────────────────
+    # ── interpreted code: one noarch leg, unless os leaves a system out ──────
 
-    def test_noarch_with_an_os_set_is_still_one_noarch_leg(self):
+    def test_interpreted_code_that_leaves_a_system_out_gets_a_leg_for_each_it_names(self):
         noarch = {"target": "noarch", "runner": "ubuntu-24.04"}
+        linux = {"runner": "ubuntu-24.04"}  # nothing is compiled, so every leg is packed there
         for language in ("typescript", "python"):
-            for platform in ('["windows"]', '["linux", "macos"]', '["solaris"]', '"windows"'):
+            for platform, want in (
+                ('["windows"]', [{**WINDOWS, **linux}]),
+                ('["macos", "linux"]', [LINUX, {**MACOS, **linux}]),
+                ('["macos", "windows", "linux"]', [noarch]),
+                ("[]", [noarch]),
+            ):
                 with self.subTest(language=language, os=platform):
-                    toml = manifest(f"\n[platform]\nos = {platform}\n")
-                    p = self.plan(language, toml)
-                    self.assertPlans(p, [noarch])
+                    p = self.plan(language, manifest(f"\n[platform]\nos = {platform}\n"))
+                    self.assertPlans(p, want)
                     self.assertEqual(p.legs[0]["language"], language)
+            for platform in ('["solaris"]', '"windows"'):
+                with self.subTest(language=language, os=platform):
+                    p = self.plan(language, manifest(f"\n[platform]\nos = {platform}\n"))
+                    self.assertRefused(p, "[platform].os")
 
     def test_noarch_with_no_platform_is_one_noarch_leg(self):
         noarch = {"target": "noarch", "runner": "ubuntu-24.04"}

@@ -201,18 +201,10 @@ class AgreesWithTheReusableWorkflow(unittest.TestCase):
         ("rust", reusable.manifest('\n[platform]\nos = ["windows"]\narch = ["aarch64"]\n')),
         ("rust", reusable.manifest("\n[platform]\nos = []\n")),
         ("typescript", reusable.manifest()),
+        ("typescript", reusable.manifest('\n[platform]\nos = ["windows"]\n')),
+        ("python", reusable.manifest('\n[platform]\nos = ["linux", "macos"]\n')),
         ("python", reusable.manifest()),
     ]
-
-    def test_a_script_plugin_that_leaves_a_system_out_is_where_they_differ(self):
-        # The reusable workflow still packs `noarch`. When it follows `os` too, this
-        # fails: move the case into SCENARIOS and delete this test.
-        toml = reusable.manifest('\n[platform]\nos = ["windows"]\n')
-        theirs, ours = reusable.Plan("typescript", toml), AuthorPlan("typescript", toml)
-        self.addCleanup(theirs.close)
-        self.addCleanup(ours.close)
-        self.assertEqual([l["target"] for l in theirs.legs], ["noarch"])
-        self.assertEqual([l["target"] for l in ours.legs], ["windows-x64"])
 
     def test_every_scenario_plans_the_same_legs(self):
         for language, toml in self.SCENARIOS:
