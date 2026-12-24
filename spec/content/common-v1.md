@@ -279,12 +279,14 @@ declares no credits in a shape this section names.** The shapes:
 | `command`, `animset` | `[]` |
 
 **An author's name out of a VRM.** Spaces around it are dropped; nothing else
-is changed. It is missing when nothing is left, when it holds a control or a
-bidirectional formatting character, or when it is longer than 128 characters.
+is changed. It is missing when nothing visible is left (only spaces and
+format characters such as U+200B), when it holds a control or a bidirectional
+formatting character, or when it is longer than 128 characters. A joiner inside
+a visible name stays, some scripts need it.
 Two equal names are one row, the first. When the licence asks for a credit
 (`credit_required: true`) and a name is missing, no author is named at all, or
-there are more than 32, the version is held for a moderator instead of being
-listed without them. When it does not, missing names are left out and the
+there are more than 32, the version is held for a moderator
+(`F_CONTENT_CREDIT_MISSING`) instead of being listed without them. When it does not, missing names are left out and the
 first 32 are listed.
 
 **`credits` may change under the same `version`.** It is derived from the
@@ -452,6 +454,12 @@ and character that pins that version from their indexes too, and repeats
 until nothing listed pins anything unlisted. A dropped dependant is not
 withdrawn: it gets no row (§6.4 is for a member that was WITHDRAWN), an
 installed copy is untouched, and it is listed again when its pins are.
+
+**Not in force in the plugins service yet** (found 2026-12-25): it does not
+record which characters require a model, so a character stays listed, with her
+picture, when her model is withdrawn. Until it does, whoever withdraws a model
+withdraws those characters too, and a client must stand a listed character whose
+model is gone (`requires-unavailable`).
 
 A served set that breaks this is a publisher defect, **`pin-unlisted`**
 (scenarios `pins-*`). A `game-integration` member is outside the rule until
