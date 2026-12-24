@@ -28,7 +28,7 @@ impl Default for TelegramBotPlugin {
     fn default() -> Self {
         Self {
             config: Arc::new(RwLock::new(BotConfig::default())),
-            state: Arc::new(RwLock::new(BotState::load(&BotState::state_file_path()))),
+            state: Arc::new(RwLock::new(BotState::at_start())),
             // `discover()`: $ASTRA_PLUGIN_DIR/locales when the daemon sets it,
             // else ./locales. The bare path worked only because the daemon
             // happens to spawn a plugin with its install directory as the cwd.
@@ -163,7 +163,16 @@ impl PluginCapability for TelegramBotPlugin {
     /// its schema's defaults and then asks.
     async fn health_check(&self) -> (bool, String) {
         if self.telegram.lock().await.is_some() {
-            let bridged = self.state.read().await.conversations.len();
+            let (bridged, owned) = {
+                let state = self.state.read().await;
+                (state.conversations.len(), state.owner_user_id.is_some())
+            };
+            if !owned && self.config.read().await.allowlist().is_empty() {
+                return (
+                    true,
+                    "ok - nobody may use the bot yet: write to it and follow its answer".into(),
+                );
+            }
             return if bridged > 0 {
                 (true, format!("ok - bridged to {bridged} conversation(s)"))
             } else {

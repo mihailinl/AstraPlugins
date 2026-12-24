@@ -15,13 +15,11 @@ command; `/clear` starts over where you already are. **However it was opened,
 the first message written in it becomes its name** — the same name the
 conversation gets in Astra.
 
-## If you ever passed on this plugin's log
+## Two things to check after updating
 
-Fixed since 0.6.2.
-
-- **English.** After a network error, versions 0.2.0 to 0.6.1 could write the bot's token into the plugin's log. Since 0.6.0 this could also happen to a proxy password that was typed into the address field. Both are fixed. If you gave such a log to somebody or attached it to a report, make a new token with [@BotFather](https://t.me/BotFather) and change that password. If your logs never left your computer, there is nothing to do.
-- **Русский.** После сбоя сети версии с 0.2.0 по 0.6.1 могли записать ключ бота в журнал плагина. С версии 0.6.0 туда мог попасть и пароль прокси, если его вписали в поле адреса. Это исправлено. Если вы кому-то передавали такой журнал или прикладывали его к сообщению об ошибке, получите новый ключ у [@BotFather](https://t.me/BotFather) и смените этот пароль. Если журналы не покидали ваш компьютер, делать ничего не нужно.
-- **Українська.** Після збою мережі версії з 0.2.0 до 0.6.1 могли записати ключ бота в журнал плагіна. З версії 0.6.0 туди міг потрапити й пароль проксі, якщо його вписали в поле адреси. Це виправлено. Якщо ви комусь передавали такий журнал або додавали його до повідомлення про помилку, отримайте новий ключ у [@BotFather](https://t.me/BotFather) і змініть цей пароль. Якщо журнали не залишали ваш комп'ютер, нічого робити не потрібно.
+- **English.** *The owner:* an update to 0.6.3 or earlier could make the bot forget its owner. This concerns you if "Allowed users" is empty in the plugin's settings. Write to your bot; if it does not answer as usual, do what its answer says. *The log:* after a network error, versions 0.2.0 to 0.6.1 could write the bot's token into the plugin's log, and since 0.6.0 a proxy password typed into the address field. If you gave such a log to somebody, make a new token with [@BotFather](https://t.me/BotFather) and change that password.
+- **Русский.** *Владелец:* обновление до 0.6.3 или более ранней версии могло стереть у бота память о владельце. Это касается вас, если в настройках плагина поле «Разрешённые пользователи» пустое. Напишите своему боту; если он отвечает не как обычно, сделайте, что сказано в его ответе. *Журнал:* после сбоя сети версии с 0.2.0 по 0.6.1 могли записать в журнал плагина ключ бота, а с версии 0.6.0 и пароль прокси, вписанный в поле адреса. Если вы кому-то передавали такой журнал, получите новый ключ у [@BotFather](https://t.me/BotFather) и смените этот пароль.
+- **Українська.** *Власник:* оновлення до 0.6.3 або ранішої версії могло стерти в бота пам'ять про власника. Це стосується вас, якщо в налаштуваннях плагіна поле «Allowed users» порожнє. Напишіть своєму боту; якщо він відповідає не так, як завжди, зробіть те, що сказано в його відповіді. *Журнал:* після збою мережі версії з 0.2.0 до 0.6.1 могли записати в журнал плагіна ключ бота, а з версії 0.6.0 і пароль проксі, вписаний у поле адреси. Якщо ви комусь передавали такий журнал, отримайте новий ключ у [@BotFather](https://t.me/BotFather) і змініть цей пароль.
 
 ## What it does
 
@@ -144,11 +142,14 @@ longer be what keeps strangers out. Exactly one of two gates is in force:
   dropped (and then taken by somebody else); bots like @userinfobot show yours. A
   group's id (negative, `-100…`) is not a user and matches nobody. This is the setting to use if more than one person should reach
   your Astra, or if you want to be explicit about who does.
-- **The person who first talked to the bot, when you leave it empty.** One
-  Telegram account, learned from the first message and remembered in
-  `state.json`; every other account is ignored wherever it writes. Version 0.2
-  bound itself to the first *chat* for the same reason — this keeps that
-  protection while letting you have as many chats as you like.
+- **The bot's owner, when you leave it empty.** A bot that already answers you
+  goes on answering you alone: the owner is remembered in `state.json`, and an
+  update takes that file along.
+
+**A new bot answers nobody until you say who you are.** Write to it once: it
+answers with a number. Put that number into *Allowed users* in the plugin's
+settings and save; from then on it is yours. Only somebody at your computer can
+do that, so finding the bot in Telegram gives a stranger nothing.
 
 **Letting people in from Telegram.** Whoever manages the bot — the owner it bound
 itself to, or, when *Allowed users* is set, the people it names — can change who
@@ -174,14 +175,7 @@ Astra too old to open a conversation for the plugin, guests are refused rather
 than put into the plugin's one shared thread, which is the owner's.
 
 If `state.json` ever cannot be read, it is kept as `state.json.broken` and the bot
-stops learning an owner: it answers only *Allowed users* until you set it (or
-delete the file on purpose to let the next person who writes become the owner
-again). It is written beside itself and renamed into place, so a full disk or a
-crash leaves the last good file.
-
-So installing this version cannot widen who can reach your Astra, and updating
-from 0.2 does not either: an install that was bound to one chat keeps that chat
-as the gate until it has learned whose it is.
+answers only *Allowed users* until you set it.
 
 A message with no sender (a service message) names no account to compare, and
 is ignored. Without an allowlist, a message Telegram sends in somebody's stead —
@@ -211,12 +205,12 @@ beside the plugin binary in Astra's plugin directory.
 | Setting | Required | Meaning |
 |---|---|---|
 | Bot Token | yes | The token from @BotFather |
-| Allowed users | no — read *Who can talk to it* above | Comma-separated Telegram usernames and/or numeric user ids permitted to use the bot, in any chat. Empty means the one account that first talked to it |
+| Allowed users | no — read *Who can talk to it* above | Comma-separated Telegram usernames and/or numeric user ids permitted to use the bot, in any chat. Empty means its owner alone, and a new bot has none yet: write to it and it tells you what to put here |
 | Allow `/screenshot` | no, **off by default** | Whether `/screenshot` works at all. Windows only. Read the section below before turning it on |
 | Proxy | no (under *Advanced*) | Reach Telegram through a proxy where it is blocked or slow: `socks5h://host:port` (the proxy also resolves `api.telegram.org`), `socks5://`, `http://` or `https://`. Empty = direct |
 | Proxy username / password | no | Only when the proxy asks for a login. They sit beside the address, never inside it, so the password is masked like the token |
 
-**Every request goes through the proxy** — the long poll, every message, the screenshot upload: one HTTP client serves them all. **A proxy that cannot be read stops the bot** instead of connecting directly, and the plugin's log says why; whoever set a proxy did so because the direct route fails or must not be used. **MTProto proxies cannot be used**: they carry the Telegram apps' own protocol, and a bot talks to Telegram over HTTPS (the Bot API), which an MTProto proxy does not carry. An `mtproto://` or `tg://proxy` link is refused with that sentence.
+**Every request goes through the proxy** — the long poll, every message, the screenshot upload: one HTTP client serves them all. **A proxy that cannot be read stops the bot** instead of connecting directly, and the plugin's log says why. **MTProto proxies cannot be used** (`mtproto://`, `tg://proxy`): they work for the Telegram apps, not for bots.
 
 ## `/screenshot`, why it is off, and why it is Windows only
 

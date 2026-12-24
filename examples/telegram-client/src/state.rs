@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -142,6 +142,43 @@ fn is_zero(id: &i64) -> bool {
     *id == 0
 }
 
+/// Where the version before this one kept `path`: the same place in `<plugin folder>.old`.
+fn previous_version_of(path: &Path) -> Option<PathBuf> {
+    let bin = path.parent()?;
+    let install = bin.parent()?;
+    let mut old = install.file_name()?.to_os_string();
+    old.push(".old");
+    Some(
+        install
+            .with_file_name(old)
+            .join(bin.file_name()?)
+            .join(path.file_name()?),
+    )
+}
+
+/// Take the previous version's state over, unless this version already has its own.
+///
+/// A file that is there and cannot be taken over is marked as such (`owner_lost`): there WAS an
+/// owner, and nobody knows who.
+fn carry_over(previous: &Path, path: &Path) {
+    if path.symlink_metadata().is_ok() || previous.symlink_metadata().is_err() {
+        return;
+    }
+    let next = path.with_extension("json.carried");
+    let taken = std::fs::copy(previous, &next).and_then(|_| std::fs::rename(&next, path));
+    if let Err(e) = taken {
+        warn!(
+            "Could not take over the previous version's state ({e}); no owner is learned until Allowed users is set"
+        );
+        let _ = std::fs::remove_file(&next);
+        BotState {
+            owner_lost: true,
+            ..BotState::default()
+        }
+        .save(path);
+    }
+}
+
 impl BotState {
     /// Path to the state file (next to the executable).
     pub fn state_file_path() -> PathBuf {
@@ -150,6 +187,21 @@ impl BotState {
             .and_then(|p| p.parent().map(|p| p.to_path_buf()))
             .unwrap_or_else(|| PathBuf::from("."));
         exe_dir.join("state.json")
+    }
+
+    /// The state this plugin starts with, the previous version's included.
+    ///
+    /// **An update replaces the plugin's folder, and this file is in it.** Astra carries over only
+    /// its own `config.json` and `state.json` from the top of the folder, so up to 0.6.3 every
+    /// update forgot the owner, the guests and the chats. While the new
+    /// version starts, Astra still holds the old folder beside it as `<id>.old` (it is what a failed
+    /// start goes back to) and deletes it once the plugin has registered. So this runs before that.
+    pub fn at_start() -> Self {
+        let path = Self::state_file_path();
+        if let Some(previous) = previous_version_of(&path) {
+            carry_over(&previous, &path);
+        }
+        Self::load(&path)
     }
 
     /// Load state from disk, or return default.
@@ -161,7 +213,7 @@ impl BotState {
     /// way to 0.2 — the ids in it were never real, because the calls that minted
     /// them were refused — and serde ignores the field this build no longer
     /// knows.)
-    pub fn load(path: &std::path::Path) -> Self {
+    pub fn load(path: &Path) -> Self {
         let mut state = match std::fs::read_to_string(path) {
             Ok(data) => match serde_json::from_str::<BotState>(&data) {
                 Ok(state) => state,
@@ -215,7 +267,7 @@ impl BotState {
     /// Written beside the file and renamed over it, so a full disk or a crash mid-write leaves
     /// the last good file rather than an empty one — an empty file is a bot that has forgotten
     /// its owner. `false` when nothing was written.
-    pub fn save(&self, path: &std::path::Path) -> bool {
+    pub fn save(&self, path: &Path) -> bool {
         let data = serde_json::to_string_pretty(self).unwrap_or_default();
         // A name of its own per write: two saves at once (the tests run in parallel) must not
         // rename each other's half-written file.
@@ -363,6 +415,77 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).expect("a temp directory");
         dir.join("state.json")
+    }
+
+    /// An install folder and the one before it, as Astra lays them out during an update.
+    fn update(name: &str, before: Option<&str>) -> (PathBuf, PathBuf) {
+        let plugins = scratch(name).with_file_name("plugins");
+        let _ = std::fs::remove_dir_all(&plugins);
+        let path = plugins.join("telegram-client/bin/state.json");
+        let previous = plugins.join("telegram-client.old/bin/state.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if let Some(text) = before {
+            std::fs::create_dir_all(previous.parent().unwrap()).unwrap();
+            std::fs::write(&previous, text).unwrap();
+        }
+        (path, previous)
+    }
+
+    /// Up to 0.6.3 the bot came up without an owner after every update.
+    #[test]
+    fn an_update_keeps_the_owner_the_guests_and_the_chats() {
+        let mut before = BotState {
+            owner_user_id: Some(42),
+            chat_id: 42,
+            ..BotState::default()
+        };
+        before
+            .conversations
+            .insert("42".into(), "a-conversation".into());
+        before
+            .guests
+            .push(Guest::new(Entry::Id(7), 42, Some("Owner")));
+        let (path, previous) = update("update", Some(&serde_json::to_string(&before).unwrap()));
+        assert_eq!(previous_version_of(&path).as_ref(), Some(&previous));
+
+        carry_over(&previous, &path);
+        let after = BotState::load(&path);
+        assert_eq!(after.owner_user_id, Some(42));
+        assert_eq!(after.conversations, before.conversations);
+        assert_eq!(after.guests.len(), 1);
+        assert!(
+            previous.exists(),
+            "a failed start goes back to the old folder as it was"
+        );
+    }
+
+    #[test]
+    fn what_this_version_already_has_is_never_replaced() {
+        let (path, previous) = update("own", Some(r#"{"owner_user_id": 1}"#));
+        std::fs::write(&path, r#"{"owner_user_id": 2}"#).unwrap();
+        carry_over(&previous, &path);
+        assert_eq!(BotState::load(&path).owner_user_id, Some(2));
+    }
+
+    #[test]
+    fn a_first_install_has_nothing_to_take_over() {
+        let (path, previous) = update("first", None);
+        carry_over(&previous, &path);
+        assert!(!path.exists());
+        assert!(!BotState::load(&path).owner_lost);
+    }
+
+    /// There was an owner and nobody can say who: nobody may become one by writing first.
+    #[test]
+    fn a_state_that_cannot_be_taken_over_closes_the_bot() {
+        let (path, previous) = update("unreadable", None);
+        std::fs::create_dir_all(&previous).unwrap(); // a folder where the file should be
+        carry_over(&previous, &path);
+        assert!(BotState::load(&path).owner_lost);
+
+        let (path, previous) = update("broken", Some("{"));
+        carry_over(&previous, &path);
+        assert!(BotState::load(&path).owner_lost);
     }
 
     /// An install that was bound to one chat keeps its conversation, and its
