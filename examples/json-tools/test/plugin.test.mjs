@@ -200,7 +200,7 @@ test("a daemon that refuses fire_trigger does not swallow the parse error", asyn
 
   const res = await h.callTool("json_format", { json: "{oops" });
   assert.equal(res.success, false);
-  assert.match(res.error, /permission denied/);
+  assert.match(res.error, /not valid JSON/);
 });
 
 test("no config the daemon can deliver crashes this plugin", async () => {
