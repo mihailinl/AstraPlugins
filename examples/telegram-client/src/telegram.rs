@@ -84,6 +84,10 @@ impl Refusal {
             },
             // frankenstein has already taken the URL, and so the token, off this one.
             frankenstein::Error::HttpReqwest(error) => Self::Hiccup(transport_why(error)),
+            // Its text would quote the whole answer, and an answer to a send holds the message.
+            frankenstein::Error::JsonDecode { source, .. } => {
+                Self::Hiccup(format!("Telegram's answer could not be read: {source}"))
+            }
             other => Self::Hiccup(other.to_string()),
         }
     }
@@ -763,6 +767,23 @@ mod tests {
             println!("{what}:\n  {}\n  {}", texts[0], texts[3]);
             assert_no_secret(&texts);
         }
+    }
+
+    /// Telegram answers a send with the message it sent, and that is somebody's conversation.
+    #[tokio::test]
+    async fn an_unreadable_answer_is_not_quoted() {
+        const ANSWER: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 38\r\nConnection: close\r\n\r\n{\"ok\":true,\"result\":{\"text\":\"private\"}}";
+        let port = port_answering(Some(ANSWER)).await;
+        let api = TelegramApi::at(&format!("http://127.0.0.1:{port}/bot"), FAKE_TOKEN, None);
+        let refusal = api
+            .unwrap()
+            .send(ChatKey::new(1, None), "hi")
+            .await
+            .map(|_| ())
+            .expect_err("the send");
+        let text = format!("{refusal} {refusal:?}");
+        assert!(text.contains("could not be read"), "{text}");
+        assert!(!text.contains("private"), "{text}");
     }
 
     /// The same through a proxy that wants a login: closed, refusing, and answering rubbish.
