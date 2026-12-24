@@ -38,8 +38,10 @@ pub enum ProxyError {
     LoginWithoutAddress,
     /// A password with no username.
     PasswordWithoutUsername,
-    /// Not `scheme://host:port`.
-    NotAnAddress(String),
+    /// Not `scheme://host:port`. **What was typed is not kept**: an address that cannot be read
+    /// is often one with the login in it (`user:pass@host:1080`, `host:1080:user:pass`), and
+    /// this error is written into the log.
+    NotAnAddress,
     /// A scheme this bot cannot use — `mtproto`/`tg` among them.
     Scheme(String),
     /// `user:pass@` inside the address.
@@ -60,9 +62,9 @@ impl fmt::Display for ProxyError {
             Self::PasswordWithoutUsername => {
                 write!(f, "a proxy password is set without a username")
             }
-            Self::NotAnAddress(url) => write!(
+            Self::NotAnAddress => write!(
                 f,
-                "proxy '{url}' must be exactly scheme://host:port, for example socks5h://127.0.0.1:1080"
+                "the proxy address must be exactly scheme://host:port, for example socks5h://127.0.0.1:1080"
             ),
             Self::Scheme(scheme) => write!(
                 f,
@@ -89,8 +91,7 @@ impl ProxySettings<'_> {
             return Ok(None);
         };
         // `Proxy::all` only fails on a URL it cannot parse, and `address` has parsed it already.
-        let proxy =
-            Proxy::all(url.as_str()).map_err(|_| ProxyError::NotAnAddress(url.to_string()))?;
+        let proxy = Proxy::all(url.as_str()).map_err(|_| ProxyError::NotAnAddress)?;
         let username = self.username.trim();
         Ok(Some(if username.is_empty() {
             proxy
@@ -115,13 +116,21 @@ impl ProxySettings<'_> {
             return Err(ProxyError::PasswordWithoutUsername);
         }
         let Some((scheme, _)) = url.split_once("://") else {
-            return Err(ProxyError::NotAnAddress(url.to_string()));
+            return Err(ProxyError::NotAnAddress);
         };
+        // The scheme is quoted back below, so it has to be one in shape: in
+        // `user:pass@socks5://host` everything before `://` holds the password.
+        if !scheme
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b))
+        {
+            return Err(ProxyError::NotAnAddress);
+        }
         let scheme = scheme.to_ascii_lowercase();
         if !SCHEMES.contains(&scheme.as_str()) {
             return Err(ProxyError::Scheme(scheme));
         }
-        let parsed = Url::parse(url).map_err(|_| ProxyError::NotAnAddress(url.to_string()))?;
+        let parsed = Url::parse(url).map_err(|_| ProxyError::NotAnAddress)?;
         if !parsed.username().is_empty() || parsed.password().is_some() {
             return Err(ProxyError::LoginInAddress);
         }
@@ -129,7 +138,7 @@ impl ProxySettings<'_> {
             && parsed.query().is_none()
             && parsed.fragment().is_none();
         if !bare || parsed.host_str().is_none_or(str::is_empty) {
-            return Err(ProxyError::NotAnAddress(url.to_string()));
+            return Err(ProxyError::NotAnAddress);
         }
         // `Url` drops a port that is the scheme's default, so it is read from what was typed:
         // after the host (after `]` for an IPv6 literal, whose own colons are not a port).
@@ -237,6 +246,25 @@ mod tests {
                 .unwrap_err(),
             ProxyError::PasswordWithoutUsername
         );
+    }
+
+    /// The refusal is logged, so it must not quote a password that was typed into the address.
+    #[test]
+    fn a_refused_address_never_repeats_a_password_typed_into_it() {
+        const FAKE: &str = "not-a-real-proxy-password";
+        for url in [
+            format!("user:{FAKE}@host:1080"),
+            format!("socks5://host:1080:user:{FAKE}"),
+            format!("socks5://user:{FAKE}#x@host:1080"),
+            format!("socks5://user:{FAKE}"),
+            format!("user:{FAKE}@socks5://host:1080"),
+            format!("socks5://user:{FAKE}@host:1080"),
+            format!("socks5://host:1080/{FAKE}"),
+        ] {
+            let err = settings(&url, "", "").proxy().unwrap_err();
+            let shown = format!("{err} {err:?}");
+            assert!(!shown.contains(FAKE), "{url}: {shown}");
+        }
     }
 
     /// The address a test accepted is the one the client will use, not a rewrite of it.
