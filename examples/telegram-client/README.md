@@ -315,7 +315,13 @@ installing the packages, and that is a later version.
 
 ## Changes
 
-**0.6.2** — A network error no longer writes the bot's token into the plugin's log. If you shared such a log, make a new token with [@BotFather](https://t.me/BotFather). A proxy address that cannot be read is no longer repeated in the log either: if you typed the proxy login into the address and shared that log, change the proxy password.
+**0.6.2** — Please read this if you ever passed on this plugin's log.
+
+- **English.** After a network error, versions 0.2.0 to 0.6.1 could write the bot's token into the plugin's log. Since 0.6.0 this could also happen to a proxy password that was typed into the address field. Both are fixed. If you gave such a log to somebody or attached it to a report, make a new token with [@BotFather](https://t.me/BotFather) and change that password. If your logs never left your computer, there is nothing to do.
+- **Русский.** После сбоя сети версии с 0.2.0 по 0.6.1 могли записать ключ бота в журнал плагина. С версии 0.6.0 туда мог попасть и пароль прокси, если его вписали в поле адреса. Это исправлено. Если вы кому-то передавали такой журнал или прикладывали его к сообщению об ошибке, получите новый ключ у [@BotFather](https://t.me/BotFather) и смените этот пароль. Если журналы не покидали ваш компьютер, делать ничего не нужно.
+- **Українська.** Після збою мережі версії з 0.2.0 до 0.6.1 могли записати ключ бота в журнал плагіна. З версії 0.6.0 туди міг потрапити й пароль проксі, якщо його вписали в поле адреси. Це виправлено. Якщо ви комусь передавали такий журнал або додавали його до повідомлення про помилку, отримайте новий ключ у [@BotFather](https://t.me/BotFather) і змініть цей пароль. Якщо журнали не залишали ваш комп'ютер, нічого робити не потрібно.
+
+The log also no longer repeats a message when Telegram's answer cannot be read.
 
 ## Build it yourself
 
