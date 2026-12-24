@@ -71,6 +71,11 @@ Tres reglas, todas las cuales aplica el registro al derivar tu listado:
 Los README largos se truncan a 16 KB en un límite de línea, con un enlace
 al resto en GitHub.
 
+`astra-plugin check` avisa de esto antes de publicar. También avisa cuando el
+README, el motivo de un permiso o una etiqueta de ajuste escrita directamente no
+está en inglés, y cuando un permiso declarado parece no usarse. Ninguno de estos
+avisos hace fallar la comprobación.
+
 ## Vincula tu repositorio
 
 [Vincula tu repositorio](../publishing.md#vincula-tu-repositorio).

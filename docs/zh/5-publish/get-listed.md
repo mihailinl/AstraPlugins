@@ -62,6 +62,8 @@ icon.png    icon.webp    icon.svg    icon.jpg    icon.ico
 过长的 README 会在 16 KB 处、按行边界截断，并附带一个指向 GitHub 上
 完整内容的链接。
 
+`astra-plugin check` 会在你发布之前就此发出警告。当 README、权限理由或直接写出的配置标签不是英文，或者声明的权限看起来没有被使用时，它也会警告。这些警告都不会让检查失败。
+
 ## 绑定你的仓库
 
 [绑定你的仓库](../publishing.md#绑定你的仓库)。
