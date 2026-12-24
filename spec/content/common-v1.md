@@ -474,7 +474,8 @@ the other does not have yet.
   integrity.
 - A thumbnail is fetched the same way, by its own sha256 (§3.3). A character's
   and a model's is served only while its version is published, not held and
-  not withdrawn (§3.3.1).
+  not withdrawn (§3.3.1). A character dropped only because of a pin
+  (§3.5) is not served hers either; it is served again when she is listed again.
 
 ## 5. Unknown values in an index (client)
 
