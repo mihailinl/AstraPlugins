@@ -38,10 +38,16 @@ reads to find out how to get the tool.
 - `build` asks git about the plugin's own repository inside a git hook too, and a repository inside
   an ignored folder stays out.
 - A Python module that is left out gets a warning, because a plugin that imports it does not start.
-- `check` refuses a plugin whose `[entry]` starts a script that isn't there, as `build` does since
-  0.6.1. A script that `npm run build` writes is left to `build`.
-- `build` also looks for the start file of `bun`, `deno` and `python3.12`, not only of `node` and
-  `python`.
+- **Private files stay out of `src/` too**, and out of a project without requirements.txt or
+  pyproject.toml, which is packed as it stands: hidden files, and what git ignores when its name is
+  that of a key or password. Until now `build` on the author's own machine packed `src/.env`.
+- `check` refuses a Python plugin whose `[entry]` starts a script that isn't there, as `build` does
+  since 0.6.1. A JavaScript file is left to `build`, which may be what writes it.
+- `[entry] args` are read as Python and Node read them: options and their values are not the script
+  (`--import=./hook.mjs`, `-X dev`, `main.py -m models`), and `python3.12`, `bun` and `deno` count.
+- A folder of code that the plugin imports is packed without an `__init__.py` as well, and what the
+  code of a packed folder names or imports counts too.
+- A warning for a file beside plugin.toml that the code names and the bundle does not hold.
 
 ## [0.6.2] — 2026-12-24
 

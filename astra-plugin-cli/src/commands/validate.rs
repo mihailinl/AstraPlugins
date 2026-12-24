@@ -2183,12 +2183,11 @@ label = "Sink"
         assert_eq!(verdict("start-py-none", main, &[("src/main.py", "")]), Verdict::Fail);
         assert_eq!(verdict("start-mod", module, &[("src/plugin.py", "")]), Verdict::Pass);
         assert_eq!(verdict("start-mod-none", module, &[]), Verdict::Fail);
-        // Somebody else's package, and a script that a build step writes.
+        // Somebody else's package, and a script that `build` may write.
         let uvicorn = "command = \"python\"\nargs = [\"-m\", \"uvicorn\", \"app:app\"]";
         assert_eq!(verdict("start-pkg", uvicorn, &[]), Verdict::Pass);
-        let builds = [("package.json", "{\"scripts\":{\"build\":\"tsc\"}}")];
-        assert_eq!(verdict("start-node", node, &builds), Verdict::Pass);
-        assert_eq!(verdict("start-node-none", node, &[("package.json", "{}")]), Verdict::Fail);
+        assert_eq!(verdict("start-node", node, &[("package.json", "{}")]), Verdict::Pass);
+        assert_eq!(verdict("start-node-none", node, &[]), Verdict::Fail);
     }
 
     /// `check`'s answer for a manifest the reserved keys refuse: an error, the
