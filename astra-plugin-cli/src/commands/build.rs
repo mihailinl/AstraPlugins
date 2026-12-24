@@ -329,7 +329,7 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
     for sub in ["ui", "locales"] {
         let path = dir.join(sub);
         if path.exists() {
-            let hidden = hidden_files(&dir, sub);
+            let hidden = hidden_files(&dir, sub, &[]);
             for (left_out, why) in &hidden {
                 say_left_out(left_out, why);
             }
@@ -360,7 +360,7 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
         } else if path.exists() {
             let private = match root.as_str() {
                 // A bundler wrote it, and it is ignored by git as a rule.
-                "dist" => hidden_files(&dir, &root),
+                "dist" => hidden_files(&dir, &root, &starts),
                 "src" | "." => private_files(&dir, &root, false, &starts),
                 _ => {
                     hprintln!("  Packing {root}/");
@@ -1502,8 +1502,8 @@ fn private_files(
 const HIDDEN: &str = "hidden";
 
 /// Of [`private_files`] the hidden ones alone, for a folder that is packed as somebody made it.
-fn hidden_files(dir: &Path, root: &str) -> BTreeMap<String, &'static str> {
-    let mut hidden = private_files(dir, root, false, &[]);
+fn hidden_files(dir: &Path, root: &str, starts: &[String]) -> BTreeMap<String, &'static str> {
+    let mut hidden = private_files(dir, root, false, starts);
     hidden.retain(|_, why| *why == HIDDEN);
     hidden
 }
@@ -1521,8 +1521,11 @@ fn is_ignored(ignored: &BTreeSet<String>, path: &str) -> bool {
     ignored.contains(path) || ignored.iter().any(|f| f.ends_with('/') && path.starts_with(f.as_str()))
 }
 
-/// Names that usually hold a password or a key. Code is never judged by its name, and `tokens.txt`
-/// or `special_tokens_map.json` is a language model's.
+/// Word lists that come with a speech or language model. `tokens.json` is none: an app keeps its
+/// sign-in there.
+const MODEL_TOKENS: &[&str] = &["tokens.txt", "special_tokens_map.json", "added_tokens.json"];
+
+/// Names that usually hold a password or a key. Code is never judged by its name.
 fn private_name(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
     let is = |ends: &[&str]| ends.iter().any(|e| name.ends_with(e));
@@ -1532,7 +1535,7 @@ fn private_name(path: &str) -> bool {
             || ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"].iter().any(|key| name.starts_with(key))
             || name.starts_with("credentials")
             || name.contains("secret")
-            || (name.contains("token") && !name.contains("tokens") && !name.contains("tokenizer")))
+            || (name.contains("token") && !name.contains("tokenizer") && !MODEL_TOKENS.contains(&&*name)))
 }
 
 fn say_left_out(file: &str, why: &str) {
@@ -2729,7 +2732,7 @@ actions = true
         for name in ["tokens.txt", "special_tokens_map.json", "tokenizer.json", "id_map.json", "token.py", "token.js"] {
             assert!(!private_name(name), "{name}");
         }
-        for name in ["token.json", "id_rsa", "id_ed25519.pub", "my_secret.txt", "Passwords.txt", "a/b.pem"] {
+        for name in ["token.json", "tokens.json", "id_rsa", "id_ed25519.pub", "my_secret.txt", "Passwords.txt", "a/b.pem"] {
             assert!(private_name(name), "{name}");
         }
         for path in ["src/vendor/PIL/.dylibs/libjpeg.dylib", "numpy/.libs/blas.dll", "ui/.vite/manifest.json"] {
