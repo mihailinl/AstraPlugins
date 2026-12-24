@@ -18,11 +18,9 @@ And one **"JSON Transform" action** for the command editor, which does *format*,
 store the result in a variable. Sorting keys is the useful one for commands: two
 documents that differ only in key order stop looking different.
 
-There is also an **"Invalid JSON Detected" trigger** whose payload carries the
-offending text and a source label. Note the honest bit: this trigger is declared
-so a command can subscribe to it, but nothing in this plugin fires it today — a
-command wired to it will never run until some future version does. It is here as
-a worked example of a declared trigger type, not as a working alarm.
+There is also an **"Invalid JSON Detected" trigger** whose payload carries
+the parser's message and which input it was about. It fires when a tool is given
+a document that does not parse and one of your commands listens for it.
 
 ## What it needs
 
@@ -39,7 +37,7 @@ No network, no files outside its own directory, no account.
 |---|---|---|
 | `tools` | Astra's assistant may call the plugin during a conversation | The three `json_*` tools |
 | `actions` | The plugin contributes steps to the command editor | "JSON Transform" |
-| `triggers` | The plugin can start your commands | "Invalid JSON Detected" (declared; see above) |
+| `triggers` | The plugin can start your commands | "Invalid JSON Detected" |
 
 Text you pass to a tool is processed inside the plugin process and returned. It
 is not written to disk and not sent anywhere.
