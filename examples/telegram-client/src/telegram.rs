@@ -82,6 +82,12 @@ impl Refusal {
                 },
                 code => Self::Hiccup(format!("Telegram answered {code}: {}", api.description)),
             },
+            // frankenstein has already taken the URL, and so the token, off this one.
+            frankenstein::Error::HttpReqwest(error) => Self::Hiccup(transport_why(error)),
+            // Its text would quote the whole answer, and an answer to a send holds the message.
+            frankenstein::Error::JsonDecode { source, .. } => {
+                Self::Hiccup(format!("Telegram's answer could not be read: {source}"))
+            }
             other => Self::Hiccup(other.to_string()),
         }
     }
@@ -122,6 +128,22 @@ impl std::fmt::Display for Refusal {
 
 impl std::error::Error for Refusal {}
 
+/// What may be said about a call that failed on the way: `reqwest`'s own summary and the
+/// chain of causes under it. The summary alone is "error sending request" for a refused
+/// connection, a timeout and an unknown name alike, so the causes are what tell them apart.
+///
+/// **The error must arrive without its URL** (`without_url`): `reqwest` ends its text with
+/// `for url (…)`, and every Bot API URL has the bot's token in it. People attach the plugin's
+/// log to public issues.
+fn transport_why(error: &reqwest::Error) -> String {
+    let mut text = error.to_string();
+    for cause in std::iter::successors(std::error::Error::source(error), |e| e.source()) {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+    }
+    text
+}
+
 /// Thin wrapper over frankenstein's async Bot providing convenience methods.
 ///
 /// It holds **no chat**: every method is told which chat and which thread to
@@ -134,7 +156,9 @@ pub struct TelegramApi {
     /// `getUpdates` is read through this rather than through `bot`. Everything
     /// else — sending, editing, drafts, photos — goes through frankenstein.
     http: reqwest::Client,
-    token: String,
+    /// Where the Bot API is, **with the token in its path** — so no URL built from this may
+    /// reach an error or a log line.
+    api_url: String,
     /// Shared by every chat, so two chats never show a draft under the same id.
     /// Telegram scopes a draft id to a chat, so it need not be global — but a
     /// number that is unique everywhere cannot be confused with another chat's
@@ -147,6 +171,12 @@ impl TelegramApi {
     /// both halves — frankenstein's sends and this file's long poll — so no request can leave
     /// by another route than the one the settings name.
     pub fn new(token: &str, proxy: Option<reqwest::Proxy>) -> anyhow::Result<Self> {
+        Self::at(frankenstein::BASE_API_URL, token, proxy)
+    }
+
+    /// [`new`](Self::new) with the Bot API somewhere else, so a test can point both halves at
+    /// a listener of its own instead of at Telegram.
+    fn at(base_url: &str, token: &str, proxy: Option<reqwest::Proxy>) -> anyhow::Result<Self> {
         // frankenstein's own defaults (`client_reqwest::default_client`); the long poll sets its
         // own, longer, timeout per request.
         let mut builder = reqwest::Client::builder()
@@ -156,13 +186,14 @@ impl TelegramApi {
             builder = builder.proxy(proxy);
         }
         let http = builder.build()?;
+        let api_url = format!("{base_url}{token}");
         Ok(Self {
             bot: Bot::builder()
-                .api_url(format!("{}{token}", frankenstein::BASE_API_URL))
+                .api_url(api_url.clone())
                 .client(http.clone())
                 .build(),
             http,
-            token: token.to_string(),
+            api_url,
             draft_seq: AtomicI32::new(0),
         })
     }
@@ -375,10 +406,7 @@ impl TelegramApi {
     ) -> anyhow::Result<(i64, Vec<Incoming>)> {
         let response = self
             .http
-            .post(format!(
-                "https://api.telegram.org/bot{}/getUpdates",
-                self.token
-            ))
+            .post(format!("{}/getUpdates", self.api_url))
             .json(&serde_json::json!({
                 "offset": offset,
                 "timeout": timeout,
@@ -389,12 +417,12 @@ impl TelegramApi {
             .timeout(std::time::Duration::from_secs(u64::from(timeout) + 15))
             .send()
             .await
-            .map_err(|e| anyhow::anyhow!("get_updates: {e}"))?;
+            .map_err(|e| anyhow::anyhow!("get_updates: {}", transport_why(&e.without_url())))?;
 
-        let envelope: GetUpdates = response
-            .json()
-            .await
-            .map_err(|e| anyhow::anyhow!("get_updates: reading the envelope: {e}"))?;
+        let envelope: GetUpdates = response.json().await.map_err(|e| {
+            let why = transport_why(&e.without_url());
+            anyhow::anyhow!("get_updates: reading the envelope: {why}")
+        })?;
 
         if !envelope.ok {
             let described = envelope.description.unwrap_or_else(|| "no reason".into());
@@ -649,6 +677,163 @@ mod tests {
 
         let greetings = greetings.lock().unwrap().clone();
         assert_eq!(greetings, vec![5, 5], "one SOCKS5 greeting from the poll and one from the send");
+    }
+
+    /// Shaped like a bot token and belonging to nobody, so a test can look for it.
+    const FAKE_TOKEN: &str = "123456:NOT-A-REAL-TOKEN-do-not-log-me";
+    const FAKE_PASSWORD: &str = "not-a-real-proxy-password";
+
+    /// A local port that answers every connection with `answer` and hangs up; `None` is a
+    /// port nothing listens on.
+    async fn port_answering(answer: Option<&'static [u8]>) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        if let Some(answer) = answer {
+            tokio::spawn(async move {
+                while let Ok((mut socket, _)) = listener.accept().await {
+                    let mut request = [0u8; 4096];
+                    let _ = socket.read(&mut request).await;
+                    let _ = socket.write_all(answer).await;
+                    let _ = socket.shutdown().await;
+                }
+            });
+        }
+        port
+    }
+
+    /// Every way the bot and the log could write an error out, for every kind of call: the
+    /// long poll, a plain send and the upload.
+    async fn every_error_text(api: &TelegramApi) -> Vec<String> {
+        let chat = ChatKey::new(1, None);
+        let picture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icon.svg");
+
+        let poll = api
+            .poll_updates(0, 0)
+            .await
+            .map(|_| ())
+            .expect_err("the poll");
+        let send = api
+            .send(chat, "hi")
+            .await
+            .map(|_| ())
+            .expect_err("the send");
+        let upload = api
+            .send_photo(chat, &picture, "x")
+            .await
+            .map(|_| ())
+            .expect_err("the upload");
+
+        let mut texts = vec![format!("{poll}"), format!("{poll:#}"), format!("{poll:?}")];
+        for refusal in [send, upload] {
+            texts.extend([
+                format!("{refusal}"),
+                format!("{refusal:#}"),
+                format!("{refusal:?}"),
+            ]);
+        }
+        texts
+    }
+
+    fn assert_no_secret(texts: &[String]) {
+        for text in texts {
+            for secret in [FAKE_TOKEN, "NOT-A-REAL-TOKEN", FAKE_PASSWORD] {
+                assert!(!text.contains(secret), "a secret in an error text: {text}");
+            }
+        }
+    }
+
+    /// The token is part of every Bot API URL, and `reqwest`'s own error text ends in the URL.
+    /// These are the ways a call dies without Telegram having said anything.
+    #[tokio::test]
+    async fn no_transport_error_names_the_token() {
+        let cases: [(&str, Option<&'static [u8]>); 4] = [
+            ("nothing listening", None),
+            ("an answer that is not HTTP", Some(b"rubbish\r\n\r\n")),
+            (
+                "a body that is not JSON",
+                Some(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nrubbish"),
+            ),
+            (
+                "a body cut short",
+                Some(b"HTTP/1.1 200 OK\r\nContent-Length: 70\r\nConnection: close\r\n\r\n{\"ok\":"),
+            ),
+        ];
+        for (what, answer) in cases {
+            let port = port_answering(answer).await;
+            let base = format!("http://127.0.0.1:{port}/bot");
+            let api = TelegramApi::at(&base, FAKE_TOKEN, None).unwrap();
+            let texts = every_error_text(&api).await;
+            println!("{what}:\n  {}\n  {}", texts[0], texts[3]);
+            assert_no_secret(&texts);
+        }
+    }
+
+    /// Telegram answers a send with the message it sent, and that is somebody's conversation.
+    #[tokio::test]
+    async fn an_unreadable_answer_is_not_quoted() {
+        const ANSWER: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 38\r\nConnection: close\r\n\r\n{\"ok\":true,\"result\":{\"text\":\"private\"}}";
+        let port = port_answering(Some(ANSWER)).await;
+        let api = TelegramApi::at(&format!("http://127.0.0.1:{port}/bot"), FAKE_TOKEN, None);
+        let refusal = api
+            .unwrap()
+            .send(ChatKey::new(1, None), "hi")
+            .await
+            .map(|_| ())
+            .expect_err("the send");
+        let text = format!("{refusal} {refusal:?}");
+        assert!(text.contains("could not be read"), "{text}");
+        assert!(!text.contains("private"), "{text}");
+    }
+
+    /// The same through a proxy that wants a login: closed, refusing, and answering rubbish.
+    #[tokio::test]
+    async fn no_proxy_error_names_the_password_or_the_token() {
+        let cases: [(&str, Option<&'static [u8]>); 4] = [
+            ("socks5h", None),
+            ("socks5h", Some(b"\x05\xff")),
+            (
+                "http",
+                Some(b"HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n"),
+            ),
+            ("http", Some(b"rubbish\r\n\r\n")),
+        ];
+        for (scheme, answer) in cases {
+            let url = format!("{scheme}://127.0.0.1:{}", port_answering(answer).await);
+            let settings = crate::proxy::ProxySettings {
+                url: &url,
+                username: "someone",
+                password: FAKE_PASSWORD,
+            };
+            // The real base URL: the listener is the proxy, so nothing leaves this machine.
+            let api = TelegramApi::new(FAKE_TOKEN, settings.proxy().unwrap()).unwrap();
+            let texts = every_error_text(&api).await;
+            println!("{scheme} proxy:\n  {}\n  {}", texts[0], texts[3]);
+            assert_no_secret(&texts);
+        }
+    }
+
+    /// Stripping the URL must not strip the reason: "could not connect", "timed out" and a
+    /// name that does not resolve need different fixes.
+    #[tokio::test]
+    async fn a_failed_call_still_says_why() {
+        let port = port_answering(None).await;
+        let api =
+            TelegramApi::at(&format!("http://127.0.0.1:{port}/bot"), FAKE_TOKEN, None).unwrap();
+        let poll = api
+            .poll_updates(0, 0)
+            .await
+            .map(|_| ())
+            .expect_err("the poll")
+            .to_string();
+        let send = api
+            .send(ChatKey::new(1, None), "hi")
+            .await
+            .expect_err("the send")
+            .to_string();
+        for text in [poll, send] {
+            assert!(text.to_lowercase().contains("refused"), "{text}");
+        }
     }
 
     /// Zero is not a draft id, and a counter that runs long enough reaches it.
