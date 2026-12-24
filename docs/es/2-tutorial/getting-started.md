@@ -15,17 +15,17 @@ el build está en rojo antes de que lo leas.
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/astra-plugin-0.6.2-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.3/astra-plugin-0.6.3-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.3/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.6.2-linux-x64-musl.tar.gz
-./astra-plugin-0.6.2-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.3-linux-x64-musl.tar.gz
+./astra-plugin-0.6.3-linux-x64-musl/astra-plugin --version
 ```
 
 Pon el `astra-plugin` extraído en algún lugar de tu `PATH`, como
 `~/.local/bin`. Toma el archivo **musl** en cualquier Linux — el de gnu
 necesita glibc 2.39 o más nuevo, que Ubuntu 22.04, Debian 12 y RHEL 9 no
-tienen. En Windows toma `astra-plugin-0.6.2-windows-x64.zip`.
+tienen. En Windows toma `astra-plugin-0.6.3-windows-x64.zip`.
 `--ignore-missing` importa: `SHA256SUMS.txt` lista los cuatro archivos, y
 sin él `sha256sum` sale con 1 por los tres que no descargaste.
 
@@ -34,7 +34,7 @@ sin él `sha256sum` sale con 1 por los tres que no descargaste.
 astra-plugin <version>
 ```
 
-Un binario `0.6.2` descargado imprime `astra-plugin 0.6.2`.
+Un binario `0.6.3` descargado imprime `astra-plugin 0.6.3`.
 
 **O compila desde el código fuente** — la vía en ARM Linux y Macs con Intel, donde
 todavía no hay archivo. Tarda unos minutos:
