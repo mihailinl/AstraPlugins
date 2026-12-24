@@ -28,6 +28,23 @@ and `cli-v0.2.1` was pushed 47 minutes later, on 2026-08-15; the paragraph was
 not part of either commit and stayed false for eight days, in the file an author
 reads to find out how to get the tool.
 
+## [0.6.1] — unreleased
+
+### Added
+
+- `astra-plugin check` and `publish --dry-run` say, before you publish, three things nothing
+  else did. They are registry warnings: none fails a run, `--strict` included, and `build`
+  does not look.
+  - `README.md` is longer than the 16,384 bytes the catalogue keeps, so its end would not be
+    shown in Astra.
+  - Text every user sees as written is not in English: the whole `README.md`, a
+    `[permissions]` reason, or a literal `title` / `description` in the config schema.
+  - A declared permission looks unused: nothing in the plugin's sources mentions the call it
+    is for. It stays silent when it cannot read all of the code, and for `subscribe_events`,
+    `client` and `dom_access`.
+
+  In `--json` they are under `registry` with `refusal: false`.
+
 ## [0.6.0] — 2026-12-22
 
 ### Compatibility changes — read before upgrading a script

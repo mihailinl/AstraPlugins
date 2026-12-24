@@ -626,7 +626,7 @@ fn is_latin_letter(c: char) -> bool {
 /// all of them, so the fraction stays meaningful and the no-letters message is
 /// reserved for the case it describes: a description made of digits, emoji and
 /// punctuation.
-fn latin_fraction(text: &str) -> (usize, usize) {
+pub(crate) fn latin_fraction(text: &str) -> (usize, usize) {
     let letters = text.chars().filter(|c| c.is_alphabetic()).count();
     let latin = text.chars().filter(|c| is_latin_letter(*c)).count();
     (latin, letters)
@@ -642,7 +642,7 @@ fn latin_fraction(text: &str) -> (usize, usize) {
 /// is one people route around.
 const LATIN_FLOOR: f64 = 0.60;
 
-fn is_latin_script(text: &str) -> bool {
+pub(crate) fn is_latin_script(text: &str) -> bool {
     let (latin, letters) = latin_fraction(text);
     letters > 0 && (latin as f64 / letters as f64) >= LATIN_FLOOR
 }

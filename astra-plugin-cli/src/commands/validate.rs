@@ -13,6 +13,9 @@
 //!   else's rule, about somebody else's repository, and the three above cannot
 //!   express it.
 //!
+//! `commands::author_warnings` reports through the same class what an author
+//! should hear before publishing and nothing refuses over.
+//!
 //! # Why the fourth one had to exist
 //!
 //! An error says *the daemon refuses this*, and the daemon does not: a plugin
@@ -195,6 +198,7 @@ pub fn run_full(opts: CheckOptions<'_>) -> Result<Verdict> {
     check_dependencies(&manifest, &mut report);
     check_call_timeout(&manifest, &mut report);
     check_registry_ids(&manifest, &mut report);
+    check_for_the_author(dir, &manifest, &mut report);
     let binding = check_binding(dir, opts.tag, &mut report)?;
 
     check_versions_agree(dir, &manifest.plugin.version, &mut report.warnings);
@@ -404,7 +408,9 @@ struct Report {
 /// vocabulary of codes so that the author can search for the same word twice.
 struct RegistryFinding {
     /// The registry's code — `bot/lib/codes.mjs` and `docs/BOT-CHECKS.md` over
-    /// there carry the same one, with the remedy.
+    /// there carry the same one, with the remedy. The `W_` codes of
+    /// `commands::author_warnings` are this tool's own: the registry says
+    /// nothing about what they find.
     code: &'static str,
     /// True when ingest would reject the listing outright.
     refusal: bool,
@@ -1203,6 +1209,14 @@ fn check_registry_ids(m: &PluginManifest, report: &mut Report) {
             });
             break;
         }
+    }
+}
+
+/// Things to hear before publishing that no gate refuses over: see
+/// [`crate::commands::author_warnings`]. Not in [`errors_only`].
+fn check_for_the_author(dir: &Path, m: &PluginManifest, report: &mut Report) {
+    for (code, message) in crate::commands::author_warnings::findings(dir, m) {
+        report.registry.push(RegistryFinding { code, refusal: false, message });
     }
 }
 

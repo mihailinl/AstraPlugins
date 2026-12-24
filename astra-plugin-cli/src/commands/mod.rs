@@ -1,3 +1,4 @@
+pub mod author_warnings;
 pub mod build;
 pub mod create;
 pub mod dev;
