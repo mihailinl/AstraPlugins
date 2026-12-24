@@ -274,7 +274,7 @@ declares no credits in a shape this section names.** The shapes:
 
 | kind | the publisher emits |
 |---|---|
-| `character` | when `astrachar.json` carries a `credits` object (astra-companion `docs/character-files.md` §2: `{author, license, url, notes}`) whose `author` is a string of 1–128 characters: **exactly one row**, `{"name": <author>, "role": "author", "url": <url>}`, where `url` is the object's `url` when it is an `https://` URL the schema accepts and `null` otherwise. In every other case — no `credits`, `credits` not an object, no `author`, an empty or over-long one — `[]`. A VRM among her own parts adds its authors after that row, as for a `model`. The authors of the model she `requires` are NOT copied: they stand on that model's entry, and whoever shows her card reads them there. While she is listed, so is that model (§3.5) |
+| `character` | when `astrachar.json` carries a `credits` object (astra-companion `docs/character-files.md` §2: `{author, license, url, notes}`) whose `author` is a string of 1–128 characters: **exactly one row**, `{"name": <author>, "role": "author", "url": <url>}`, where `url` is the object's `url` when it is an `https://` URL the schema accepts and `null` otherwise. In every other case — no `credits`, `credits` not an object, no `author`, an empty or over-long one — `[]`. A VRM among her own files (her body, something she wears) adds its authors after that row, as for a `model`: her body's first, then the other files' in the order of their paths. The authors of the model she `requires` are NOT copied: they stand on that model's entry, and whoever shows her card reads them there. While she is listed, so is that model (§3.5) |
 | `model` | one row per author its VRM meta names, in the file's order: 1.0 `authors`, 0.x `author` (one name, never split): `{"name": <name>, "role": "author", "url": null}`. Always, whether or not the licence asks for a credit |
 | `command`, `animset` | `[]` |
 
@@ -285,9 +285,11 @@ formatting character, or when it is longer than 128 characters. A joiner inside
 a visible name stays, some scripts need it.
 Two equal names are one row, the first. When the licence asks for a credit
 (`credit_required: true`) and a name is missing, no author is named at all, or
-there are more than 32, the version is held for a moderator
-(`F_CONTENT_CREDIT_MISSING`) instead of being listed without them. When it does not, missing names are left out and the
-first 32 are listed.
+there are more than 32 rows, the version is held for a moderator
+(`F_CONTENT_CREDIT_MISSING`) instead of being listed without them. When it does
+not, missing names are left out and the first 32 are listed. A VRM asks for a
+credit unless it is 1.0 and its `creditNotation` is `unnecessary`; a file with
+both metas is read by its 1.0 one.
 
 **`credits` may change under the same `version`.** It is derived from the
 artefact and is no part of any digest, so an entry built again by this rule
@@ -455,7 +457,7 @@ until nothing listed pins anything unlisted. A dropped dependant is not
 withdrawn: it gets no row (§6.4 is for a member that was WITHDRAWN), an
 installed copy is untouched, and it is listed again when its pins are.
 
-**Not in force in the plugins service yet** (found 2026-12-25): it does not
+**Not in force in the plugins service yet** (found 2026-12-24): it does not
 record which characters require a model, so a character stays listed, with her
 picture, when her model is withdrawn. Until it does, whoever withdraws a model
 withdraws those characters too, and a client must stand a listed character whose
