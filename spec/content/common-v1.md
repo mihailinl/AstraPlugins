@@ -274,7 +274,7 @@ declares no credits in a shape this section names.** The shapes:
 
 | kind | the publisher emits |
 |---|---|
-| `character` | when `astrachar.json` carries a `credits` object (astra-companion `docs/character-files.md` §2: `{author, license, url, notes}`) whose `author` is a string of 1–128 characters: **exactly one row**, `{"name": <author>, "role": "author", "url": <url>}`, where `url` is the object's `url` when it is an `https://` URL the schema accepts and `null` otherwise. In every other case — no `credits`, `credits` not an object, no `author`, an empty or over-long one — `[]`. A VRM among her own parts adds its authors after that row, as for a `model`. The authors of the model she `requires` are NOT copied: they stand on that model's entry, and whoever shows her card reads them there |
+| `character` | when `astrachar.json` carries a `credits` object (astra-companion `docs/character-files.md` §2: `{author, license, url, notes}`) whose `author` is a string of 1–128 characters: **exactly one row**, `{"name": <author>, "role": "author", "url": <url>}`, where `url` is the object's `url` when it is an `https://` URL the schema accepts and `null` otherwise. In every other case — no `credits`, `credits` not an object, no `author`, an empty or over-long one — `[]`. A VRM among her own parts adds its authors after that row, as for a `model`. The authors of the model she `requires` are NOT copied: they stand on that model's entry, and whoever shows her card reads them there. While she is listed, so is that model (§3.5) |
 | `model` | one row per author its VRM meta names, in the file's order: 1.0 `authors`, 0.x `author` (one name, never split): `{"name": <name>, "role": "author", "url": null}`. Always, whether or not the licence asks for a credit |
 | `command`, `animset` | `[]` |
 
@@ -292,6 +292,12 @@ artefact and is no part of any digest, so an entry built again by this rule
 keeps its `artefact`, `parts` and `content_confirmed`; the document gets a new
 `serial` like any other. Entries published before this rule are built again
 once, without a new version from their author.
+
+**A client that installs a character or a model keeps the model's title,
+`credits` and `licence` with the installed copy**, as they were at the install
+or in a later index. When the entry has left the index they are shown from
+there. An empty `credits` says nothing about the file: a client shows no
+"author not given" for it.
 
 Nothing else is copied: not the manifest's `license` or `notes` (the entry's
 licence is §3.1.2's, and free text is not a credit), and never a VRM meta's
