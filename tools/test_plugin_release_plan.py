@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -233,6 +234,48 @@ class PlanTests(unittest.TestCase):
     def test_noarch_with_no_platform_is_one_noarch_leg(self):
         noarch = {"target": "noarch", "runner": "ubuntu-24.04"}
         self.assertPlans(self.plan("typescript", manifest()), [noarch])
+
+
+# The first bytes `file` tells a program by.
+ELF = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack("<HHIQQQIHHHHHH", 2, 62, 1, 0, 0, 0, 0, 64, 56, 0, 64, 0, 0)
+PE = b"MZ" + bytes(58) + struct.pack("<I", 64) + b"PE\0\0" + struct.pack("<HHIIIHHH", 0x8664, 1, 0, 0, 0, 240, 2, 0x20B) + bytes(300)
+MACHO = struct.pack("<IIIIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, 0, 0, 0, 0)
+
+
+class ScriptBundleNativeFiles(unittest.TestCase):
+    """A script plugin's bundle for one system, packed on Linux, holds that system's program or none."""
+
+    STEP = "Assert a script bundle's native files are for its own system"
+
+    def gate(self, target: str, *files: bytes) -> subprocess.CompletedProcess:
+        text = WORKFLOW.read_text(encoding="utf-8")
+        body = re.search(rf"- name: {re.escape(self.STEP)}\n(?:        .*\n)*?        run: \|\n((?:          .*\n|\n)+)", text)
+        with tempfile.TemporaryDirectory() as tmp:
+            unpacked = Path(tmp, "unpacked")
+            unpacked.mkdir()
+            Path(unpacked, "index.js").write_text("1\n")
+            for i, data in enumerate(files):
+                Path(unpacked, f"native{i}").write_bytes(data)
+            return subprocess.run(
+                ["bash", "-c", textwrap.dedent(body.group(1))], capture_output=True, text=True, timeout=60,
+                env={"PATH": os.environ.get("PATH", ""), "RUNNER_TEMP": tmp, "TARGET": target},
+            )
+
+    def test_its_own_program_or_none_passes_and_only_a_foreign_one_is_refused(self):
+        for target, files, passes in (
+            ("windows-x64", (), True),
+            ("windows-x64", (PE,), True),
+            ("windows-x64", (PE, ELF), True),
+            ("windows-x64", (ELF,), False),
+            ("linux-x64", (ELF,), True),
+            ("linux-x64", (PE,), False),
+            ("macos-arm64", (), True),
+            ("macos-arm64", (ELF,), False),
+            ("macos-arm64", (MACHO,), False),
+        ):
+            with self.subTest(target=target, files=len(files)):
+                got = self.gate(target, *files)
+                self.assertEqual(got.returncode == 0, passes, got.stdout + got.stderr)
 
 
 class PublishAgreesWithThePlan(unittest.TestCase):

@@ -987,10 +987,36 @@ jobs:
           if [ -n "$hit" ]; then
             echo "::error::a noarch bundle must hold no native binary, but contains:"
             printf '%s\n' "$hit" | sed "s|$RUNNER_TEMP/unpacked/|  |"
-            echo "Name the systems it runs on in plugin.toml ([platform] os = [\"windows\"]) for one bundle per system, or drop the compiled dependency."
+            echo "Drop the compiled dependency. If the file is a program for one system, name that system in plugin.toml, for example [platform] os = [\"windows\"]."
             exit 1
           fi
           echo "noarch: no ELF, Mach-O or PE file in the archive"
+
+      # A script plugin that names its systems is packed on Linux for all of
+      # them, so `bun install` hands every leg the LINUX build of an addon. A
+      # program for Windows in the Windows bundle is fine; a Windows bundle with
+      # nothing but an ELF in it starts nowhere. No Mac binary at all: its
+      # signature and minimum macOS can only be judged on a Mac.
+      - name: Assert a script bundle's native files are for its own system
+        if: matrix.language != 'rust' && matrix.target != 'noarch'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          native=$(find "$RUNNER_TEMP/unpacked" -type f -exec file -b {} + | grep -E '^ELF|Mach-O|PE32' || true)
+          [ -n "$native" ] || { echo "no native file in the archive"; exit 0; }
+          case "$TARGET" in
+            linux-x64)   own='^ELF 64-bit.*x86-64' ;;
+            windows-x64) own='PE32' ;;
+            *)           own='' ;;
+          esac
+          if [ -z "$own" ] || ! grep -qE "$own" <<<"$native"; then
+            echo "::error::the $TARGET bundle holds native files, but none this workflow can vouch for on $TARGET:"
+            printf '  %s\n' "$native"
+            echo "Ship the program for $TARGET, or write the plugin in Rust: then each system's bundle is built on that system."
+            exit 1
+          fi
+          echo "native files for $TARGET present"
 
       # ── TypeScript self-containment gate ──────────────────────────────────
       #
