@@ -3,9 +3,8 @@
 > Перевод. Источник истины — [docs/en](../../en/spec/registry-index.md); при расхождении верна английская версия.
 
 **Статус:** нормативно для форматов документов и правил верификации.
-**Частично в силе:** цепочка подписи, описанная здесь, специфицирована,
-реализована на обоих концах и заякорена через каталог, но пока не через список
-отзыва — см. §0.1, прежде чем
+**В силе:** цепочка подписи, описанная здесь, специфицирована,
+реализована на обоих концах и заякорена от начала до конца — см. §0.1, прежде чем
 полагаться на любое предложение в этом файле как на гарантию безопасности.
 
 Четыре документа, три схемы, одна конструкция подписи:
@@ -72,19 +71,20 @@
   «неподписано», сказанное вслух, там, где отсутствующий член нельзя было бы
   отличить от вырезанного. Ни один клиент их не читает; подписанные копии
   лежат в `signed` и на Pages.
-* Одно следствие всё ещё в силе, и его нельзя заминать. Pages по-прежнему
-  отдаёт зафиксированный неподписанный список отзыва, пока реестр не включит
-  там подписанный, а поскольку `verify_revocations_document` строгая (§6.4),
-  **неподписанный список отзыва отклоняется, так что применение отзыва пока
-  не действует** — `RevocationFreshness::NotEnforced`, пока список, валидный
-  по подписи, не будет получен хотя бы раз.
+* **Список отзыва, который отдаёт Pages, тоже подписан** — с коммита
+  astra-registry `654b942` (2026-10-05), добавившего
+  `policy/pages-withdrawal-list.json`. Поскольку `verify_revocations_document`
+  строгая (§6.4), демон остаётся в `RevocationFreshness::NotEnforced` лишь до
+  тех пор, пока хотя бы раз не получит список, валидный по подписи. С этого
+  момента он применяет отзыв, к нему относится 7-дневная блокировка из §5.5,
+  и обратно он не разоружается.
 
-Всё ниже описывает формат и алгоритм, и ничто из этого не изменится, когда
-приземлится оставшееся звено. Церемония корня прошла, делегирование
+Всё ниже описывает формат и алгоритм, и ничто из этого не изменилось, когда
+приземлилось последнее звено. Церемония корня прошла, делегирование
 подписано, а `index.json`, который получают клиенты, несёт подпись в массиве
 `signatures`, так что половина цепочки, относящаяся к каталогу, несёт вес на
-машине пользователя. Осталась половина списка отзыва: подписанный список на
-Pages.
+машине пользователя, как и половина списка отзыва: Pages отдаёт подписанный
+список.
 
 ## 1. Конверт
 
@@ -362,6 +362,8 @@ A plugin record, `signed.plugins[]`, is:
 | `homepage` | string, `^https://` | optional: `plugin.json`'s `homepage` |
 | `repository_url` | string, `^https://github\.com/` | required: `https://github.com/` followed by `source.repo` |
 | `icon_url` | string: a `data:image/…;base64,…` URI, or empty | required: the store card's picture, inlined from the icon committed beside the listing so that it is inside the signature; the empty string when there is none. Never an `https://` URL |
+| `icon` | object, `signed.plugins[].icon` | optional: the same icon `icon_url` inlines, as a content-addressed file beside the catalogue (contract 6.28.0). A client that reads it fetches `path` against the URL it fetched `index.json` from, checks the size, the SHA-256 and the magic bytes, and falls back to `icon_url` on any failure. Absent for an SVG or ICO icon and for a listing with none |
+| `readme_file` | object, `signed.plugins[].readme_file` | optional: the same README `readme` inlines, as a content-addressed UTF-8 file beside the catalogue (contract 6.28.0), checked the same way, with `readme` as its fallback. Absent when the listing has no README or an empty one |
 | `source` | object, `signed.plugins[].source` | required: where the bytes come from |
 | `downloads` | integer ≥ 0 | required: always `0` |
 | `stars` | integer ≥ 0 | required: always `0` |
@@ -372,6 +374,7 @@ A plugin record, `signed.plugins[]`, is:
 | `platform_downloads` | object, platform key → `https://` URL | required: the projection of `releases[0].artifacts`. `{}` when that release is not installable — staging, or any artifact without both `sha256` and `size` |
 | `releases` | array of `signed.plugins[].releases[]`, at least one | required: newest first by semver precedence. A yanked version is not listed |
 | `publisher` | string | optional: the key into `signed.publishers` — the login of the reviewed publisher record that the owner half of `source.repo` resolves to, case-insensitively, as that record's own login or one it `covers`. **Absent** when no reviewed record exists, and the absence is the answer: a client that badges on this member being present badges every listing. Never the `author` string |
+| `owner_id` | integer, 1 to 2^53−1 | optional: the GitHub numeric id of the repository's owner, inside the signature: the listing's identity record's `repository_owner_id`, or failing that its effective baseline's while every later publication names the same owner. Absent for a listing with neither, and after an approved change of hands with no identity record. The same kind of id as `signed.publishers.<owner>.github_id`. A client **MUST** compare this id, never a login, and **MUST NOT** update silently when an entry that carried it now carries a different, malformed or no id. An entry that never carried one keeps the repository-name pin. It can first appear at a later serial than the entry: the registry publishes a newly gained `owner_id` with the next serial, never at one already served |
 
 The card in one other language, `signed.plugins[].i18n.<code>`, is:
 
@@ -379,6 +382,23 @@ The card in one other language, `signed.plugins[].i18n.<code>`, is:
 |---|---|---|
 | `name` | string, 1–64 characters | required: the card's title in that language, from the locale's `listing.name` |
 | `description` | string, 1–200 characters | required: the one-line card text in that language, from the locale's `listing.description`. A half the locale does not translate is filled from English, so a block always has both, and a block identical to the English card is left out |
+
+The icon as a file, `signed.plugins[].icon`, is:
+
+| member | type | rule |
+|---|---|---|
+| `path` | string, `^assets/[0-9a-f]{64}\.(png\|webp\|jpg)$` | required: relative to the URL `index.json` was fetched from, never carrying a host; its hex is `sha256` |
+| `sha256` | string, 64 lowercase hex | required: the SHA-256 of the file's bytes |
+| `size` | integer, 1 to 131072 | required: the file's length in bytes; a client reads no more than this |
+| `media_type` | `image/png`, `image/webp` or `image/jpeg` | required: agrees with `path`'s extension and with the file's magic bytes |
+
+The README as a file, `signed.plugins[].readme_file`, is:
+
+| member | type | rule |
+|---|---|---|
+| `path` | string, `^assets/[0-9a-f]{64}\.md$` | required: relative to the URL `index.json` was fetched from, never carrying a host; its hex is `sha256` |
+| `sha256` | string, 64 lowercase hex | required: the SHA-256 of the file's bytes |
+| `size` | integer, 1 to 16384 | required: the file's length in bytes; the bytes are UTF-8 markdown, the same text as `readme` |
 
 Where a plugin's bytes come from, `signed.plugins[].source`, is:
 
@@ -401,6 +421,8 @@ One release, `signed.plugins[].releases[]`, is:
 | `changelog_url` | string, `^https://` | optional: copied through from the version file |
 | `staging` | boolean | optional: `true` on a release that exists on paper and has no artifact digest yet; never written as `false` |
 | `staging_reason` | string | optional: written only beside `staging: true`, copied through from the version file |
+| `review` | `unreviewed` or `reviewed` | optional: the review mark, copied byte for byte from the version file. Present on every release published since the registry adopted contract 3.0.0, absent from older ones. `reviewed` means an Astra moderator read that version, and nothing more. A reader treats any other value, or a non-string, as not reviewed and never refuses the document for it |
+| `low_tools` | array of unique strings | optional: the tools the release declares Low in `[tools.danger]`, copied byte for byte from the version record, `[]` included. Present means the release was probed (`[]`: it declares none); absent means it was never probed, and a client honours no declared Low tool for it. Astra runs a Low tool without asking only when this member lists it and the release's `review` is `reviewed` |
 | `release` | object, `signed.plugins[].releases[].release` | required: where the artifacts are served from, which is what their URLs must sit under (§5.2) |
 | `artifacts` | object, platform key → `signed.plugins[].releases[].artifacts.<platform>`, at least one | required |
 
@@ -432,6 +454,7 @@ A publisher record, `signed.publishers.<owner>`, is what the registry knows abou
 | `tier` | `astra_team` or `verified` | required: a client **MUST** render on explicit membership — equal to `astra_team` or equal to `verified` — and never on the value merely being present or non-empty. An unrecognised tier is not a badge |
 | `verified_at` | `YYYY-MM-DD` | required: when the evidence behind the tier was first accepted |
 | `last_confirmed_at` | `YYYY-MM-DD` | optional: when that evidence last held |
+| `github_id` | integer, 1 to 2^53−1 | optional: the GitHub numeric id of the account this record is for, inside the signature. The generator writes it on every record; it is optional only so an older catalogue still validates. A login can be given away and registered by anybody, and this id is never reissued, so a client that needs to know the account compares this, never the login. `astra_team` is granted only when it is one of Astra's own accounts |
 
 ### 5.2 Дайджест артефакта, и куда могут указывать URL
 
@@ -826,9 +849,9 @@ gh attestation verify a.astraplugin \
 | форматы документов, конверт, конструкция подписи, профиль JCS | реализовано на обоих концах, перекрёстно протестировано фикстурой |
 | корневые ключи | **выданы** 2026-08-11 — те же два с обеих сторон |
 | `trust.json` | **подписан** под `astra-root-2026a`, делегирует `astra-index-2026a` и допускает один commit workflow |
-| подписи `index.json` / `revocations.json` | пустые массивы в зафиксированном дереве — **это теперь недостающее звено** |
+| подписи `index.json` / `revocations.json` | пустые массивы в зафиксированном дереве, намеренно, и ни один клиент их не читает; копии, которые получают клиенты (`signed`, Pages), **подписаны** `astra-index-2026a`: каталог — с 2026-09-20, список отзыва на Pages — с коммита astra-registry `654b942` (2026-10-05) |
 | вердикты каталога, нижние границы serial, свежесть, обработка часов | реализовано в демоне и покрыто тестами |
-| словарь отзыва, сопоставление, пять точек применения | реализовано; **бездействует, пока список, валидный по подписи, не будет получен хотя бы раз** |
+| словарь отзыва, сопоставление, пять точек применения | реализовано и **в силе**: обычная сборка применяет отзыв с первого получения списка, валидного по подписи, а Pages отдаёт такой список с `654b942` |
 | проверка аттестации сборки при приёме | реализовано и в силе; список разрешённого workflow приходит из подписанного `trust.json` |
 | контрподпись за релиз | специфицирована только в плане; **реализации нет** |
 | `audit-index.sh` | не существует; §8 — ручная процедура |

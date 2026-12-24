@@ -180,6 +180,9 @@ both together.
 | `astra-plugin-sdk-ts/src/generated/*` | `bun run generate` in `astra-plugin-sdk-ts/` |
 | `astra-plugin-cli/vendor/astra-plugin-manifest/src/**` | `tools/check-manifest-crate.sh --sync` (real source is in the `Astra` repository) |
 | `astra-plugin-cli/src/conformance.json` | `cp spec/generated/conformance.json astra-plugin-cli/src/conformance.json` |
+| `spec/content/schemas/portable-command-v1.schema.json` | copied byte-identically by `tools/resync-astra.sh` (real source is `astra-core/schemas/portable-command.schema.json` in the `Astra` repository) |
+
+The proto row above and the two generated-stub rows above it, plus `reference/protocol.md`'s digests in every locale, the portable-command schema row and the UI Kit vendored snapshot, all move together whenever Astra's plugin proto, command schema or UI Kit changes upstream — which is most of what `proto (upstream drift)` and `UI Kit` catch in CI. **`tools/resync-astra.sh --astra-dir <path-to-Astra>`** runs that whole recipe in one command instead of the eight manual steps; it makes no commit when nothing actually moved. An ordinary pull request or push compares against the Astra commit `proto/ASTRA_PROTO.lock` pins (the commit the last resync confirmed), not Astra's live main, so an unrelated upstream commit landing between resyncs no longer turns every open PR red by itself — the daily scheduled run and `release-sdks.yml`'s own gate still compare against live main, and are where that drift actually surfaces. To follow Astra's main without a pull request per upstream change, run **`tools/resync-pr.sh`**: it resyncs in throwaway worktrees and pushes onto the ONE open `sync/astra-*` pull request (opening it only when none is open), so every protocol move between two merges here is merged at once. A change that needs the new protocol itself runs `tools/resync-astra.sh` on its own branch instead.
 
 [`spec/hooks.yaml`](spec/hooks.yaml) and [`spec/limits.yaml`](spec/limits.yaml)
 are the source of truth for the cross-language contracts. They are shared with
@@ -194,11 +197,11 @@ optional:
 
 1. **Bump `version` in `astra-plugin-cli/Cargo.toml` and add a
    [`CHANGELOG.md`](astra-plugin-cli/CHANGELOG.md) entry**, even for a one-line
-   fix. The CLI is not published anywhere and has no release tag, so the version
-   string is the *only* way anyone can tell a fixed build from a broken one. The
-   `init-ci` bug in `5b8ab22` shipped without a bump: `astra-plugin --version`
-   said `0.2.0` on both sides of it, and the reporter could not tell whether
-   their rebuild had taken.
+   fix. The CLI is on no package registry, and a source build carries no tag,
+   so the version string is the *only* way anyone can tell a fixed build from a
+   broken one. The `init-ci` bug in `5b8ab22` shipped without a bump:
+   `astra-plugin --version` said `0.2.0` on both sides of it, and the reporter
+   could not tell whether their rebuild had taken.
 2. **Regenerate the CLI reference.** `docs/en/reference/cli.md` is generated from
    the binary and embeds its version, so any bump or flag change makes it stale:
 
@@ -226,11 +229,14 @@ optional:
 ## Security
 
 Do not open a public issue for a vulnerability in Astra, the daemon, the
-registry or the signing chain. Contact the maintainers privately.
+registry or the signing chain. Write to **security@minice.ai**, which the
+project owner reads. A report about somebody else's plugin — one that is not
+what it says it is — is the panel's, at https://astra.minice.ai/plugins.
 
-Two things about the security model that are true today and that a
-well-meaning report often gets backwards: **there is no plugin sandbox** — a
-plugin is a native process with the user's full privileges, and isolation is
-planned but unbuilt — and a **local signature (`astra-plugin sign` /
-`keygen`) is not a trust signal**. Trust comes from CI attestation and the
-registry.
+Two things about the security model that are true and that a well-meaning
+report often gets backwards: **there is no plugin sandbox, and there will not
+be one** — a plugin is a native process with the user's full privileges, by
+design, so that users can build what Astra does not ship; a permission decides
+what the daemon will do *for* a plugin, never what the plugin's process may do
+— and a **local signature (`astra-plugin sign` / `keygen`) is not a trust
+signal**. Trust comes from CI attestation and the registry.

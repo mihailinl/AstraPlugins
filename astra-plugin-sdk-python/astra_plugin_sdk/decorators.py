@@ -154,24 +154,39 @@ def _build_json_schema(fn: Any) -> str:
 # Decorators
 # ---------------------------------------------------------------------------
 
-def tool(description: str):
+def tool(description: str, *, wants_attachments: bool = False):
     """Mark a method as a plugin tool.
 
     The decorated method's type hints are used to auto-generate JSON Schema
     for the tool parameters.  The return value is automatically wrapped in
     ``{"success": True, "result": ...}`` by the SDK.
 
+    ``wants_attachments=True`` asks Astra for the pictures the person attached
+    to the message a call answers; the method reads them with
+    :func:`astra_plugin_sdk.current_attachments`. Astra sends them only to a
+    plugin granted the ``receive_attachments`` permission, on a call made while
+    answering a message the person sent, and only when built with the
+    ``plugin-provider-slots`` build feature (in no release yet).
+
     Example::
 
         @tool("Count words in text")
         async def word_count(self, text: str):
             return {"words": len(text.split())}
+
+        @tool("Describe the picture the person attached", wants_attachments=True)
+        async def describe_photo(self):
+            photos = current_attachments()
+            if not photos:
+                return "No picture was attached."
+            return f"{photos[0].filename}: {len(photos[0].data)} bytes"
     """
     def decorator(fn):
         fn._astra_tool_meta = ToolDef(
             name=fn.__name__,
             description=description,
             parameters_json=_build_json_schema(fn),
+            wants_attachments=bool(wants_attachments),
         )
         return fn
     return decorator
@@ -341,17 +356,25 @@ def ui_slot(
     *,
     id: str = "",
     label: str = "",
+    icon_svg: str = "",
     width: int = 0,
     height: int = 0,
     z_index: int = 0,
 ):
-    """Register an iframe in a named slot (``"page.custom"``, ``"sidebar.top"``…)."""
+    """Register an iframe in a named slot (``"settings.custom"``, ``"statusbar.left"``…).
+
+    In a section slot (``"settings.custom"``, ``"ai.custom"``, ``"voice.custom"``)
+    Astra draws the section around the iframe: ``label`` is its heading and
+    ``icon_svg`` its mark in the page's section rail. Render only the body, and
+    leave ``height`` at 0 so the frame follows the page.
+    """
     return _register_contribution(
         UiContribution(
             id=id or slot,
             slot=slot,
             url=url,
             label=label,
+            icon_svg=icon_svg,
             width=width,
             height=height,
             z_index=z_index,
@@ -434,6 +457,10 @@ class Field:
     scalars here, so ``min=0`` and "no minimum" are the same bytes, and the
     ``has_min`` / ``has_max`` / ``has_step`` flags that tell them apart are what
     a hand-built field always forgets.
+
+    ``advanced=True`` marks a tuning knob: Astra's Voice page folds a provider
+    field marked so behind its "Advanced settings" disclosure. Never mark one
+    the provider needs in order to work.
     """
 
     @staticmethod
@@ -445,11 +472,13 @@ class Field:
         default: str = "",
         description: str = "",
         conditions: list | None = None,
+        advanced: bool = False,
     ) -> FieldDef:
         return FieldDef(
             id=id, label=label, field_type="text",
             placeholder=placeholder, default_value=default,
             description=description, conditions=list(conditions or []),
+            advanced=advanced,
         )
 
     @staticmethod
@@ -461,11 +490,13 @@ class Field:
         default: str = "",
         description: str = "",
         conditions: list | None = None,
+        advanced: bool = False,
     ) -> FieldDef:
         return FieldDef(
             id=id, label=label, field_type="textarea",
             placeholder=placeholder, default_value=default,
             description=description, conditions=list(conditions or []),
+            advanced=advanced,
         )
 
     @staticmethod
@@ -477,11 +508,13 @@ class Field:
         default: str = "",
         description: str = "",
         conditions: list | None = None,
+        advanced: bool = False,
     ) -> FieldDef:
         return FieldDef(
             id=id, label=label, field_type="textarea_with_variables",
             placeholder=placeholder, default_value=default,
             description=description, conditions=list(conditions or []),
+            advanced=advanced,
         )
 
     @staticmethod
@@ -493,6 +526,7 @@ class Field:
         default: str = "",
         description: str = "",
         conditions: list | None = None,
+        advanced: bool = False,
     ) -> FieldDef:
         """Create a dropdown field.
 
@@ -516,6 +550,7 @@ class Field:
             id=id, label=label, field_type="dropdown",
             options=normalized, default_value=default,
             description=description, conditions=list(conditions or []),
+            advanced=advanced,
         )
 
     @staticmethod
@@ -529,6 +564,7 @@ class Field:
         default: str = "",
         description: str = "",
         conditions: list | None = None,
+        advanced: bool = False,
     ) -> FieldDef:
         return FieldDef(
             id=id, label=label, field_type="number",
@@ -540,6 +576,7 @@ class Field:
             max=float(max) if max is not None else 0.0,
             step=float(step) if step is not None else 0.0,
             conditions=list(conditions or []),
+            advanced=advanced,
         )
 
     @staticmethod
@@ -550,11 +587,13 @@ class Field:
         default: bool = False,
         description: str = "",
         conditions: list | None = None,
+        advanced: bool = False,
     ) -> FieldDef:
         return FieldDef(
             id=id, label=label, field_type="toggle",
             default_value="true" if default else "false",
             description=description, conditions=list(conditions or []),
+            advanced=advanced,
         )
 
     @staticmethod

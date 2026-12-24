@@ -86,6 +86,11 @@ class CoreServiceStub(object):
                 request_serializer=plugin__pb2.Empty.SerializeToString,
                 response_deserializer=plugin__pb2.LogBundleResponse.FromString,
                 _registered_method=True)
+        self.GetMoveOffer = channel.unary_unary(
+                '/astra.CoreService/GetMoveOffer',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.MoveOfferResponse.FromString,
+                _registered_method=True)
 
 
 class CoreServiceServicer(object):
@@ -182,6 +187,21 @@ class CoreServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def GetMoveOffer(self, request, context):
+        """── The edition MOVE (RU_MOVE_PLAN.md, M5 — minice-id doc 20 §12.11): an INTL install whose
+        account the server has moved to the RU edition installs the RU build. Automatic, and only
+        TOLD: notice (a), once, with one button — no offer to read, no consent, no stay. Present in
+        every build; a build without the `ru-move` feature answers `available: false`.
+
+        The standing move: notice (a) in the UI language — the signed RU manifest's own text when
+        it is valid, else the compiled canonical one — and what this install does with its button.
+        The button on the Windows installer is the ordinary `ApplyUpdate` press, whose hand-over
+        mints the press-less ticket that keeps the person signed in.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_CoreServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -234,6 +254,11 @@ def add_CoreServiceServicer_to_server(servicer, server):
                     servicer.CollectLogs,
                     request_deserializer=plugin__pb2.Empty.FromString,
                     response_serializer=plugin__pb2.LogBundleResponse.SerializeToString,
+            ),
+            'GetMoveOffer': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetMoveOffer,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.MoveOfferResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -518,6 +543,33 @@ class CoreService(object):
             metadata,
             _registered_method=True)
 
+    @staticmethod
+    def GetMoveOffer(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.CoreService/GetMoveOffer',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.MoveOfferResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
 
 class ChatServiceStub(object):
     """============ Chat Service ============
@@ -531,6 +583,11 @@ class ChatServiceStub(object):
         Args:
             channel: A grpc.Channel.
         """
+        self.ActOnResultFile = channel.unary_unary(
+                '/astra.ChatService/ActOnResultFile',
+                request_serializer=plugin__pb2.ActOnResultFileRequest.SerializeToString,
+                response_deserializer=plugin__pb2.ActOnResultFileResponse.FromString,
+                _registered_method=True)
         self.SubmitUserMessage = channel.unary_unary(
                 '/astra.ChatService/SubmitUserMessage',
                 request_serializer=plugin__pb2.SubmitUserMessageRequest.SerializeToString,
@@ -540,6 +597,11 @@ class ChatServiceStub(object):
                 '/astra.ChatService/StopGeneration',
                 request_serializer=plugin__pb2.StopGenerationRequest.SerializeToString,
                 response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
+        self.StopAgentRun = channel.unary_unary(
+                '/astra.ChatService/StopAgentRun',
+                request_serializer=plugin__pb2.StopAgentRunRequest.SerializeToString,
+                response_deserializer=plugin__pb2.StopAgentRunResponse.FromString,
                 _registered_method=True)
         self.RespondToConfirmation = channel.unary_unary(
                 '/astra.ChatService/RespondToConfirmation',
@@ -566,6 +628,11 @@ class ChatServiceStub(object):
                 request_serializer=plugin__pb2.ClearConversationRequest.SerializeToString,
                 response_deserializer=plugin__pb2.Empty.FromString,
                 _registered_method=True)
+        self.CompactConversation = channel.unary_unary(
+                '/astra.ChatService/CompactConversation',
+                request_serializer=plugin__pb2.CompactConversationRequest.SerializeToString,
+                response_deserializer=plugin__pb2.CompactConversationResponse.FromString,
+                _registered_method=True)
         self.SubscribeEvents = channel.unary_stream(
                 '/astra.ChatService/SubscribeEvents',
                 request_serializer=plugin__pb2.SubscribeEventsRequest.SerializeToString,
@@ -581,6 +648,11 @@ class ChatServiceStub(object):
                 request_serializer=plugin__pb2.RegenerateAssistantMessageRequest.SerializeToString,
                 response_deserializer=plugin__pb2.RegenerateAssistantMessageResponse.FromString,
                 _registered_method=True)
+        self.ReportAiContent = channel.unary_unary(
+                '/astra.ChatService/ReportAiContent',
+                request_serializer=plugin__pb2.ReportAiContentRequest.SerializeToString,
+                response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
         self.EditUserMessage = channel.unary_unary(
                 '/astra.ChatService/EditUserMessage',
                 request_serializer=plugin__pb2.EditUserMessageRequest.SerializeToString,
@@ -591,6 +663,31 @@ class ChatServiceStub(object):
                 request_serializer=plugin__pb2.SetConversationReasoningRequest.SerializeToString,
                 response_deserializer=plugin__pb2.SetConversationReasoningResponse.FromString,
                 _registered_method=True)
+        self.SetConversationMode = channel.unary_unary(
+                '/astra.ChatService/SetConversationMode',
+                request_serializer=plugin__pb2.SetConversationModeRequest.SerializeToString,
+                response_deserializer=plugin__pb2.SetConversationModeResponse.FromString,
+                _registered_method=True)
+        self.SetConversationPlanning = channel.unary_unary(
+                '/astra.ChatService/SetConversationPlanning',
+                request_serializer=plugin__pb2.SetConversationPlanningRequest.SerializeToString,
+                response_deserializer=plugin__pb2.SetConversationPlanningResponse.FromString,
+                _registered_method=True)
+        self.GetConversationPermissions = channel.unary_unary(
+                '/astra.ChatService/GetConversationPermissions',
+                request_serializer=plugin__pb2.ConversationPermissionsRequest.SerializeToString,
+                response_deserializer=plugin__pb2.ConversationPermissionsResponse.FromString,
+                _registered_method=True)
+        self.SetConversationPermissionMode = channel.unary_unary(
+                '/astra.ChatService/SetConversationPermissionMode',
+                request_serializer=plugin__pb2.SetConversationPermissionModeRequest.SerializeToString,
+                response_deserializer=plugin__pb2.ConversationPermissionsResponse.FromString,
+                _registered_method=True)
+        self.RevokePermissionGrant = channel.unary_unary(
+                '/astra.ChatService/RevokePermissionGrant',
+                request_serializer=plugin__pb2.RevokePermissionGrantRequest.SerializeToString,
+                response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
 
 
 class ChatServiceServicer(object):
@@ -598,6 +695,12 @@ class ChatServiceServicer(object):
 
     The event-log-based chat service. No legacy streaming APIs.
     """
+
+    def ActOnResultFile(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
 
     def SubmitUserMessage(self, request, context):
         """Submit a user message. Daemon auto-creates a conversation if conversation_id
@@ -611,6 +714,15 @@ class ChatServiceServicer(object):
 
     def StopGeneration(self, request, context):
         """Stop AI generation (scoped to conversation, or all if empty).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def StopAgentRun(self, request, context):
+        """Stop ONE delegated agent run, at once — the Stop on its card. A turn's
+        StopGeneration never reaches a run: the run outlives the turn that
+        started it.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -648,6 +760,16 @@ class ChatServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def CompactConversation(self, request, context):
+        """«Сжать сейчас»: run the conversation's compaction NOW, with its trigger forced — summarize
+        everything older than the keep target, the same path a turn runs when the history outgrows
+        its room. Waits on the conversation's compaction gate like the next turn does. A failed
+        summary is an outcome (FAILED + `error`), not a status: the history is left as it was.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def SubscribeEvents(self, request, context):
         """Server-style sync: one stream per client, firehose of events from every
         conversation. Client provides cursors to resume incrementally; backlog
@@ -676,6 +798,14 @@ class ChatServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ReportAiContent(self, request, context):
+        """Report an AI reply or a generated image to Astra's moderators (Steam's
+        rules for live-generated AI content). Sends text only, never image bytes.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def EditUserMessage(self, request, context):
         """Edit a previously sent user message: drop the addressed UserMessage and
         every event after it, emit Truncate, append a new UserMessage with the
@@ -695,9 +825,54 @@ class ChatServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def SetConversationMode(self, request, context):
+        """Choose (or clear) the assistant mode a conversation runs in — "fast" or "work". A standing
+        choice, like the reasoning pin and for its reasons; unlike the «Код» binding it may change
+        at any point, because both modes are Astra's own assistant reading the same history.
+        Refused (FAILED_PRECONDITION, `error.assistantMode.notCompiled`) in a build without the
+        `work-mode` feature, and for a «Код» conversation (`error.assistantMode.coding`).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetConversationPlanning(self, request, context):
+        """Turn «План» on or off for a «Задача» conversation: while it is on, the conversation's turns
+        only read (every tool that changes something is withheld at `ToolExecutor::admit`) and end
+        with a plan (`update_plan`), as plan mode does in Claude Code and Cursor. A standing choice,
+        like the mode. Refused (FAILED_PRECONDITION, `error.assistantMode.notApplicable`) for a
+        «Код» conversation (its agent plans by its own mode) and a scoped one.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetConversationPermissions(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetConversationPermissionMode(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RevokePermissionGrant(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_ChatServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
+            'ActOnResultFile': grpc.unary_unary_rpc_method_handler(
+                    servicer.ActOnResultFile,
+                    request_deserializer=plugin__pb2.ActOnResultFileRequest.FromString,
+                    response_serializer=plugin__pb2.ActOnResultFileResponse.SerializeToString,
+            ),
             'SubmitUserMessage': grpc.unary_unary_rpc_method_handler(
                     servicer.SubmitUserMessage,
                     request_deserializer=plugin__pb2.SubmitUserMessageRequest.FromString,
@@ -707,6 +882,11 @@ def add_ChatServiceServicer_to_server(servicer, server):
                     servicer.StopGeneration,
                     request_deserializer=plugin__pb2.StopGenerationRequest.FromString,
                     response_serializer=plugin__pb2.Empty.SerializeToString,
+            ),
+            'StopAgentRun': grpc.unary_unary_rpc_method_handler(
+                    servicer.StopAgentRun,
+                    request_deserializer=plugin__pb2.StopAgentRunRequest.FromString,
+                    response_serializer=plugin__pb2.StopAgentRunResponse.SerializeToString,
             ),
             'RespondToConfirmation': grpc.unary_unary_rpc_method_handler(
                     servicer.RespondToConfirmation,
@@ -733,6 +913,11 @@ def add_ChatServiceServicer_to_server(servicer, server):
                     request_deserializer=plugin__pb2.ClearConversationRequest.FromString,
                     response_serializer=plugin__pb2.Empty.SerializeToString,
             ),
+            'CompactConversation': grpc.unary_unary_rpc_method_handler(
+                    servicer.CompactConversation,
+                    request_deserializer=plugin__pb2.CompactConversationRequest.FromString,
+                    response_serializer=plugin__pb2.CompactConversationResponse.SerializeToString,
+            ),
             'SubscribeEvents': grpc.unary_stream_rpc_method_handler(
                     servicer.SubscribeEvents,
                     request_deserializer=plugin__pb2.SubscribeEventsRequest.FromString,
@@ -748,6 +933,11 @@ def add_ChatServiceServicer_to_server(servicer, server):
                     request_deserializer=plugin__pb2.RegenerateAssistantMessageRequest.FromString,
                     response_serializer=plugin__pb2.RegenerateAssistantMessageResponse.SerializeToString,
             ),
+            'ReportAiContent': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReportAiContent,
+                    request_deserializer=plugin__pb2.ReportAiContentRequest.FromString,
+                    response_serializer=plugin__pb2.Empty.SerializeToString,
+            ),
             'EditUserMessage': grpc.unary_unary_rpc_method_handler(
                     servicer.EditUserMessage,
                     request_deserializer=plugin__pb2.EditUserMessageRequest.FromString,
@@ -757,6 +947,31 @@ def add_ChatServiceServicer_to_server(servicer, server):
                     servicer.SetConversationReasoning,
                     request_deserializer=plugin__pb2.SetConversationReasoningRequest.FromString,
                     response_serializer=plugin__pb2.SetConversationReasoningResponse.SerializeToString,
+            ),
+            'SetConversationMode': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetConversationMode,
+                    request_deserializer=plugin__pb2.SetConversationModeRequest.FromString,
+                    response_serializer=plugin__pb2.SetConversationModeResponse.SerializeToString,
+            ),
+            'SetConversationPlanning': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetConversationPlanning,
+                    request_deserializer=plugin__pb2.SetConversationPlanningRequest.FromString,
+                    response_serializer=plugin__pb2.SetConversationPlanningResponse.SerializeToString,
+            ),
+            'GetConversationPermissions': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetConversationPermissions,
+                    request_deserializer=plugin__pb2.ConversationPermissionsRequest.FromString,
+                    response_serializer=plugin__pb2.ConversationPermissionsResponse.SerializeToString,
+            ),
+            'SetConversationPermissionMode': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetConversationPermissionMode,
+                    request_deserializer=plugin__pb2.SetConversationPermissionModeRequest.FromString,
+                    response_serializer=plugin__pb2.ConversationPermissionsResponse.SerializeToString,
+            ),
+            'RevokePermissionGrant': grpc.unary_unary_rpc_method_handler(
+                    servicer.RevokePermissionGrant,
+                    request_deserializer=plugin__pb2.RevokePermissionGrantRequest.FromString,
+                    response_serializer=plugin__pb2.Empty.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -771,6 +986,33 @@ class ChatService(object):
 
     The event-log-based chat service. No legacy streaming APIs.
     """
+
+    @staticmethod
+    def ActOnResultFile(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ChatService/ActOnResultFile',
+            plugin__pb2.ActOnResultFileRequest.SerializeToString,
+            plugin__pb2.ActOnResultFileResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
 
     @staticmethod
     def SubmitUserMessage(request,
@@ -816,6 +1058,33 @@ class ChatService(object):
             '/astra.ChatService/StopGeneration',
             plugin__pb2.StopGenerationRequest.SerializeToString,
             plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StopAgentRun(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ChatService/StopAgentRun',
+            plugin__pb2.StopAgentRunRequest.SerializeToString,
+            plugin__pb2.StopAgentRunResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -962,6 +1231,33 @@ class ChatService(object):
             _registered_method=True)
 
     @staticmethod
+    def CompactConversation(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ChatService/CompactConversation',
+            plugin__pb2.CompactConversationRequest.SerializeToString,
+            plugin__pb2.CompactConversationResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def SubscribeEvents(request,
             target,
             options=(),
@@ -1043,6 +1339,33 @@ class ChatService(object):
             _registered_method=True)
 
     @staticmethod
+    def ReportAiContent(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ChatService/ReportAiContent',
+            plugin__pb2.ReportAiContentRequest.SerializeToString,
+            plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def EditUserMessage(request,
             target,
             options=(),
@@ -1096,6 +1419,141 @@ class ChatService(object):
             metadata,
             _registered_method=True)
 
+    @staticmethod
+    def SetConversationMode(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ChatService/SetConversationMode',
+            plugin__pb2.SetConversationModeRequest.SerializeToString,
+            plugin__pb2.SetConversationModeResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetConversationPlanning(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ChatService/SetConversationPlanning',
+            plugin__pb2.SetConversationPlanningRequest.SerializeToString,
+            plugin__pb2.SetConversationPlanningResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetConversationPermissions(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ChatService/GetConversationPermissions',
+            plugin__pb2.ConversationPermissionsRequest.SerializeToString,
+            plugin__pb2.ConversationPermissionsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetConversationPermissionMode(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ChatService/SetConversationPermissionMode',
+            plugin__pb2.SetConversationPermissionModeRequest.SerializeToString,
+            plugin__pb2.ConversationPermissionsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RevokePermissionGrant(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ChatService/RevokePermissionGrant',
+            plugin__pb2.RevokePermissionGrantRequest.SerializeToString,
+            plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
 
 class VoiceServiceStub(object):
     """============ Voice Service ============
@@ -1127,6 +1585,36 @@ class VoiceServiceStub(object):
                 '/astra.VoiceService/SetMicrophone',
                 request_serializer=plugin__pb2.SetMicrophoneRequest.SerializeToString,
                 response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
+        self.StartMicCheck = channel.unary_unary(
+                '/astra.VoiceService/StartMicCheck',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.MicCheckResponse.FromString,
+                _registered_method=True)
+        self.GetMicLevel = channel.unary_unary(
+                '/astra.VoiceService/GetMicLevel',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.MicLevelResponse.FromString,
+                _registered_method=True)
+        self.StopMicCheck = channel.unary_unary(
+                '/astra.VoiceService/StopMicCheck',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
+        self.StartWakeWordProbe = channel.unary_unary(
+                '/astra.VoiceService/StartWakeWordProbe',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.WakeWordProbeStatus.FromString,
+                _registered_method=True)
+        self.GetWakeWordProbe = channel.unary_unary(
+                '/astra.VoiceService/GetWakeWordProbe',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.WakeWordProbeStatus.FromString,
+                _registered_method=True)
+        self.StopWakeWordProbe = channel.unary_unary(
+                '/astra.VoiceService/StopWakeWordProbe',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.WakeWordProbeStatus.FromString,
                 _registered_method=True)
         self.GetOutputDevices = channel.unary_unary(
                 '/astra.VoiceService/GetOutputDevices',
@@ -1197,6 +1685,41 @@ class VoiceServiceStub(object):
                 '/astra.VoiceService/GetSttProviders',
                 request_serializer=plugin__pb2.Empty.SerializeToString,
                 response_deserializer=plugin__pb2.SttProvidersResponse.FromString,
+                _registered_method=True)
+        self.GetVoiceModels = channel.unary_unary(
+                '/astra.VoiceService/GetVoiceModels',
+                request_serializer=plugin__pb2.VoiceModelsRequest.SerializeToString,
+                response_deserializer=plugin__pb2.VoiceModelsResponse.FromString,
+                _registered_method=True)
+        self.DownloadVoiceModel = channel.unary_unary(
+                '/astra.VoiceService/DownloadVoiceModel',
+                request_serializer=plugin__pb2.VoiceModelRequest.SerializeToString,
+                response_deserializer=plugin__pb2.StatusResponse.FromString,
+                _registered_method=True)
+        self.DeleteVoiceModel = channel.unary_unary(
+                '/astra.VoiceService/DeleteVoiceModel',
+                request_serializer=plugin__pb2.VoiceModelRequest.SerializeToString,
+                response_deserializer=plugin__pb2.StatusResponse.FromString,
+                _registered_method=True)
+        self.GetVoiceModelDownloadProgress = channel.unary_unary(
+                '/astra.VoiceService/GetVoiceModelDownloadProgress',
+                request_serializer=plugin__pb2.VoiceModelManagerRequest.SerializeToString,
+                response_deserializer=plugin__pb2.DownloadProgressResponse.FromString,
+                _registered_method=True)
+        self.CancelVoiceModelDownload = channel.unary_unary(
+                '/astra.VoiceService/CancelVoiceModelDownload',
+                request_serializer=plugin__pb2.VoiceModelManagerRequest.SerializeToString,
+                response_deserializer=plugin__pb2.StatusResponse.FromString,
+                _registered_method=True)
+        self.SetVoiceModel = channel.unary_unary(
+                '/astra.VoiceService/SetVoiceModel',
+                request_serializer=plugin__pb2.VoiceModelSelectionRequest.SerializeToString,
+                response_deserializer=plugin__pb2.StatusResponse.FromString,
+                _registered_method=True)
+        self.GetWakewordProviders = channel.unary_unary(
+                '/astra.VoiceService/GetWakewordProviders',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.WakewordProvidersResponse.FromString,
                 _registered_method=True)
         self.GetSupertonicStatus = channel.unary_unary(
                 '/astra.VoiceService/GetSupertonicStatus',
@@ -1318,6 +1841,69 @@ class VoiceServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def StartMicCheck(self, request, context):
+        """===== Microphone check =====
+        Measures the microphone through the SAME capture listening uses
+        (AstraAudio + echo cancellation + noise suppression), not a browser's.
+        It does not change the listening state. While listening, it opens
+        nothing and reports listening's live levels. The check is leased: it
+        stops by itself when GetMicLevel has not been called for 5 s, and after
+        120 s regardless.
+
+        Open the check for the selected microphone (or attach to listening).
+        Refusals answer ok = false with an `error.*` i18n key in problem_key.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetMicLevel(self, request, context):
+        """The live levels; also renews the check's lease. Poll it (~10 Hz).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def StopMicCheck(self, request, context):
+        """End the check. Leaves listening alone.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def StartWakeWordProbe(self, request, context):
+        """===== Wake-word probe ("How I hear the word") =====
+        Records the microphone for a few seconds and transcribes every attempt
+        with the local recogniser the transcript wake word uses, so the person
+        sees how Astra hears their word and can add what she heard to the wake
+        words. Nothing reaches the chat and nothing wakes her while it records:
+        a listening session's audio goes to the probe. Like the microphone check
+        it does not change the listening state, and it ends by itself after
+        `WakeWordProbeStatus.duration_ms`. The last result is kept until the
+        next start. Only for the transcript wake-word mode on the local STT;
+        a refusal answers recording = false with an i18n key in problem_key.
+
+        Start recording (or report the probe already running).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetWakeWordProbe(self, request, context):
+        """Where the probe is and what it heard. Poll it while it records and
+        transcribes; `recognized` is judged against the wake words saved now.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def StopWakeWordProbe(self, request, context):
+        """End the recording now; what was said so far is still transcribed.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def GetOutputDevices(self, request, context):
         """Get available audio output devices (speakers, headphones, etc.)
         """
@@ -1415,6 +2001,50 @@ class VoiceServiceServicer(object):
         """Get available STT providers and their capabilities (built-in Whisper +
         any STT-capable plugin currently registered in the voice registry).
         """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetVoiceModels(self, request, context):
+        """Generic downloadable voice bundles; manager identifies the catalog,
+        kind is "stt" or "wakeword". No RPC implicitly downloads a model.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DownloadVoiceModel(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteVoiceModel(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetVoiceModelDownloadProgress(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CancelVoiceModelDownload(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetVoiceModel(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetWakewordProviders(self, request, context):
+        """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
@@ -1592,6 +2222,36 @@ def add_VoiceServiceServicer_to_server(servicer, server):
                     request_deserializer=plugin__pb2.SetMicrophoneRequest.FromString,
                     response_serializer=plugin__pb2.Empty.SerializeToString,
             ),
+            'StartMicCheck': grpc.unary_unary_rpc_method_handler(
+                    servicer.StartMicCheck,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.MicCheckResponse.SerializeToString,
+            ),
+            'GetMicLevel': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetMicLevel,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.MicLevelResponse.SerializeToString,
+            ),
+            'StopMicCheck': grpc.unary_unary_rpc_method_handler(
+                    servicer.StopMicCheck,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.Empty.SerializeToString,
+            ),
+            'StartWakeWordProbe': grpc.unary_unary_rpc_method_handler(
+                    servicer.StartWakeWordProbe,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.WakeWordProbeStatus.SerializeToString,
+            ),
+            'GetWakeWordProbe': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetWakeWordProbe,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.WakeWordProbeStatus.SerializeToString,
+            ),
+            'StopWakeWordProbe': grpc.unary_unary_rpc_method_handler(
+                    servicer.StopWakeWordProbe,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.WakeWordProbeStatus.SerializeToString,
+            ),
             'GetOutputDevices': grpc.unary_unary_rpc_method_handler(
                     servicer.GetOutputDevices,
                     request_deserializer=plugin__pb2.Empty.FromString,
@@ -1661,6 +2321,41 @@ def add_VoiceServiceServicer_to_server(servicer, server):
                     servicer.GetSttProviders,
                     request_deserializer=plugin__pb2.Empty.FromString,
                     response_serializer=plugin__pb2.SttProvidersResponse.SerializeToString,
+            ),
+            'GetVoiceModels': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetVoiceModels,
+                    request_deserializer=plugin__pb2.VoiceModelsRequest.FromString,
+                    response_serializer=plugin__pb2.VoiceModelsResponse.SerializeToString,
+            ),
+            'DownloadVoiceModel': grpc.unary_unary_rpc_method_handler(
+                    servicer.DownloadVoiceModel,
+                    request_deserializer=plugin__pb2.VoiceModelRequest.FromString,
+                    response_serializer=plugin__pb2.StatusResponse.SerializeToString,
+            ),
+            'DeleteVoiceModel': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteVoiceModel,
+                    request_deserializer=plugin__pb2.VoiceModelRequest.FromString,
+                    response_serializer=plugin__pb2.StatusResponse.SerializeToString,
+            ),
+            'GetVoiceModelDownloadProgress': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetVoiceModelDownloadProgress,
+                    request_deserializer=plugin__pb2.VoiceModelManagerRequest.FromString,
+                    response_serializer=plugin__pb2.DownloadProgressResponse.SerializeToString,
+            ),
+            'CancelVoiceModelDownload': grpc.unary_unary_rpc_method_handler(
+                    servicer.CancelVoiceModelDownload,
+                    request_deserializer=plugin__pb2.VoiceModelManagerRequest.FromString,
+                    response_serializer=plugin__pb2.StatusResponse.SerializeToString,
+            ),
+            'SetVoiceModel': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetVoiceModel,
+                    request_deserializer=plugin__pb2.VoiceModelSelectionRequest.FromString,
+                    response_serializer=plugin__pb2.StatusResponse.SerializeToString,
+            ),
+            'GetWakewordProviders': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetWakewordProviders,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.WakewordProvidersResponse.SerializeToString,
             ),
             'GetSupertonicStatus': grpc.unary_unary_rpc_method_handler(
                     servicer.GetSupertonicStatus,
@@ -1858,6 +2553,168 @@ class VoiceService(object):
             '/astra.VoiceService/SetMicrophone',
             plugin__pb2.SetMicrophoneRequest.SerializeToString,
             plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StartMicCheck(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/StartMicCheck',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.MicCheckResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetMicLevel(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/GetMicLevel',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.MicLevelResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StopMicCheck(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/StopMicCheck',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StartWakeWordProbe(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/StartWakeWordProbe',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.WakeWordProbeStatus.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetWakeWordProbe(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/GetWakeWordProbe',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.WakeWordProbeStatus.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StopWakeWordProbe(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/StopWakeWordProbe',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.WakeWordProbeStatus.FromString,
             options,
             channel_credentials,
             insecure,
@@ -2236,6 +3093,195 @@ class VoiceService(object):
             '/astra.VoiceService/GetSttProviders',
             plugin__pb2.Empty.SerializeToString,
             plugin__pb2.SttProvidersResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetVoiceModels(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/GetVoiceModels',
+            plugin__pb2.VoiceModelsRequest.SerializeToString,
+            plugin__pb2.VoiceModelsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DownloadVoiceModel(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/DownloadVoiceModel',
+            plugin__pb2.VoiceModelRequest.SerializeToString,
+            plugin__pb2.StatusResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteVoiceModel(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/DeleteVoiceModel',
+            plugin__pb2.VoiceModelRequest.SerializeToString,
+            plugin__pb2.StatusResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetVoiceModelDownloadProgress(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/GetVoiceModelDownloadProgress',
+            plugin__pb2.VoiceModelManagerRequest.SerializeToString,
+            plugin__pb2.DownloadProgressResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CancelVoiceModelDownload(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/CancelVoiceModelDownload',
+            plugin__pb2.VoiceModelManagerRequest.SerializeToString,
+            plugin__pb2.StatusResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetVoiceModel(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/SetVoiceModel',
+            plugin__pb2.VoiceModelSelectionRequest.SerializeToString,
+            plugin__pb2.StatusResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetWakewordProviders(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.VoiceService/GetWakewordProviders',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.WakewordProvidersResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -2747,6 +3793,11 @@ class CommandServiceStub(object):
                 request_serializer=plugin__pb2.ExecuteCommandRequest.SerializeToString,
                 response_deserializer=plugin__pb2.ExecuteCommandResponse.FromString,
                 _registered_method=True)
+        self.LaunchFile = channel.unary_unary(
+                '/astra.CommandService/LaunchFile',
+                request_serializer=plugin__pb2.LaunchFileRequest.SerializeToString,
+                response_deserializer=plugin__pb2.ExecuteCommandResponse.FromString,
+                _registered_method=True)
         self.SetEnabled = channel.unary_unary(
                 '/astra.CommandService/SetEnabled',
                 request_serializer=plugin__pb2.SetCommandEnabledRequest.SerializeToString,
@@ -2826,6 +3877,13 @@ class CommandServiceServicer(object):
 
     def Execute(self, request, context):
         """Execute a command by ID
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def LaunchFile(self, request, context):
+        """Human-initiated desktop launch, using the ordinary command executor.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -2914,6 +3972,11 @@ def add_CommandServiceServicer_to_server(servicer, server):
             'Execute': grpc.unary_unary_rpc_method_handler(
                     servicer.Execute,
                     request_deserializer=plugin__pb2.ExecuteCommandRequest.FromString,
+                    response_serializer=plugin__pb2.ExecuteCommandResponse.SerializeToString,
+            ),
+            'LaunchFile': grpc.unary_unary_rpc_method_handler(
+                    servicer.LaunchFile,
+                    request_deserializer=plugin__pb2.LaunchFileRequest.FromString,
                     response_serializer=plugin__pb2.ExecuteCommandResponse.SerializeToString,
             ),
             'SetEnabled': grpc.unary_unary_rpc_method_handler(
@@ -3115,6 +4178,33 @@ class CommandService(object):
             target,
             '/astra.CommandService/Execute',
             plugin__pb2.ExecuteCommandRequest.SerializeToString,
+            plugin__pb2.ExecuteCommandResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def LaunchFile(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.CommandService/LaunchFile',
+            plugin__pb2.LaunchFileRequest.SerializeToString,
             plugin__pb2.ExecuteCommandResponse.FromString,
             options,
             channel_credentials,
@@ -3340,6 +4430,11 @@ class ConfigServiceStub(object):
                 request_serializer=plugin__pb2.SetSettingRequest.SerializeToString,
                 response_deserializer=plugin__pb2.Empty.FromString,
                 _registered_method=True)
+        self.SaveWidgetPanel = channel.unary_unary(
+                '/astra.ConfigService/SaveWidgetPanel',
+                request_serializer=plugin__pb2.SaveWidgetPanelRequest.SerializeToString,
+                response_deserializer=plugin__pb2.WidgetPanelSettings.FromString,
+                _registered_method=True)
         self.CompleteOobe = channel.unary_unary(
                 '/astra.ConfigService/CompleteOobe',
                 request_serializer=plugin__pb2.Empty.SerializeToString,
@@ -3348,6 +4443,11 @@ class ConfigServiceStub(object):
         self.ResetSettings = channel.unary_unary(
                 '/astra.ConfigService/ResetSettings',
                 request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
+        self.ResetSettingsGroup = channel.unary_unary(
+                '/astra.ConfigService/ResetSettingsGroup',
+                request_serializer=plugin__pb2.ResetSettingsGroupRequest.SerializeToString,
                 response_deserializer=plugin__pb2.Empty.FromString,
                 _registered_method=True)
         self.ExportSettings = channel.unary_unary(
@@ -3364,6 +4464,36 @@ class ConfigServiceStub(object):
                 '/astra.ConfigService/GetModels',
                 request_serializer=plugin__pb2.GetModelsRequest.SerializeToString,
                 response_deserializer=plugin__pb2.GetModelsResponse.FromString,
+                _registered_method=True)
+        self.ListProviderRuleUpdates = channel.unary_unary(
+                '/astra.ConfigService/ListProviderRuleUpdates',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.ProviderRuleUpdates.FromString,
+                _registered_method=True)
+        self.ApplyProviderRuleUpdate = channel.unary_unary(
+                '/astra.ConfigService/ApplyProviderRuleUpdate',
+                request_serializer=plugin__pb2.ProviderRuleUpdateRef.SerializeToString,
+                response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
+        self.DismissProviderRuleUpdate = channel.unary_unary(
+                '/astra.ConfigService/DismissProviderRuleUpdate',
+                request_serializer=plugin__pb2.ProviderRuleUpdateRef.SerializeToString,
+                response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
+        self.ListIslandMonitors = channel.unary_unary(
+                '/astra.ConfigService/ListIslandMonitors',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.IslandMonitors.FromString,
+                _registered_method=True)
+        self.GetImageModels = channel.unary_unary(
+                '/astra.ConfigService/GetImageModels',
+                request_serializer=plugin__pb2.GetImageModelsRequest.SerializeToString,
+                response_deserializer=plugin__pb2.GetImageModelsResponse.FromString,
+                _registered_method=True)
+        self.GetImageProviders = channel.unary_unary(
+                '/astra.ConfigService/GetImageProviders',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.ImageProvidersResponse.FromString,
                 _registered_method=True)
         self.GetAiProviders = channel.unary_unary(
                 '/astra.ConfigService/GetAiProviders',
@@ -3424,6 +4554,11 @@ class ConfigServiceStub(object):
                 '/astra.ConfigService/DetectLocation',
                 request_serializer=plugin__pb2.Empty.SerializeToString,
                 response_deserializer=plugin__pb2.DetectedLocationResponse.FromString,
+                _registered_method=True)
+        self.GetLocalWeather = channel.unary_unary(
+                '/astra.ConfigService/GetLocalWeather',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.LocalWeatherResponse.FromString,
                 _registered_method=True)
         self.GetCurrencyRate = channel.unary_unary(
                 '/astra.ConfigService/GetCurrencyRate',
@@ -3488,6 +4623,12 @@ class ConfigServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def SaveWidgetPanel(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def CompleteOobe(self, request, context):
         """Mark OOBE as complete
         """
@@ -3497,6 +4638,16 @@ class ConfigServiceServicer(object):
 
     def ResetSettings(self, request, context):
         """Reset settings to defaults
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ResetSettingsGroup(self, request, context):
+        """Put ONE group of settings back to this build's defaults (the reset
+        button on a Voice page section: "voice.stt", "voice.wakeword"). Goes
+        through the same write transaction as SetSetting; emits SettingsChanged
+        for the group's section.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -3518,6 +4669,59 @@ class ConfigServiceServicer(object):
 
     def GetModels(self, request, context):
         """Get available AI models for a provider
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListProviderRuleUpdates(self, request, context):
+        """Signed provider rules (build feature ai-provider-rules): the newest verified rules document's
+        changes per provider the person set up and has not applied or put off. Empty in a build
+        without the feature, and while nothing newer than what is applied is held.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ApplyProviderRuleUpdate(self, request, context):
+        """Apply the newest document to one provider (its card's «Apply»). Refused, keyed, for a serial
+        that is not the newest verified one, and in a build without the feature.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DismissProviderRuleUpdate(self, request, context):
+        """«Not now»: hide the provider's card until a newer serial. Refused like Apply.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListIslandMonitors(self, request, context):
+        """The monitors the island may stand on, for its settings row (`appearance.island_monitor`).
+        Windows only for now: elsewhere `supported` is false and the list is empty.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetImageModels(self, request, context):
+        """The IMAGE models a provider draws with, for the image-generation picker —
+        a different list from GetModels, whose models are chat models. For
+        `astra` it is the server's own list with this account's prices and
+        entitlement; for any other provider, the well-known image models it
+        serves (the picker is free-entry).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetImageProviders(self, request, context):
+        """Everything that can DRAW pictures, for the image-generation picker: the
+        built-in providers with an image dialect and every image-provider plugin,
+        running or not. A plugin that only draws is not an AI provider, so
+        GetAiProviders never lists it.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -3617,6 +4821,17 @@ class ConfigServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def GetLocalWeather(self, request, context):
+        """The weather where the person is, for a surface that is not told where that is (the
+        dock): the daemon picks the place — the one pinned in Settings
+        (general.weather_location_*), else the one an IP lookup finds, kept for an hour — and
+        answers its name, never its coordinates (nor what gives them away: the days come without
+        sunrise and sunset, a refusal without the request's text). No forecast when it failed.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def GetCurrencyRate(self, request, context):
         """Exchange rate from→to (open.er-api.com) for the currency widget.
         """
@@ -3705,6 +4920,11 @@ def add_ConfigServiceServicer_to_server(servicer, server):
                     request_deserializer=plugin__pb2.SetSettingRequest.FromString,
                     response_serializer=plugin__pb2.Empty.SerializeToString,
             ),
+            'SaveWidgetPanel': grpc.unary_unary_rpc_method_handler(
+                    servicer.SaveWidgetPanel,
+                    request_deserializer=plugin__pb2.SaveWidgetPanelRequest.FromString,
+                    response_serializer=plugin__pb2.WidgetPanelSettings.SerializeToString,
+            ),
             'CompleteOobe': grpc.unary_unary_rpc_method_handler(
                     servicer.CompleteOobe,
                     request_deserializer=plugin__pb2.Empty.FromString,
@@ -3713,6 +4933,11 @@ def add_ConfigServiceServicer_to_server(servicer, server):
             'ResetSettings': grpc.unary_unary_rpc_method_handler(
                     servicer.ResetSettings,
                     request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.Empty.SerializeToString,
+            ),
+            'ResetSettingsGroup': grpc.unary_unary_rpc_method_handler(
+                    servicer.ResetSettingsGroup,
+                    request_deserializer=plugin__pb2.ResetSettingsGroupRequest.FromString,
                     response_serializer=plugin__pb2.Empty.SerializeToString,
             ),
             'ExportSettings': grpc.unary_unary_rpc_method_handler(
@@ -3729,6 +4954,36 @@ def add_ConfigServiceServicer_to_server(servicer, server):
                     servicer.GetModels,
                     request_deserializer=plugin__pb2.GetModelsRequest.FromString,
                     response_serializer=plugin__pb2.GetModelsResponse.SerializeToString,
+            ),
+            'ListProviderRuleUpdates': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListProviderRuleUpdates,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.ProviderRuleUpdates.SerializeToString,
+            ),
+            'ApplyProviderRuleUpdate': grpc.unary_unary_rpc_method_handler(
+                    servicer.ApplyProviderRuleUpdate,
+                    request_deserializer=plugin__pb2.ProviderRuleUpdateRef.FromString,
+                    response_serializer=plugin__pb2.Empty.SerializeToString,
+            ),
+            'DismissProviderRuleUpdate': grpc.unary_unary_rpc_method_handler(
+                    servicer.DismissProviderRuleUpdate,
+                    request_deserializer=plugin__pb2.ProviderRuleUpdateRef.FromString,
+                    response_serializer=plugin__pb2.Empty.SerializeToString,
+            ),
+            'ListIslandMonitors': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListIslandMonitors,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.IslandMonitors.SerializeToString,
+            ),
+            'GetImageModels': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetImageModels,
+                    request_deserializer=plugin__pb2.GetImageModelsRequest.FromString,
+                    response_serializer=plugin__pb2.GetImageModelsResponse.SerializeToString,
+            ),
+            'GetImageProviders': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetImageProviders,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.ImageProvidersResponse.SerializeToString,
             ),
             'GetAiProviders': grpc.unary_unary_rpc_method_handler(
                     servicer.GetAiProviders,
@@ -3789,6 +5044,11 @@ def add_ConfigServiceServicer_to_server(servicer, server):
                     servicer.DetectLocation,
                     request_deserializer=plugin__pb2.Empty.FromString,
                     response_serializer=plugin__pb2.DetectedLocationResponse.SerializeToString,
+            ),
+            'GetLocalWeather': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetLocalWeather,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.LocalWeatherResponse.SerializeToString,
             ),
             'GetCurrencyRate': grpc.unary_unary_rpc_method_handler(
                     servicer.GetCurrencyRate,
@@ -3918,6 +5178,33 @@ class ConfigService(object):
             _registered_method=True)
 
     @staticmethod
+    def SaveWidgetPanel(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/SaveWidgetPanel',
+            plugin__pb2.SaveWidgetPanelRequest.SerializeToString,
+            plugin__pb2.WidgetPanelSettings.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def CompleteOobe(request,
             target,
             options=(),
@@ -3960,6 +5247,33 @@ class ConfigService(object):
             target,
             '/astra.ConfigService/ResetSettings',
             plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ResetSettingsGroup(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/ResetSettingsGroup',
+            plugin__pb2.ResetSettingsGroupRequest.SerializeToString,
             plugin__pb2.Empty.FromString,
             options,
             channel_credentials,
@@ -4042,6 +5356,168 @@ class ConfigService(object):
             '/astra.ConfigService/GetModels',
             plugin__pb2.GetModelsRequest.SerializeToString,
             plugin__pb2.GetModelsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListProviderRuleUpdates(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/ListProviderRuleUpdates',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.ProviderRuleUpdates.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ApplyProviderRuleUpdate(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/ApplyProviderRuleUpdate',
+            plugin__pb2.ProviderRuleUpdateRef.SerializeToString,
+            plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DismissProviderRuleUpdate(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/DismissProviderRuleUpdate',
+            plugin__pb2.ProviderRuleUpdateRef.SerializeToString,
+            plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListIslandMonitors(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/ListIslandMonitors',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.IslandMonitors.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetImageModels(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/GetImageModels',
+            plugin__pb2.GetImageModelsRequest.SerializeToString,
+            plugin__pb2.GetImageModelsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetImageProviders(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/GetImageProviders',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.ImageProvidersResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -4366,6 +5842,33 @@ class ConfigService(object):
             '/astra.ConfigService/DetectLocation',
             plugin__pb2.Empty.SerializeToString,
             plugin__pb2.DetectedLocationResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetLocalWeather(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.ConfigService/GetLocalWeather',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.LocalWeatherResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -5068,8 +6571,8 @@ class PluginServiceStub(object):
                 _registered_method=True)
         self.UpdatePlugin = channel.unary_unary(
                 '/astra.PluginService/UpdatePlugin',
-                request_serializer=plugin__pb2.PluginIdRequest.SerializeToString,
-                response_deserializer=plugin__pb2.PluginStatusMsg.FromString,
+                request_serializer=plugin__pb2.UpdatePluginRequest.SerializeToString,
+                response_deserializer=plugin__pb2.UpdatePluginResponse.FromString,
                 _registered_method=True)
         self.SideloadPlugin = channel.unary_unary(
                 '/astra.PluginService/SideloadPlugin',
@@ -5096,6 +6599,11 @@ class PluginServiceStub(object):
                 request_serializer=plugin__pb2.PluginLogsRequest.SerializeToString,
                 response_deserializer=plugin__pb2.PluginLogsResponse.FromString,
                 _registered_method=True)
+        self.SubscribePluginLogs = channel.unary_stream(
+                '/astra.PluginService/SubscribePluginLogs',
+                request_serializer=plugin__pb2.PluginLogsRequest.SerializeToString,
+                response_deserializer=plugin__pb2.PluginLogEvent.FromString,
+                _registered_method=True)
         self.GetPluginProvenance = channel.unary_unary(
                 '/astra.PluginService/GetPluginProvenance',
                 request_serializer=plugin__pb2.PluginProvenanceRequest.SerializeToString,
@@ -5115,6 +6623,16 @@ class PluginServiceStub(object):
                 '/astra.PluginService/CallPluginFromUi',
                 request_serializer=plugin__pb2.CallPluginFromUiRequest.SerializeToString,
                 response_deserializer=plugin__pb2.CallPluginFromUiResponse.FromString,
+                _registered_method=True)
+        self.SubscribeNativeWidgets = channel.unary_stream(
+                '/astra.PluginService/SubscribeNativeWidgets',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.NativeWidgetsSnapshot.FromString,
+                _registered_method=True)
+        self.NativeWidgetAction = channel.unary_unary(
+                '/astra.PluginService/NativeWidgetAction',
+                request_serializer=plugin__pb2.NativeWidgetActionRequest.SerializeToString,
+                response_deserializer=plugin__pb2.Empty.FromString,
                 _registered_method=True)
 
 
@@ -5251,7 +6769,9 @@ class PluginServiceServicer(object):
         raise NotImplementedError('Method not implemented!')
 
     def UpdatePlugin(self, request, context):
-        """Update a plugin to latest version
+        """Update a plugin to latest version. A release Astra moderators have not
+        reviewed is applied only when the request acknowledges its version
+        (CLIENT-97); otherwise the response says so and nothing is touched.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -5321,6 +6841,19 @@ class PluginServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def SubscribePluginLogs(self, request, context):
+        """A plugin's log, LIVE: the first message is the last N lines (the same
+        lines GetPluginLogs answers, `backlog` set), then every line captured
+        after them — stdout, stderr and the plugin's own `Log` RPC — exactly once.
+        Ends when the client drops it, when the plugin's instance goes away
+        (uninstall, a reinstall: the client re-subscribes), and with
+        PERMISSION_DENIED when Astra locks — a log can carry what a plugin was
+        told, and nothing crosses the lock screen.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def GetPluginProvenance(self, request, context):
         """Everything Astra recorded about where one INSTALLED plugin came from —
         production plan §4.2, the provenance panel.
@@ -5357,6 +6890,23 @@ class PluginServiceServicer(object):
 
     def CallPluginFromUi(self, request, context):
         """Forward a UI call to a plugin's backend
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SubscribeNativeWidgets(self, request, context):
+        """The widgets running plugins draw on Astra's bar and the island (manifest
+        `[[native_widgets]]`): the whole set on subscribe and after every change.
+        Each tree was checked by the daemon (astra_core::native_widget); a surface
+        shows a widget only when the person turned it on there.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def NativeWidgetAction(self, request, context):
+        """A click or a turn of the wheel on a plugin widget, for its plugin.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -5432,8 +6982,8 @@ def add_PluginServiceServicer_to_server(servicer, server):
             ),
             'UpdatePlugin': grpc.unary_unary_rpc_method_handler(
                     servicer.UpdatePlugin,
-                    request_deserializer=plugin__pb2.PluginIdRequest.FromString,
-                    response_serializer=plugin__pb2.PluginStatusMsg.SerializeToString,
+                    request_deserializer=plugin__pb2.UpdatePluginRequest.FromString,
+                    response_serializer=plugin__pb2.UpdatePluginResponse.SerializeToString,
             ),
             'SideloadPlugin': grpc.unary_unary_rpc_method_handler(
                     servicer.SideloadPlugin,
@@ -5460,6 +7010,11 @@ def add_PluginServiceServicer_to_server(servicer, server):
                     request_deserializer=plugin__pb2.PluginLogsRequest.FromString,
                     response_serializer=plugin__pb2.PluginLogsResponse.SerializeToString,
             ),
+            'SubscribePluginLogs': grpc.unary_stream_rpc_method_handler(
+                    servicer.SubscribePluginLogs,
+                    request_deserializer=plugin__pb2.PluginLogsRequest.FromString,
+                    response_serializer=plugin__pb2.PluginLogEvent.SerializeToString,
+            ),
             'GetPluginProvenance': grpc.unary_unary_rpc_method_handler(
                     servicer.GetPluginProvenance,
                     request_deserializer=plugin__pb2.PluginProvenanceRequest.FromString,
@@ -5479,6 +7034,16 @@ def add_PluginServiceServicer_to_server(servicer, server):
                     servicer.CallPluginFromUi,
                     request_deserializer=plugin__pb2.CallPluginFromUiRequest.FromString,
                     response_serializer=plugin__pb2.CallPluginFromUiResponse.SerializeToString,
+            ),
+            'SubscribeNativeWidgets': grpc.unary_stream_rpc_method_handler(
+                    servicer.SubscribeNativeWidgets,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.NativeWidgetsSnapshot.SerializeToString,
+            ),
+            'NativeWidgetAction': grpc.unary_unary_rpc_method_handler(
+                    servicer.NativeWidgetAction,
+                    request_deserializer=plugin__pb2.NativeWidgetActionRequest.FromString,
+                    response_serializer=plugin__pb2.Empty.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -5859,8 +7424,8 @@ class PluginService(object):
             request,
             target,
             '/astra.PluginService/UpdatePlugin',
-            plugin__pb2.PluginIdRequest.SerializeToString,
-            plugin__pb2.PluginStatusMsg.FromString,
+            plugin__pb2.UpdatePluginRequest.SerializeToString,
+            plugin__pb2.UpdatePluginResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -6007,6 +7572,33 @@ class PluginService(object):
             _registered_method=True)
 
     @staticmethod
+    def SubscribePluginLogs(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/astra.PluginService/SubscribePluginLogs',
+            plugin__pb2.PluginLogsRequest.SerializeToString,
+            plugin__pb2.PluginLogEvent.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def GetPluginProvenance(request,
             target,
             options=(),
@@ -6114,6 +7706,60 @@ class PluginService(object):
             metadata,
             _registered_method=True)
 
+    @staticmethod
+    def SubscribeNativeWidgets(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/astra.PluginService/SubscribeNativeWidgets',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.NativeWidgetsSnapshot.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def NativeWidgetAction(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginService/NativeWidgetAction',
+            plugin__pb2.NativeWidgetActionRequest.SerializeToString,
+            plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
 
 class PluginHostServiceStub(object):
     """============ Plugin Host Service (daemon exposes, plugins call into) ============
@@ -6161,6 +7807,11 @@ class PluginHostServiceStub(object):
                 request_serializer=plugin__pb2.Empty.SerializeToString,
                 response_deserializer=plugin__pb2.PluginDaemonInfoResponse.FromString,
                 _registered_method=True)
+        self.GetAiSettings = channel.unary_unary(
+                '/astra.PluginHostService/GetAiSettings',
+                request_serializer=plugin__pb2.GetAiSettingsRequest.SerializeToString,
+                response_deserializer=plugin__pb2.PluginAiSettings.FromString,
+                _registered_method=True)
         self.SetVariable = channel.unary_unary(
                 '/astra.PluginHostService/SetVariable',
                 request_serializer=plugin__pb2.PluginSetVariableRequest.SerializeToString,
@@ -6175,6 +7826,31 @@ class PluginHostServiceStub(object):
                 '/astra.PluginHostService/PushToUi',
                 request_serializer=plugin__pb2.PluginUiPushRequest.SerializeToString,
                 response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
+        self.Speak = channel.unary_unary(
+                '/astra.PluginHostService/Speak',
+                request_serializer=plugin__pb2.PluginSpeakRequest.SerializeToString,
+                response_deserializer=plugin__pb2.PluginSpeakResponse.FromString,
+                _registered_method=True)
+        self.StopSpeaking = channel.unary_unary(
+                '/astra.PluginHostService/StopSpeaking',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.Empty.FromString,
+                _registered_method=True)
+        self.GetUserIdentity = channel.unary_unary(
+                '/astra.PluginHostService/GetUserIdentity',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.PluginUserIdentity.FromString,
+                _registered_method=True)
+        self.RequestSettingsChange = channel.unary_unary(
+                '/astra.PluginHostService/RequestSettingsChange',
+                request_serializer=plugin__pb2.PluginSettingsChangeRequest.SerializeToString,
+                response_deserializer=plugin__pb2.PluginSettingsChangeResponse.FromString,
+                _registered_method=True)
+        self.ProposeCommand = channel.unary_unary(
+                '/astra.PluginHostService/ProposeCommand',
+                request_serializer=plugin__pb2.PluginProposeCommandRequest.SerializeToString,
+                response_deserializer=plugin__pb2.PluginProposeCommandResponse.FromString,
                 _registered_method=True)
 
 
@@ -6232,6 +7908,15 @@ class PluginHostServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def GetAiSettings(self, request, context):
+        """The user's ACTIVE chat provider, model and endpoint — what a plugin that
+        calls the user's model itself needs, so it never reads Astra's files for
+        them. Gated by the `read_ai_settings` permission. Never carries a key.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def SetVariable(self, request, context):
         """Set a variable in the daemon's variable context
         """
@@ -6248,6 +7933,75 @@ class PluginHostServiceServicer(object):
 
     def PushToUi(self, request, context):
         """Push a message to this plugin's UI iframes
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def Speak(self, request, context):
+        """Say `text` aloud in Astra's voice. Gated by the `speak` permission (high
+        risk: the plugin's words in Astra's voice) and by an account that opens
+        Astra. Queued behind this plugin's earlier speech on a lane of its own, so
+        it never cuts Astra's replies; refused while reply voice is off or Astra
+        is locked; stopped by the wake word. Answers when it has been said, or
+        with why not — so the call lasts as long as the speech.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def StopSpeaking(self, request, context):
+        """Stop everything this plugin asked to be said, sounding and queued. Gated
+        by `speak`. Never touches anything else Astra is saying.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetUserIdentity(self, request, context):
+        """Who is using Astra, as THIS plugin may know it: pseudonyms for this
+        installation and the signed-in account, made for this plugin alone.
+        Gated by `read_user_identity`. Never the account's own id, the person's
+        name or email, or a hardware serial.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RequestSettingsChange(self, request, context):
+        """ASK the person to change some of Astra's settings — only the ones the
+        assistant itself may change, checked exactly as the assistant's own
+        change is. Gated by `request_settings_change` and an account that opens
+        Astra, in an Astra built with the `plugin-requests` feature. The person
+        sees a card naming this plugin, each setting, what it holds and what it
+        would hold, and the plugin's reason; nothing changes without their
+        Allow, and what changes is exactly what the card showed. The call lasts
+        until they answer; there is no timeout. The card also ends, and the
+        call answers, when this plugin stops or disconnects, when the account
+        changes, or when Astra stops. The current values are never returned.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ProposeCommand(self, request, context):
+        """OFFER the person a command to keep: one portable command (a
+        `.command.json` object, AstraPlugins' portable-command-v1), read exactly
+        as a Workshop command's bytes are — strictly, known action and trigger
+        types only, its local members (id, switch, folder, where it came from)
+        dropped. It may use this plugin's own actions and triggers and no other
+        plugin's. Gated by `propose_commands` (high risk: a kept command runs
+        later, on its triggers, with Astra's authority) and an account that
+        opens Astra, in an Astra built with the `plugin-requests` feature. The
+        person sees a card naming this plugin, reads the command's sheet — every
+        trigger and every step, with what each may do — and keeps it, switched
+        on or off, or declines; nothing is kept without that. The same `key`
+        offered again is an update of the command kept under it (asked again);
+        the very command kept under it is UNCHANGED, nobody asked. The call
+        lasts until they answer; there is no timeout. The card also ends, and
+        the call answers, when a newer offer from this plugin replaces it, when
+        this plugin stops or disconnects, when the account changes, or when
+        Astra stops.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -6291,6 +8045,11 @@ def add_PluginHostServiceServicer_to_server(servicer, server):
                     request_deserializer=plugin__pb2.Empty.FromString,
                     response_serializer=plugin__pb2.PluginDaemonInfoResponse.SerializeToString,
             ),
+            'GetAiSettings': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetAiSettings,
+                    request_deserializer=plugin__pb2.GetAiSettingsRequest.FromString,
+                    response_serializer=plugin__pb2.PluginAiSettings.SerializeToString,
+            ),
             'SetVariable': grpc.unary_unary_rpc_method_handler(
                     servicer.SetVariable,
                     request_deserializer=plugin__pb2.PluginSetVariableRequest.FromString,
@@ -6305,6 +8064,31 @@ def add_PluginHostServiceServicer_to_server(servicer, server):
                     servicer.PushToUi,
                     request_deserializer=plugin__pb2.PluginUiPushRequest.FromString,
                     response_serializer=plugin__pb2.Empty.SerializeToString,
+            ),
+            'Speak': grpc.unary_unary_rpc_method_handler(
+                    servicer.Speak,
+                    request_deserializer=plugin__pb2.PluginSpeakRequest.FromString,
+                    response_serializer=plugin__pb2.PluginSpeakResponse.SerializeToString,
+            ),
+            'StopSpeaking': grpc.unary_unary_rpc_method_handler(
+                    servicer.StopSpeaking,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.Empty.SerializeToString,
+            ),
+            'GetUserIdentity': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetUserIdentity,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.PluginUserIdentity.SerializeToString,
+            ),
+            'RequestSettingsChange': grpc.unary_unary_rpc_method_handler(
+                    servicer.RequestSettingsChange,
+                    request_deserializer=plugin__pb2.PluginSettingsChangeRequest.FromString,
+                    response_serializer=plugin__pb2.PluginSettingsChangeResponse.SerializeToString,
+            ),
+            'ProposeCommand': grpc.unary_unary_rpc_method_handler(
+                    servicer.ProposeCommand,
+                    request_deserializer=plugin__pb2.PluginProposeCommandRequest.FromString,
+                    response_serializer=plugin__pb2.PluginProposeCommandResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -6509,6 +8293,33 @@ class PluginHostService(object):
             _registered_method=True)
 
     @staticmethod
+    def GetAiSettings(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginHostService/GetAiSettings',
+            plugin__pb2.GetAiSettingsRequest.SerializeToString,
+            plugin__pb2.PluginAiSettings.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def SetVariable(request,
             target,
             options=(),
@@ -6579,6 +8390,141 @@ class PluginHostService(object):
             '/astra.PluginHostService/PushToUi',
             plugin__pb2.PluginUiPushRequest.SerializeToString,
             plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Speak(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginHostService/Speak',
+            plugin__pb2.PluginSpeakRequest.SerializeToString,
+            plugin__pb2.PluginSpeakResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StopSpeaking(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginHostService/StopSpeaking',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetUserIdentity(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginHostService/GetUserIdentity',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.PluginUserIdentity.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RequestSettingsChange(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginHostService/RequestSettingsChange',
+            plugin__pb2.PluginSettingsChangeRequest.SerializeToString,
+            plugin__pb2.PluginSettingsChangeResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ProposeCommand(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginHostService/ProposeCommand',
+            plugin__pb2.PluginProposeCommandRequest.SerializeToString,
+            plugin__pb2.PluginProposeCommandResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -6675,6 +8621,56 @@ class PluginCapabilityServiceStub(object):
                 '/astra.PluginCapabilityService/AiGetModels',
                 request_serializer=plugin__pb2.Empty.SerializeToString,
                 response_deserializer=plugin__pb2.PluginAiModelsResponse.FromString,
+                _registered_method=True)
+        self.WebSearch = channel.unary_unary(
+                '/astra.PluginCapabilityService/WebSearch',
+                request_serializer=plugin__pb2.PluginWebSearchRequest.SerializeToString,
+                response_deserializer=plugin__pb2.PluginWebSearchResponse.FromString,
+                _registered_method=True)
+        self.ImageGenerate = channel.unary_unary(
+                '/astra.PluginCapabilityService/ImageGenerate',
+                request_serializer=plugin__pb2.PluginImageGenerateRequest.SerializeToString,
+                response_deserializer=plugin__pb2.PluginImageGenerateResponse.FromString,
+                _registered_method=True)
+        self.ImageGetModels = channel.unary_unary(
+                '/astra.PluginCapabilityService/ImageGetModels',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.PluginImageModelsResponse.FromString,
+                _registered_method=True)
+        self.MusicSubscribe = channel.unary_stream(
+                '/astra.PluginCapabilityService/MusicSubscribe',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.PluginMusicSnapshot.FromString,
+                _registered_method=True)
+        self.MusicControl = channel.unary_unary(
+                '/astra.PluginCapabilityService/MusicControl',
+                request_serializer=plugin__pb2.PluginMusicControlRequest.SerializeToString,
+                response_deserializer=plugin__pb2.PluginMusicResult.FromString,
+                _registered_method=True)
+        self.MusicGetQueue = channel.unary_unary(
+                '/astra.PluginCapabilityService/MusicGetQueue',
+                request_serializer=plugin__pb2.PluginMusicQueueRequest.SerializeToString,
+                response_deserializer=plugin__pb2.PluginMusicQueueResponse.FromString,
+                _registered_method=True)
+        self.MusicSearch = channel.unary_unary(
+                '/astra.PluginCapabilityService/MusicSearch',
+                request_serializer=plugin__pb2.PluginMusicSearchRequest.SerializeToString,
+                response_deserializer=plugin__pb2.PluginMusicSearchResponse.FromString,
+                _registered_method=True)
+        self.MusicPlay = channel.unary_unary(
+                '/astra.PluginCapabilityService/MusicPlay',
+                request_serializer=plugin__pb2.PluginMusicPlayRequest.SerializeToString,
+                response_deserializer=plugin__pb2.PluginMusicPlayResponse.FromString,
+                _registered_method=True)
+        self.NativeWidgetSubscribe = channel.unary_stream(
+                '/astra.PluginCapabilityService/NativeWidgetSubscribe',
+                request_serializer=plugin__pb2.Empty.SerializeToString,
+                response_deserializer=plugin__pb2.PluginNativeWidgets.FromString,
+                _registered_method=True)
+        self.NativeWidgetAction = channel.unary_unary(
+                '/astra.PluginCapabilityService/NativeWidgetAction',
+                request_serializer=plugin__pb2.PluginNativeWidgetAction.SerializeToString,
+                response_deserializer=plugin__pb2.Empty.FromString,
                 _registered_method=True)
         self.ExecuteAction = channel.unary_unary(
                 '/astra.PluginCapabilityService/ExecuteAction',
@@ -6839,14 +8835,106 @@ class PluginCapabilityServiceServicer(object):
         raise NotImplementedError('Method not implemented!')
 
     def AiGetModels(self, request, context):
-        """DEPRECATED — the daemon has no call site and no way to surface the answer.
-        `all_ai_providers` builds every plugin `AiProviderInfo` with
-        `supports_model_discovery: false` and an empty `default_model`, so the model
-        picker never asks a plugin what it can run; a plugin that implements this
-        does work nothing reads. Kept declared (dropping it would break the two
-        sidecars' generated trait impls, and an SDK that dials it should keep
-        getting UNIMPLEMENTED rather than a transport error), but no SDK should grow
-        a hook for it. Remove once model discovery is either wired or abandoned.
+        """The models this AI provider can run, for Astra's own model picker. The
+        daemon asks when the plugin starts, with its other definitions (an
+        UNIMPLEMENTED answer, or an error, is "no list", and the picker then takes
+        a typed model id as before), and again whenever the AI page asks for a
+        fresh list.
+        The model the person picks arrives on `PluginAiCompleteRequest.model`; ""
+        there means "the plugin's own default" (`default_model`).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def WebSearch(self, request, context):
+        """── Web search ──
+        A plugin that declares `capabilities.web_search` is a search provider the
+        user can choose for the `web_search` AI tool, as `plugin__<plugin id>`.
+        The daemon owns the provider chain, the cache, the result fence and what
+        the model is told; the plugin answers ONE query. A refusal is an ANSWER
+        (`error_code`), not a gRPC error, so the daemon can tell "my allowance is
+        spent, use the fallback" from "this plugin is broken".
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ImageGenerate(self, request, context):
+        """── Image generation ──
+        A plugin that declares `capabilities.image_provider` draws pictures for the
+        `generate_image` AI tool, in an Astra built with the `plugin-provider-slots`
+        feature: when the user chooses it as the image provider
+        (`plugin__<plugin id>`), and first, while the plugin is the chat's AI
+        provider, with the user's own image provider as the fallback. The daemon
+        asks for ONE picture per call, saves it and shows it; a refusal is an
+        ANSWER (`error_code`), like `WebSearch`.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ImageGetModels(self, request, context):
+        """The image models this provider offers, for the picker. Optional: an
+        UNIMPLEMENTED answer is "no list", and the model the user typed (or "")
+        is passed on `PluginImageGenerateRequest.model`.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def MusicSubscribe(self, request, context):
+        """── Music provider ──
+        A plugin that declares `capabilities.music_provider` reports what music
+        services play and drives them, so the music widget, the island and the AI
+        media tools reach a service (like in it, its queue, search and play)
+        through the one media hub. The daemon opens `MusicSubscribe` once per
+        plugin run and keeps it; every other call is one request. A refusal is an
+        ANSWER (`error_code`), not a gRPC error.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def MusicControl(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def MusicGetQueue(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def MusicSearch(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def MusicPlay(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def NativeWidgetSubscribe(self, request, context):
+        """── Native widgets ──
+        A plugin that declares `capabilities.native_widgets` draws the widgets its
+        manifest lists (`[[native_widgets]]`) on Astra's bar and the island: GPUI's
+        building blocks as data. The daemon opens `NativeWidgetSubscribe` once per
+        plugin run; the plugin sends its widgets' trees — the whole set — when
+        any changes (at most about ten times a second). A tree over a limit is
+        refused whole and the reason logged for the plugin's developer.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def NativeWidgetAction(self, request, context):
+        """A click or a turn of the wheel on one of its widgets.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -6993,6 +9081,56 @@ def add_PluginCapabilityServiceServicer_to_server(servicer, server):
                     servicer.AiGetModels,
                     request_deserializer=plugin__pb2.Empty.FromString,
                     response_serializer=plugin__pb2.PluginAiModelsResponse.SerializeToString,
+            ),
+            'WebSearch': grpc.unary_unary_rpc_method_handler(
+                    servicer.WebSearch,
+                    request_deserializer=plugin__pb2.PluginWebSearchRequest.FromString,
+                    response_serializer=plugin__pb2.PluginWebSearchResponse.SerializeToString,
+            ),
+            'ImageGenerate': grpc.unary_unary_rpc_method_handler(
+                    servicer.ImageGenerate,
+                    request_deserializer=plugin__pb2.PluginImageGenerateRequest.FromString,
+                    response_serializer=plugin__pb2.PluginImageGenerateResponse.SerializeToString,
+            ),
+            'ImageGetModels': grpc.unary_unary_rpc_method_handler(
+                    servicer.ImageGetModels,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.PluginImageModelsResponse.SerializeToString,
+            ),
+            'MusicSubscribe': grpc.unary_stream_rpc_method_handler(
+                    servicer.MusicSubscribe,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.PluginMusicSnapshot.SerializeToString,
+            ),
+            'MusicControl': grpc.unary_unary_rpc_method_handler(
+                    servicer.MusicControl,
+                    request_deserializer=plugin__pb2.PluginMusicControlRequest.FromString,
+                    response_serializer=plugin__pb2.PluginMusicResult.SerializeToString,
+            ),
+            'MusicGetQueue': grpc.unary_unary_rpc_method_handler(
+                    servicer.MusicGetQueue,
+                    request_deserializer=plugin__pb2.PluginMusicQueueRequest.FromString,
+                    response_serializer=plugin__pb2.PluginMusicQueueResponse.SerializeToString,
+            ),
+            'MusicSearch': grpc.unary_unary_rpc_method_handler(
+                    servicer.MusicSearch,
+                    request_deserializer=plugin__pb2.PluginMusicSearchRequest.FromString,
+                    response_serializer=plugin__pb2.PluginMusicSearchResponse.SerializeToString,
+            ),
+            'MusicPlay': grpc.unary_unary_rpc_method_handler(
+                    servicer.MusicPlay,
+                    request_deserializer=plugin__pb2.PluginMusicPlayRequest.FromString,
+                    response_serializer=plugin__pb2.PluginMusicPlayResponse.SerializeToString,
+            ),
+            'NativeWidgetSubscribe': grpc.unary_stream_rpc_method_handler(
+                    servicer.NativeWidgetSubscribe,
+                    request_deserializer=plugin__pb2.Empty.FromString,
+                    response_serializer=plugin__pb2.PluginNativeWidgets.SerializeToString,
+            ),
+            'NativeWidgetAction': grpc.unary_unary_rpc_method_handler(
+                    servicer.NativeWidgetAction,
+                    request_deserializer=plugin__pb2.PluginNativeWidgetAction.FromString,
+                    response_serializer=plugin__pb2.Empty.SerializeToString,
             ),
             'ExecuteAction': grpc.unary_unary_rpc_method_handler(
                     servicer.ExecuteAction,
@@ -7452,6 +9590,276 @@ class PluginCapabilityService(object):
             '/astra.PluginCapabilityService/AiGetModels',
             plugin__pb2.Empty.SerializeToString,
             plugin__pb2.PluginAiModelsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def WebSearch(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginCapabilityService/WebSearch',
+            plugin__pb2.PluginWebSearchRequest.SerializeToString,
+            plugin__pb2.PluginWebSearchResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ImageGenerate(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginCapabilityService/ImageGenerate',
+            plugin__pb2.PluginImageGenerateRequest.SerializeToString,
+            plugin__pb2.PluginImageGenerateResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ImageGetModels(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginCapabilityService/ImageGetModels',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.PluginImageModelsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def MusicSubscribe(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/astra.PluginCapabilityService/MusicSubscribe',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.PluginMusicSnapshot.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def MusicControl(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginCapabilityService/MusicControl',
+            plugin__pb2.PluginMusicControlRequest.SerializeToString,
+            plugin__pb2.PluginMusicResult.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def MusicGetQueue(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginCapabilityService/MusicGetQueue',
+            plugin__pb2.PluginMusicQueueRequest.SerializeToString,
+            plugin__pb2.PluginMusicQueueResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def MusicSearch(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginCapabilityService/MusicSearch',
+            plugin__pb2.PluginMusicSearchRequest.SerializeToString,
+            plugin__pb2.PluginMusicSearchResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def MusicPlay(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginCapabilityService/MusicPlay',
+            plugin__pb2.PluginMusicPlayRequest.SerializeToString,
+            plugin__pb2.PluginMusicPlayResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def NativeWidgetSubscribe(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/astra.PluginCapabilityService/NativeWidgetSubscribe',
+            plugin__pb2.Empty.SerializeToString,
+            plugin__pb2.PluginNativeWidgets.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def NativeWidgetAction(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/astra.PluginCapabilityService/NativeWidgetAction',
+            plugin__pb2.PluginNativeWidgetAction.SerializeToString,
+            plugin__pb2.Empty.FromString,
             options,
             channel_credentials,
             insecure,

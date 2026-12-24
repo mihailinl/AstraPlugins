@@ -1,0 +1,31 @@
+{
+  "id": "00000000-0000-4000-8000-000000000006",
+  "name": "Conditional",
+  "triggers": [
+    {
+      "type": "text",
+      "phrases": [
+        "maybe"
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "type": "condition",
+      "expression": "true",
+      "if_true": [
+        {
+          "type": "open_url",
+          "url": "https://example.invalid"
+        }
+      ],
+      "if_false": [
+        {
+          "type": "wait",
+          "milliseconds": 10
+        }
+      ]
+    }
+  ],
+  "enabled": true
+}

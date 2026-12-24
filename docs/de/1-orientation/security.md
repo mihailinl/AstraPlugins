@@ -49,11 +49,11 @@ schlimmer als eines, das es offen zugibt.
 
 ## Zwei Dinge, die heute wahr sind und nicht abgeschwächt werden
 
-### Die Vertrauenskette ist spezifiziert, implementiert, und beim Widerruf einen Link zu kurz
+### Die Vertrauenskette ist spezifiziert, implementiert, und durchgehend verankert
 
 Die Root-Schlüssel existieren, die Delegation darunter auch, und ebenso **die
-Signatur des Katalogs selbst**. Was die Maschine eines Nutzers noch nicht
-bekommt, ist eine signierte Widerrufsliste. Konkret
+Signatur des Katalogs selbst**, und die Widerrufsliste, die Pages ausliefert,
+ist ebenfalls signiert. Konkret
 ([`spec/registry-index.md` §0.1](../spec/registry-index.md)):
 
 - die `root.json` der Registry trägt `"status": "provisioned"` und zwei
@@ -74,14 +74,16 @@ bekommt, ist eine signierte Widerrufsliste. Konkret
   deployt es nach Pages, sodass ein Standard-Build eine Katalog-Signatur zu
   prüfen hat. Die auf `main` der Registry committeten Kopien tragen weiterhin
   `"signatures": []`, mit Absicht, und kein Client liest sie;
-- **aber Pages liefert weiterhin die unsignierte Widerrufsliste aus**, bis die
-  Registry dort die signierte scharf schaltet, und weil Widerrufslisten strikt
-  verifiziert werden, wird eine unsignierte abgelehnt, also **ist die
-  Durchsetzung von Widerrufen noch nicht aktiv**.
+- **und die Widerrufsliste, die Pages ausliefert, ist signiert** — seit dem
+  astra-registry-Commit `654b942` (2026-10-05). Ein Standard-Build setzt
+  Widerrufe ab dem ersten Abruf einer signaturgültigen Liste durch und
+  verweigert von da an neue Installationen, solange die Liste, die er hält,
+  älter als 7 Tage ist
+  ([`spec/registry-index.md` §5.5](../spec/registry-index.md)).
 
 Nichts hier ist ein Versprechen über eine Garantie, die du heute nicht hast.
-Die Signatur des Katalogs trägt für einen Nutzer schon jetzt Gewicht; der
-Widerruf wird es, sobald die signierte Liste auf Pages liegt.
+Die Signatur des Katalogs und die Widerrufsliste tragen für einen Nutzer beide
+schon jetzt Gewicht.
 
 ### Ein lokaler Signierschlüssel verleiht überhaupt kein Vertrauen
 
@@ -124,7 +126,7 @@ Zugangsdaten zu speichern und keine, die durchsickern könnten.
 ## Was das Permission-Gate tut
 
 Der Daemon setzt `[permissions]` an genau einer Stelle durch:
-`require_permission`, bei sechs der zehn `PluginHostService`-RPCs. Die
+`require_permission`, bei zwölf der sechzehn `PluginHostService`-RPCs. Die
 anderen vier — `Register`, `GetPluginSelfConfig`, `PluginLog` und
 `GetDaemonInfo` — sind **immer erlaubt** und laufen ohne jede
 Berechtigungsprüfung; sie sind `(…, None)` in der Tabelle
@@ -161,11 +163,22 @@ Bearbeiten seiner eigenen `plugin.toml` zwischen Neustarts erweitern, bis hin
 zum gesamten Vokabular. Das ist ein weiterer Grund, warum der Entwicklermodus
 ein Entwicklerwerkzeug ist und kein Installationsweg.
 
-Fünf Permissions sind hochriskant und bekommen jeweils eine eigene
+Acht Permissions sind hochriskant und bekommen jeweils eine eigene
 Zustimmungs-Checkbox: `send_chat_message`, `push_to_ui`,
-`set_theme_contribution`, `dom_access`, `client`. `dom_access` bekommt einen
+`set_theme_contribution`, `dom_access`, `client`, `speak`, `receive_attachments`,
+`propose_commands`. `dom_access` bekommt einen
 zweiten Bildschirm. Details, einschließlich wie man einen `reason` schreibt,
 der sich zu lesen lohnt: [Permissions](../3-reference/permissions.md).
+
+Ein `dom_access`-Skript kann auch **vertrauenswürdig** laufen: Astra fragt die
+Person dann nicht in einem Systemdialog nach jeder Aktion der Seite. Das bekommt
+nur ein Release aus der Registry, von einem Herausgeber `verified` oder
+`astra_team`, das Moderatoren als geprüft markiert haben, und nur solange die
+`ui/`-Dateien, die das Fenster lädt, Byte für Byte den geprüften entsprechen.
+Lädt das Fenster eine geänderte, nicht gelistete oder unlesbare `ui/`-Datei,
+fragt es vor privilegierten Aktionen, bis die Seite neu geladen wird. Eine
+Datei, die die Seite nie anfordert, ändert nichts, und eine fehlende Datei ist
+nur ein 404.
 
 ## Die Herkunft eines Plugins bestimmt seine Obergrenze
 
@@ -173,14 +186,9 @@ der sich zu lesen lohnt: [Permissions](../3-reference/permissions.md).
 |---|---|---|
 | **1 · Registry** | aus dem Store installiert, verifiziert | alles, was angefragt wurde, vorbehaltlich Zustimmung. Kein Override bei einem Verifikationsfehler |
 | **2 · Lokale Datei** | eine von Hand importierte `.astraplugin` | `send_chat_message`, `set_theme_contribution`, `dom_access` und `client` werden **pauschal verweigert, nicht nur mit Warnung versehen** |
-| **3 · Sideload** | ein Quellverzeichnis, Entwicklermodus an | **keine Obergrenze** — und es startet nie automatisch |
+| **3 · Sideload** | ein Quellverzeichnis, Entwicklermodus an | **keine Obergrenze** — Stellt die gespeicherte Aktivierung wieder her, wenn der Entwicklermodus aktiv ist und der Daemon dieselbe Quelle autorisiert. Fehlender oder unlesbarer Zustand bleibt deaktiviert. |
 
-Stufe 3 ist absichtlich unbegrenzt: es ist die Entwicklungsschleife für
-UI-Plugins, und eine Begrenzung würde `dom_access` unentwickelbar machen. Sie
-ist außerdem hinter eine explizite Einstellung gesperrt, startet nach einem
-Neustart nie von selbst und ist
-[als Entwicklerwerkzeug dokumentiert](../5-publish/sideload.md), nicht als
-Installationsweg.
+Stufe 3 ist für die UI-Entwicklung unbegrenzt: eine Obergrenze würde `dom_access` unentwickelbar machen. Zur Wiederaufnahme nach einem Neustart sind Entwicklermodus, eine vom Daemon autorisierte Quelle und eine gespeicherte Aktivierung nötig. Sie ist [als Entwicklerwerkzeug dokumentiert](../5-publish/sideload.md).
 
 Vier Zustände bekommen **nichts**, egal was das Manifest sagt: `Untrusted`,
 `TamperDetected`, `Revoked`, und ein `Verified`-Plugin, dessen Record nicht
@@ -197,7 +205,7 @@ Benannt, statt einer Leserin zum Entdecken überlassen:
 | Ein Plugin liest deine Dateien, deine Schlüssel, dein Netzwerk | **Nicht verteidigt.** Es existiert keine Isolation — Phase 7 |
 | Ein Plugin liest `daemon.token` und registriert sich als Client | **Nicht verteidigt.** Gleicher Grund |
 | Eine bösartige oder kompromittierte Registry liefert andere Bytes | Verteidigt *per Design* — der Index gegensigniert einen Digest, und der Daemon hasht neu — und die Roots sind bereitgestellt (`registry/v1/root.json`, dieselben zwei in den Daemon kompilierten Schlüssel). Seit 2026-09-20 ist der Katalog, den Clients bekommen, unter ihnen signiert |
-| Eine bereits installierte, zurückgezogene Version | Spezifiziert; heute nicht durchgesetzt, weil Pages weiterhin eine unsignierte Widerrufsliste ausliefert und eine unsignierte Liste abgelehnt wird |
+| Eine bereits installierte, zurückgezogene Version | **Verteidigt.** Die Widerrufsliste, die Pages ausliefert, ist signiert, und ein Standard-Build setzt sie ab dem ersten Abruf einer signaturgültigen Liste durch |
 | Ein anderer lokaler Prozess ruft den Capability-Server deines Plugins auf | **Verteidigt.** Der Daemon legt bei jedem Aufruf das Spawn-Token vor und setzt `ASTRA_PLUGIN_CAPABILITY_AUTH=require`, sodass das SDK einen Aufruf ohne dieses Token ablehnt. Unter einem Daemon, der zu alt ist, um den Header zu senden, bleibt das SDK bei `warn` — ein falsches Token wird abgelehnt, ein fehlendes akzeptiert — weil es sonst nichts tun könnte |
 | Ein Plugin bearbeitet sein eigenes Manifest, um seine Permissions zu erweitern | **Verteidigt auf den Stufen 1 und 2** — Gewährungen stammen aus einem vom Daemon verwalteten Trust-Record, nicht aus dem Manifest. **Nicht verteidigt auf Stufe 3**: bei einem sideload­eten Verzeichnis *ist* das Manifest die Gewährung und hat keine Obergrenze, sodass es jede Permission im Vokabular durch Bearbeiten seiner eigenen Datei erwerben kann |
 | Ein von Hand platzierter Sideload-Marker | Verteidigt. Der Daemon lehnt einen Marker ab, den er nicht selbst geschrieben hat |

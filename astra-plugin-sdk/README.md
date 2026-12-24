@@ -8,7 +8,7 @@ Repository: <https://github.com/mihailinl/AstraPlugins>
 
 ```toml
 [dependencies]
-astra-plugin-sdk = "0.6"
+astra-plugin-sdk = "0.7"
 ```
 
 or `cargo add astra-plugin-sdk`. That is also what `astra-plugin new` writes.
@@ -132,6 +132,14 @@ async fn roll(&self, ctx: &PluginContext, args: Roll) -> Result<String, ToolErro
 > daemon services answer `permission_denied` — `client = true` plugins included.
 > `Host::send_chat_message` is the only working way to drive an AI turn. The
 > daemon-side half of this is unbuilt; the SDK surface is here first.
+> `DaemonClient` is `#[deprecated]` since 0.7.5 for this reason; `Host::speak`
+> (permission `speak`) is how a plugin talks in Astra's voice, and
+> `Host::get_user_identity` (permission `read_user_identity`) is who is using it.
+> `Host::request_settings_change` (permission `request_settings_change`) asks the
+> person to change one of Astra's settings on a card they answer — never write
+> Astra's `settings.json` yourself. `Host::propose_command` (permission
+> `propose_commands`) offers the person a command to keep, from Astra's Workshop
+> sheet — split an exported `.astra` file with `commands_from_astra_file`.
 
 **Every one of those calls is default-deny.** A manifest with no `[permissions]`
 section may call `Register`, `PluginLog`, `GetPluginSelfConfig` and
@@ -202,10 +210,32 @@ The block above is the generated scaffold's own test, verbatim, and it passes.
   privileges. Permissions constrain what the *daemon* will do for you; nothing
   constrains what your process does to the machine.
 - `TtsSynthesizeStream` is bound here and **no daemon call site exists** — it is
-  a hook the daemon does not yet call. `AiGetModels` is deprecated and still
-  bound so old plugins get `UNIMPLEMENTED` rather than a transport error. Both
-  are listed under "Findings" in the generated hook-parity page, which
-  `tools/parity` renders from [`spec/hooks.yaml`](../spec/hooks.yaml).
+  a hook the daemon does not yet call. It is listed under "Findings" in the
+  generated hook-parity page, which `tools/parity` renders from
+  [`spec/hooks.yaml`](../spec/hooks.yaml).
+- An AI provider's model list (`ai_models`, with `AiModelInfo::with_hints` and
+  `ai_provider_hints`) is what Astra's model picker offers. Hints change only
+  Astra's turns on that model, and only in a daemon built with
+  `plugin-provider-slots`; a model that says `accepts_images` is sent up to
+  20 MiB of pictures, which this SDK's capability server accepts (it receives
+  up to 64 MiB). Since 0.7.7 a model can also state its output cap
+  (`AiModelHints::with_max_output_tokens`) and the reasoning levels it offers
+  (`with_reasoning_efforts`), and a plugin can opt in to `max_tokens` 0 with
+  the `ai_max_tokens_zero_is_default()` hook: a request for which the person
+  set no limit then carries `0`, "your provider's default", which `ai_complete`
+  must leave out of the upstream request, instead of 4096. The SDK never opts
+  in for you, and no Astra release reads these three yet.
+- A tool marked `#[tool(wants_attachments)]` (or
+  `ToolDef::with_attachments(true)`) reads the pictures the person attached
+  with `ctx.attachments()` — but no Astra release sends them yet: only a daemon
+  built with `plugin-provider-slots` does, and only to a plugin granted the
+  high-risk `receive_attachments` permission. Everywhere else the slice is
+  empty.
+- An image provider (`image_provider`) implements `image_generate` — one
+  picture per call, `ImageResponse::drawn(bytes)` or
+  `ImageResponse::refuse(ImageErrorCode::…, message)` — and optionally
+  `image_models`; no Astra release asks yet, only a daemon built with
+  `plugin-provider-slots` does. Guide: `docs/en/image-provider-plugins.md`.
 
 ## Upgrading from 0.5
 

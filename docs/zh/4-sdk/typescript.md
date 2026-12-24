@@ -2,9 +2,8 @@
 
 # TypeScript SDK
 
-`astra-plugin-sdk` **0.7.0 —— 本页描述的版本**，也是 npm 上提供的版本。
-`npm install astra-plugin-sdk`（或 `bun add`）会解析到这个版本；
-`astra-plugin new --lang typescript` 固定的也是同一个版本。请使用
+npm 上的 `astra-plugin-sdk`。`npm install astra-plugin-sdk`（或 `bun add`）
+即可安装；`astra-plugin new --lang typescript` 固定的是下面的版本范围。请使用
 0.5.0 或更新版本：0.4.0 不发送会话令牌，守护进程会拒绝它发起的每一次
 host 调用。
 
@@ -157,6 +156,21 @@ if (require.main === module) app.run();
 `getConfig()`、`getDaemonInfo()`、`subscribeEvents()` 和
 `getPluginId()` 也都在 `ctx.host` 上。
 
+`ctx.host?.getDaemonInfo()` 解析为 `{ version, state, grpcPort, language, coreState }`。
+**`state` 是守护进程本身，永远是 `"running"`；语音核心的状态是 `coreState`**——麦克风开启并
+等待时是 `"listening"`，而不是 `"ready"`。除非插件在 `subscribe_events` 的 `types` 里被授予了
+`state_changed`，否则它是空的；Astra 被锁定期间它也是空的，所以 `""` 的意思是“没有告诉你”，
+而不是“已停止”。它在类型里是可选的，因为早于该字段的 Astra 不会发送它。`coreState` 自 Astra 0.2.9 起才有；在 0.2.8 上该字段不存在，读出来是 `""`。
+
+**事件流以快照开头，而不是以沉默开头。** **自 Astra 0.2.9 起；在 0.2.8 上事件流一开始是静默的——请等待事件。** 把你的类型列在 `events.subscribe` 里，SDK 就会替你
+订阅并重连。每一次订阅——第一次，以及每一次重连——都以 `lock_state_changed`（`locked`、
+`passcode_set`）开头，随后是一个 `previous` **等于** `current` 的 `state_changed`：语音核心此刻的
+状态。两者通过与实时事件相同的过滤器，所以各自都需要在 `types` 里写上名字，而且 Astra 被锁定
+期间只会收到锁定事件。因此 `events.on`（以及 `Plugin` 子类上的 `onStateChanged`）在启动时会以
+一个*不是状态转换*的状态被调用一次——把它当作转换之前，先检查 `previous !== current`——而没有
+类型化钩子的 `lock_state_changed` 会以守护进程自己的 snake_case 键 `{ locked, passcode_set }`
+到达 `events.on` / `onEvent`。其余内容见[权限](../3-reference/permissions.md#参数)。
+
 `setVariable`、`pushToUi` 以及 UI 调用路径现在都已经存在并且完成了
 绑定；旧文档说的不是这样，是因为它们落地得比较晚。
 
@@ -257,7 +271,6 @@ test("no config the daemon can deliver crashes this plugin", async () => {
   守护进程那一侧的部分还没有被构建出来，而不是坏掉了。
 - **`UiPanel` 是一个被弃用的别名**，指向 `UiContribution` —— 0.5.0
   中弃用，0.7.0 起可移除。
-- **`aiGetModels` 已被弃用**，没有任何人调用它；没有替代方案。
 - **`ttsSynthesizeStream` 已经绑定，但是 unrouted 的** —— 不存在守护
   进程侧的调用点。
 - **这里的 proto 不是手动维护的。** 曾经有两段 proto 字符串以内联

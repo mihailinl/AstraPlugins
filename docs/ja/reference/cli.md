@@ -2,7 +2,7 @@
 
 # CLI リファレンス
 
-`astra-plugin 0.4.0`。以下のすべてのフラグはバイナリから読み取られた
+`astra-plugin 0.5.0`。以下のすべてのフラグはバイナリから読み取られた
 ものであるため、このページが存在しないオプションを説明することは
 あり得ません。出典は
 [`astra-plugin-cli/src/main.rs`](../../../astra-plugin-cli/src/main.rs)
@@ -33,7 +33,7 @@ Astra Plugin Development CLI
 | [`check`](#astra-plugin-check) | `validate` | プラグインのマニフェスト、設定スキーマ、リリースワークフローをチェックします |
 | [`init-ci`](#astra-plugin-init-ci) | — | Astra の再利用可能ワークフローのコミットにピン留めされた .github/workflows/release.yml を書き出します。ピンを更新するには再実行してください; 入力値は保持されます |
 | [`version`](#astra-plugin-version) | — | plugin.toml と他のすべてのマニフェストのバージョンを一度に設定します |
-| [`publish`](#astra-plugin-publish) | — | リリースを掲載してもらいます: 事前確認するか、あらかじめ入力済みの提出を開きます |
+| [`publish`](#astra-plugin-publish) | — | このバージョンをリリースして提出する: 確認、タグ付け、待機、提出 |
 | [`keygen`](#astra-plugin-keygen) | — | `astra-plugin sign` が使う任意の Ed25519 鍵ペアを生成します |
 
 ### `astra-plugin login` は存在しません
@@ -49,13 +49,16 @@ Release から証明済みのバンドルを読み取り、それぞれをゼロ
 
 **2026-09-24 に修正、CLI 0.4.0(契約 ROLL-47 の行 C3)。** この段落は以前、
 「作成すべき第 2 のアカウントもなく」とも述べていましたが、このリリースから
-それは事実ではありません。リポジトリは `astraUser` を持つ Minice アカウントに
-バインドされるようになりました。作者はそのアカウントでサインインしたパネルで
+それは事実ではありません。リポジトリは `publish:plugin` を持つ Minice
+アカウントに(契約 4.0.0、2026-10-10 以降)バインドされるようになりました。
+作者はそのアカウントでサインインしたパネルで
 バインディングトークンを発行し、`init-ci --binding <token>` がそれをオーナー
 ファイルに書き込みます。残りはそのままで、それを保っているのは C26 です。この
 CLI には今も `login` がなく、資格情報を保存せず、どのサービスも呼び出しません。
 トークンはファイル内の公開テキストであり、パネルは `publish` が作者自身の
 ブラウザで開くページです。
+
+**2026-12-01 追記、エージェントキー(契約 6.46.0、ID-78)。** このバージョンから、最後の一文には例外が一つあります。それはユーザーが `--agent-key` で求め、キーを `ASTRA_AGENT_KEY` か stdin で渡したときだけです。そのとき、そしてそのときだけ、CLI は二つのサービスを呼び出します。minice-id でキーを最長 5 分のアクセストークンと交換し、プラグインサービスでキーにできる二つのことのどちらか — バインディングの発行(`init-ci --agent-key`)かリリースの提出(`publish --agent-key`) — を行います。それでも何も保存しません。キーファイルも、トークンのキャッシュも、ログインもありません。両方の呼び出しとキーの扱いは `src/agent_key.rs` にあり、C26 は HTTP クライアントをこの一つのファイルに限っています。キーがなければ、上の記述はすべてそのまま正しいままです。
 
 ## astra-plugin new
 
@@ -78,8 +81,9 @@ Usage: astra-plugin new [OPTIONS] <NAME>
 | オプション | 説明 |
 |---|---|
 | `-l, --lang <LANG>` | プログラミング言語(デフォルト `rust`) |
-| `-t, --template <TEMPLATE>` | これがどんな種類のプラグインか。ケーパビリティとサンプルコードを選びます; `--capabilities` はそれが含意するケーパビリティ集合を上書きします(デフォルト `tool`; `tool`、`tts`、`stt`、`stt-streaming`、`ai-provider`、`ui`、`action-trigger`、`client`、`blank` のいずれか) |
-| `-c, --capabilities <CAPABILITIES>` | ケーパビリティ(カンマ区切り: tools, tts, stt, ai_provider, client, actions, triggers, ui_contributions, event_handlers, dom_access)。--template が含意するものを上書きします |
+| `-t, --template <TEMPLATE>` | これがどんな種類のプラグインか。ケーパビリティとサンプルコードを選びます; `--capabilities` はそれが含意するケーパビリティ集合を上書きします(デフォルト `tool`; `tool`、`tts`、`stt`、`stt-streaming`、`ai-provider`、`ui`、`desktop-widget`、`native-widget`、`action-trigger`、`client`、`blank` のいずれか) |
+| `--ui <UI>` | バックエンド言語から独立したフロントエンド（既定 `vanilla`; `vanilla`, `react`） |
+| `-c, --capabilities <CAPABILITIES>` | ケーパビリティ(カンマ区切り: tools, tts, stt, wakeword, ai_provider, web_search, client, actions, triggers, ui_contributions, event_handlers, dom_access)。--template が含意するものを上書きします |
 | `-o, --output <OUTPUT>` | 出力ディレクトリ(デフォルト: ./<name>) |
 
 ## astra-plugin dev
@@ -122,7 +126,7 @@ Usage: astra-plugin build [OPTIONS] [PATH]
 | オプション | 説明 |
 |---|---|
 | `-o, --output <OUTPUT>` | 出力ファイルパス。デフォルトは <id>-<version>-<target>.astraplugin であり、これは公開されるバンドルが持たなければならない名前です — target の部分はレジストリのプラットフォームキーです |
-| `--target <TARGET>` | このバンドルの対象プラットフォーム: linux-x64、windows-x64、または noarch。デフォルトはネイティブプラグインではホスト、TypeScript/Python では noarch |
+| `--target <TARGET>` | このバンドルの対象プラットフォーム: linux-x64、windows-x64、macos-arm64、または noarch。デフォルトはネイティブプラグインではホスト、TypeScript/Python では noarch |
 | `--reproducible` | 決定論的なパッキングをアサートします: ソートされたエントリ、mtime 1980-01-01、固定された圧縮レベル。同じ入力からの 2 回のビルドは同じ sha256 を生成します |
 | `--all-targets` | Astra が動くあらゆる場所でこのプラグインがインストール可能になるために必要なすべてのバンドルをビルドします。TypeScript と Python は 1 ファイル(noarch); Rust はプラットフォームごとに 1 ファイルで、それぞれ自身の `cargo build --target` から生成されます |
 
@@ -292,7 +296,9 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 | `--ref <WORKFLOW_REF>` | ピン留めする 40 桁 16 進数のコミット(そのまま使われ、ネットワークは使いません)、または解決すべき ref 名。デフォルト: リリース済みワークフローのタグ、なければデフォルトブランチの先端 |
 | `--linux-packages <LINUX_PACKAGES>` | linux-packages 入力を設定します。例: "libasound2-dev pkg-config"。省略した場合、既存ファイルの値が保持されます |
 | `--offline` | ネットワークに一切触れません: ファイルにすでにあるピンを保持します |
+| `--reusable` | Write the caller of the Astra reusable workflow, pinned to a commit of it, instead of a workflow you own. Re-run it to upgrade the pin; it keeps your inputs. A file that already calls the reusable workflow stays that way on a re-run without this flag |
 | `--binding <TOKEN>` | リポジトリのルートの `.well-known/astra-plugin-owner` の 1 行目に `astra-binding: <TOKEN>` を書き込み、大文字小文字を問わず以前のバインディング行をすべて削除し、それ以外は何もしません。TOKEN はパネルが発行したものです。ネットワークは使いません |
+| `--agent-key` | エージェントキーで `origin` リポジトリのバインディングトークンを発行し、`--binding` と同じようにその行を書きます。値は取りません: キーは ASTRA_AGENT_KEY から、なければ標準入力の 1 行から読みます。minice-id とプラグインサービスを呼び出します(ASTRA_ID_URL、ASTRA_PLUGINS_URL で上書き) |
 
 ## astra-plugin version
 
@@ -317,11 +323,9 @@ Usage: astra-plugin version [OPTIONS] <VERSION> [PATH]
 
 ## astra-plugin publish
 
-リリースを掲載してもらいます: 事前確認するか、あらかじめ入力済みの提出を開きます。
+このバージョンをリリースして提出する: 確認、タグ付け、待機、提出。
 
-何もアップロードせず、資格情報も一切保持しません — レジストリはあなたの
-GitHub Release から証明済みのバンドルを読み取り、それぞれをゼロから
-検証するため、提出はあなたのリポジトリとタグだけを運びます。
+ローカルの確認を実行し、origin にタグがなければ HEAD にタグを付けてそのタグだけをプッシュし（先に確認を求めます）、あなたのワークフローが作る GitHub Release を待ってから、パネルの提出ページを開きます。コミットもブランチのプッシュもせず、タグを移動することもありません。再実行すれば続きから進みます。バンドルはアップロードしません。レジストリが GitHub Release から読み取り、それぞれを検証します。提出は、リポジトリがバインドされている Minice アカウントでサインインしてパネルで行います。エージェントキーを使う場合は CLI が代わりに提出し、キーはその実行の間だけ保持します。
 
 ```
 Usage: astra-plugin publish [OPTIONS] [PATH]
@@ -338,10 +342,13 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | オプション | 説明 |
 |---|---|
 | `--dry-run` | ローカルで実行できるレジストリのチェックをすべて実行し、レジストリでしかできないものを名指しし、そこで止まります |
-| `--notify` | **すでに**掲載されているプラグインのためのリリース ping です — タスク 3.4 の手動エスケープハッチで、レジストリが自力でリリースに気づかなかったときのためのものです。これがないと、最初のリスティング申請が開かれます |
 | `--repo <REPO>` | `owner/name` としてのソースリポジトリ。デフォルト: `origin` リモート |
 | `--tag <TAG>` | リリースタグ。デフォルト: プラグインのタグプレフィックスにそのバージョンを加えたもの |
-| `--print-url` | URL を出力し、ブラウザを開きません |
+| `--print-url` | 提出ページの URL を表示するだけです。確認、タグ、プッシュ、待機、ブラウザーはありません |
+| `--yes` | 確認せずにタグ付けとプッシュを行います。端末がない環境では必須です |
+| `--no-wait` | GitHub Release を待たず、すぐに提出へ進みます |
+| `--timeout <MINUTES>` | GitHub Release を待つ時間（分、デフォルト `30`） |
+| `--agent-key` | パネルを開く代わりに、エージェントキーでリリースを提出します。値は取りません: キーは ASTRA_AGENT_KEY から、なければ標準入力の 1 行から読みます。変数だけでは提出しません。minice-id とプラグインサービスを呼び出します(ASTRA_ID_URL、ASTRA_PLUGINS_URL で上書き)。--dry-run が優先され、ネットワークは使いません |
 
 ## astra-plugin keygen
 

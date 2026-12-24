@@ -29,6 +29,27 @@ TREE (no network; the couplings job, on every pull request):
     pin `astra-plugin new` writes, and the table's Published cell must equal
     README's. Those pages said `^0.5.0` / `>=0.5,<0.6` / `"0.6"` for two
     releases after the scaffold stopped writing any of them.
+  - Each SDK's package README — the page crates.io, PyPI and npm show for it —
+    shows the scaffold's pin, and no other pin in the same shape. On
+    2026-10-04, the day 0.7.2 / 0.6.2 / 0.7.1 published, those three pages
+    still said `"0.6"`, `>=0.5,<0.6` and `^0.5.0`, and the PyPI one installs
+    0.5.0 for anyone who copies its first command.
+  - A claim that a version is on a registry — "0.6.0 on crates.io", "published
+    at 0.5.0" — in AGENTS.md, CONTRIBUTING.md, the package READMEs and the
+    English SDK and troubleshooting pages is README's Published cell for that
+    registry, and a package README that calls its package unpublished belongs
+    to a row whose Published cell says so. AGENTS.md said "0.6.0 on
+    crates.io, 0.5.0 on PyPI, 0.5.0 on npm" under "Never invent a version" two
+    trains after it stopped being true, and `astra-plugin-macros`' crates.io
+    page said "Not published to crates.io yet" from 0.6.0 to 0.7.2. Pointing
+    at the Publication state table is always green; repeating it is green
+    exactly while it agrees.
+  - A link whose text is a release tag opens that release. README's "Release
+    [`cli-v0.2.1`][rel] carries ..." opened `cli-v0.3.0`: the label and the
+    `[rel]:` line thirty lines below it were edited on different days, and
+    nothing read them together. Every such link in README, AGENTS.md,
+    CONTRIBUTING.md, the CLI's README and the docs, inline or by reference, is
+    compared, with a floor (README's two, and each locale's install-cli.md).
 
 REGISTRIES (asks crates.io, PyPI and npm; `scaffold-from-registries`, the job
 that already depends on them):
@@ -83,6 +104,50 @@ TABLE_ROWS = {"rust": ("Rust", "`astra-plugin-sdk` (crates.io)"),
               "python": ("Python", "`astra-plugin-sdk` (PyPI)"),
               "ts": ("TypeScript", "`astra-plugin-sdk` (npm)")}
 SDK_PAGES = {"rust": "4-sdk/rust.md", "python": "4-sdk/python.md", "ts": "4-sdk/typescript.md"}
+
+# language -> (the package README, which is the registry's page for it; every
+# pin-shaped string in it). The TypeScript README states its pin in prose, so a
+# bare range after "pins" counts too: that is the shape that said `^0.5.0`.
+PACKAGE_READMES = {
+    "rust": ("astra-plugin-sdk/README.md", r'astra-plugin-sdk = "[^"\n]*"'),
+    "python": ("astra-plugin-sdk-python/README.md", r'astra-plugin-sdk[<>=!~][^"\s`]*'),
+    "ts": ("astra-plugin-sdk-ts/README.md", r'"astra-plugin-sdk": "[^"\n]*"|(?<=pins `)[\^~][^`]+(?=`)'),
+}
+# package README -> its row in README's Publication state table
+README_ROWS = {
+    "astra-plugin-sdk/README.md": "`astra-plugin-sdk` (crates.io)",
+    "astra-plugin-sdk-python/README.md": "`astra-plugin-sdk` (PyPI)",
+    "astra-plugin-sdk-ts/README.md": "`astra-plugin-sdk` (npm)",
+    "astra-plugin-macros/README.md": "`astra-plugin-macros` (crates.io)",
+}
+# Where a sentence about what is published lives, and the registry a bare
+# "published at X" in it means (None: the file is about all of them).
+CLAIM_FILES = {
+    "AGENTS.md": None,
+    "CONTRIBUTING.md": None,
+    "astra-plugin-sdk/README.md": "crates.io",
+    "astra-plugin-sdk-python/README.md": "pypi",
+    "astra-plugin-sdk-ts/README.md": "npm",
+    "astra-plugin-macros/README.md": "crates.io",
+    "docs/en/4-sdk/rust.md": "crates.io",
+    "docs/en/4-sdk/python.md": "pypi",
+    "docs/en/4-sdk/typescript.md": "npm",
+    "docs/en/6-operate/troubleshooting.md": None,
+}
+# "0.6.0 on crates.io", "**0.5.0** on PyPI"
+ON_REGISTRY = re.compile(r"\b(\d+\.\d+\.\d+)\W{0,3}\s+on\s+(crates\.io|PyPI|npm)\b", re.I)
+# "published at 0.5.0", "is published as **0.6.1**"
+PUBLISHED_AT = re.compile(r"\bpublished\W{0,3}\s+(?:at|as)\s+\W{0,3}(\d+\.\d+\.\d+)\b", re.I)
+DISPLAY = {"crates.io": "crates.io", "pypi": "PyPI", "npm": "npm"}
+UNPUBLISHED = re.compile(r"\bnot (?:yet )?published\b|\bunpublished\b|\bnot on (?:crates\.io|PyPI|npm)\b", re.I)
+# [`cli-v0.4.0`](https://…/releases/tag/cli-v0.4.0) and [`cli-v0.4.0`][rel]
+RELEASE_LABEL = re.compile(r"\[`?([a-z][a-z0-9-]*-v\d+\.\d+\.\d+)`?\](?:\(([^)\s]+)\)|\[([^\]]+)\])")
+RELEASE_URL = re.compile(r"/releases/(?:tag|download)/([^/\s)#?]+)")
+REF_DEF = re.compile(r"^\[([^\]]+)\]:\s*(\S+)", re.M)
+RELEASE_LINK_FILES = ("README.md", "AGENTS.md", "CONTRIBUTING.md", "astra-plugin-cli/README.md")
+# README's two (the download paragraph, the Publication state row) and one per
+# locale's install-cli.md. Absolute, for the same reason DOCS_FLOOR is.
+RELEASE_LINK_FLOOR = 9
 
 
 class Fails:
@@ -170,7 +235,101 @@ def tree_checks(root: Path, f: Fails) -> dict[str, str]:
     f.check(seen >= DOCS_FLOOR and seen == len(LOCALES) * 6,
             f"compared {seen} docs pin restatements (floor {DOCS_FLOOR})",
             f"expected {len(LOCALES) * 6} for {len(LOCALES)} locales, and never fewer than {DOCS_FLOOR}")
+    package_readme_checks(root, pins, f)
+    claim_checks(root, rows, f)
+    release_link_checks(root, f)
     return rows
+
+
+def package_readme_checks(root: Path, pins: dict[str, str | None], f: Fails) -> None:
+    """Each SDK's registry page shows the pin `astra-plugin new` writes, and only that one."""
+    for lang, (rel, shape) in PACKAGE_READMES.items():
+        pin = pins[lang]
+        if pin is None:
+            continue  # already a failure above: the template declares no single pin
+        rng = re.search(r'": "([^"]+)"$', pin)
+        accepted = {pin} | ({rng.group(1)} if rng else set())
+        found = list(dict.fromkeys(re.findall(shape, read(root, rel))))
+        f.check(bool(found), f"{rel} shows the {lang} scaffold's pin `{pin}`",
+                f"it shows no SDK pin at all; {TEMPLATES[lang][0]} writes `{pin}`")
+        for got in found:
+            f.check(got in accepted, f"{rel}'s pin `{got}` is the scaffold's",
+                    f"{TEMPLATES[lang][0]} writes `{pin}`, and this README is the page "
+                    f"{DISPLAY[ROWS[README_ROWS[rel]][0]]} shows for the package")
+
+
+def published_by_registry(rows: dict[str, str]) -> dict[str, set[str]]:
+    """registry key -> the versions README's Published cells give for it."""
+    out: dict[str, set[str]] = {}
+    for label, (key, _, _) in ROWS.items():
+        cell = rows.get(label, "")
+        m = SEMVER.search(cell)
+        if m and NOT_PUBLISHED not in cell:
+            out.setdefault(key, set()).add(m.group(1))
+    return out
+
+
+def claim_checks(root: Path, rows: dict[str, str], f: Fails) -> None:
+    """A sentence saying what is published says what README's table says."""
+    pub = published_by_registry(rows)
+    every = set().union(*pub.values()) if pub else set()
+    seen = 0
+    for rel, default in CLAIM_FILES.items():
+        text = read(root, rel)
+        line = lambda m: text.count("\n", 0, m.start()) + 1  # noqa: E731
+        for m in ON_REGISTRY.finditer(text):
+            seen += 1
+            ver, reg = m.group(1), m.group(2)
+            have = pub.get(reg.lower(), set())
+            f.check(ver in have, f"{rel} says {ver} is on {reg}, as README's Published column does",
+                    f"line {line(m)}; README's Publication state gives {reg} "
+                    f"{', '.join(sorted(have)) or 'nothing'}: point at that table rather than repeat it")
+        for m in PUBLISHED_AT.finditer(text):
+            seen += 1
+            ver = m.group(1)
+            have = pub.get(default, set()) if default else every
+            f.check(ver in have, f"{rel} says the SDK is published at {ver}, as README's Published column does",
+                    f"line {line(m)}; README's Publication state gives "
+                    f"{', '.join(sorted(have)) or 'nothing'}: point at that table rather than repeat it")
+        if rel in README_ROWS:
+            cell = rows.get(README_ROWS[rel], "")
+            for m in UNPUBLISHED.finditer(text):
+                seen += 1
+                f.check(NOT_PUBLISHED in cell or not SEMVER.search(cell),
+                        f"{rel} calls its package unpublished, as README's Published column does",
+                        f"line {line(m)} says '{m.group(0)}'; README's {README_ROWS[rel]} row reads '{cell}'")
+    # No floor: zero is the state wanted, every one of these files pointing at
+    # README's table instead of repeating it. The count is printed so that a
+    # run is read, not just its exit code.
+    print(f"note C23b read {seen} published-version claim(s) across {len(CLAIM_FILES)} files")
+
+
+def release_link_checks(root: Path, f: Fails) -> None:
+    """A link whose text names a release tag opens that release, not another one."""
+    rels = [r for r in RELEASE_LINK_FILES if (root / r).is_file()]
+    rels += sorted(p.relative_to(root).as_posix() for p in (root / "docs").rglob("*.md"))
+    seen = 0
+    for rel in rels:
+        text = read(root, rel)
+        refs = {m.group(1).lower(): m.group(2) for m in REF_DEF.finditer(text)}
+        for m in RELEASE_LABEL.finditer(text):
+            tag, ref = m.group(1), m.group(3)
+            n = text.count("\n", 0, m.start()) + 1
+            url = m.group(2) or refs.get((ref or "").lower())
+            if url is None:
+                f.check(False, f"{rel}'s link [`{tag}`][{ref}] is defined",
+                        f"line {n}: no `[{ref}]: <url>` line in the file")
+                continue
+            target = RELEASE_URL.search(url)
+            if not target:
+                continue  # labelled with a tag, but not a release page: not this check's
+            seen += 1
+            f.check(target.group(1) == tag, f"{rel}'s link labelled `{tag}` opens {tag}",
+                    f"line {n}: it opens {target.group(1)} ({url}); a reader who clicks the "
+                    "release the sentence names lands on a different one")
+    f.check(seen >= RELEASE_LINK_FLOOR, f"compared {seen} release links (floor {RELEASE_LINK_FLOOR})",
+            "README's download paragraph and Publication state row, and each locale's "
+            "install-cli.md, each name a release by its tag")
 
 
 def fetch(url: str) -> tuple[int, dict | None]:

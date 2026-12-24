@@ -48,34 +48,49 @@ C24 — every commit SHA that claims to be `plugin-release/v1` is that tag's
     whoever moves this tag next may well annotate it again, and that is the
     day `init-ci`'s first bug comes back.
 
-C25 — no workflow in this repository calls the plugins service.
+C25 — the plugins service is called from one place: the reusable workflow's
+`notify` job, exactly as contract ID-32 publishes `author.wake`.
 
-    Neither `plugin-release.yml` nor the caller `astra-plugin init-ci`
-    generates names the service's host, path, author audience, wake path or
-    OIDC token-request variables, and neither fetches a host that is not
-    GitHub's. The reusable workflow keeps exactly the jobs `plan`, `build`
-    and `publish`.
+    The caller `astra-plugin init-ci` generates names none of the service's
+    host, path, author audience, wake path or OIDC token-request variables.
+    `plugin-release.yml` names them only inside `notify`, whose two compiled
+    values are ID-32's audience and path and whose body is ID-32's body.
+    Neither file fetches a host that is not GitHub's on a fetching line. The
+    reusable workflow keeps exactly the jobs `plan`, `build`, `publish` and
+    `notify`; `notify` carries only the keys it needs, needs `publish`,
+    holds `id-token: write` and nothing else, uses no action (so it checks
+    out and downloads nothing, FLOW-54), is `continue-on-error` on the job
+    and the step (FLOW-56), and is bounded in time. Its `if:`, read whole, is
+    exactly the six clauses that make it run only after a successful publish
+    of a public, non-fork tag push the author did not opt out of. It is one
+    step, whose env is exactly ID-32's two values, and no `${{ }}` appears in
+    it outside that `if:`. No job but `publish` and `notify` holds `id-token`.
 
-    The asymmetry is the point. A call in `plugin-release.yml` is a line we
-    can delete tomorrow; a call in the generated caller is compiled into
-    every author's repository and supported for twelve months after the
-    first CLI release that stops emitting it (ID-73). DEC-3 defers the notify
-    job, so at launch there is no call, and FLOW-56 — no service answer,
-    refusal or outage may fail an author's release run — holds by
-    construction. `rule_C25`'s docstring says what a commit that adds a call
-    has to do in the same commit.
+    The asymmetry is the point. A call in `plugin-release.yml` reaches an
+    author only through a commit the root ceremony lists in trust.json and
+    `plugin-release/v1` points at (ID-72), and the next such commit can take
+    it out; a call in the generated caller is compiled into every author's
+    repository and supported for twelve months after the first CLI release
+    that stops emitting it (ID-73). FLOW-56's behaviour — no service answer,
+    refusal or outage fails an author's release run — is tested by running
+    the job's own script, in tools/test_author_wake.py.
 
-C26 — the CLI holds no credential and calls no service.
+C26 — the CLI holds no credential and calls no service, but with an agent key.
 
     The one piece of this system that runs on the author's own machine, where
-    the GitHub token, the npm token and the login keychain all live. It
-    publishes by opening a browser at a form; it authenticates as nobody. Five
-    legs: no HTTP client or credential store in the lockfile and no second
-    path to `hyper`; no credential-shaped environment variable read outside
-    `#[cfg(test)]`; `minice.ai` and `/plugins/v1` only in `src/panel.yaml`;
-    no `Command::new` of `curl`, `wget` or `gh`, and `git ls-remote` spawned
-    from one file; and an inventory of every remaining URL literal, which the
-    first four legs are what make safe to call printed text.
+    the GitHub token, the npm token and the login keychain all live. Without
+    an agent key it publishes by opening a browser at a form and
+    authenticates as nobody. With one (contract ID-78) it makes two calls —
+    the key's exchange at minice-id, then one mint or one submission — and
+    `src/agent_key.rs` is where both live. Five legs: no HTTP client or
+    credential store in the lockfile but `ureq`, no TLS stack that needs a
+    system OpenSSL, `ureq` named in agent_key.rs alone, and no second path to
+    `hyper`; no credential-shaped environment variable read outside
+    `#[cfg(test)]` but `ASTRA_AGENT_KEY`, in agent_key.rs; `minice.ai` and
+    `/plugins/v1` only in `src/panel.yaml` and agent_key.rs; no `Command::new`
+    of `curl`, `wget` or `gh`, and `git ls-remote` spawned from one file; and
+    an inventory of every remaining URL literal outside agent_key.rs, which
+    the first four legs are what make safe to call printed text.
 
 C27 — `spec/reserved-ids.yaml` is astra-registry's reserved-id policy, still.
 
@@ -224,6 +239,33 @@ token file records it, and everything that prints it agrees.
         string would compare equal to a spliced one by luck, and the client
         plan's reader of the same entry compares the same two members.
 
+C29 — `spec/submission-tokens.yaml` is the token file's public submission
+vocabulary, and the author docs carry every name of it that is live.
+
+    The `B_*` binding codes and the submission states are what an author reads
+    in the panel from the cutover. The token file (astra-registry
+    `schema/contract-tokens-v1.json`) records each with a state: `live`,
+    `until <step>` or `retired`. Legs: the spec parses, names its source and
+    pin, and meets its floors (5 codes, 9 states); docs/en carries a table row
+    keyed on every `live` name, may carry an `until` name, and carries no
+    `retired` one (mirror.py carries each keyed row to the other locales); and,
+    against a registry checkout, the names and states at the pin and at head.
+
+C30 — no door to the registry's issue channel from the cutover, and no promise
+that a change made false.
+
+    Three legs, read from `tools/check-registry-mirrors.c30.yaml`:
+      * CHANNEL. Every `channel` literal, once armed, is absent from the docs in
+        every locale, every README, AGENTS.md, CLAUDE.md, CONTRIBUTING.md, the
+        issue templates and the CLI's sources — and, from R5, the three proto
+        copies — except where an `exempt` record lets it through. Floor: 266
+        docs pages scanned. An exemption that matches fewer than its `min`, or
+        whose `expires` has come, is red.
+      * PROMISE. Each ROLL-47 sentence, per locale: unarmed, present exactly
+        once (a real anchor); armed, present exactly once at its `prefix`
+        commit and absent now. Matched with whitespace removed.
+      * The proto's report copy is two promise records (B6) armed at R5.
+
 C35 — the media type C32 pairs with each icon extension is astra-registry's.
 
     `spec/icon-formats.yaml` carries filenames alone, deliberately, so which
@@ -344,6 +386,38 @@ C36 — the docs say what the served chain carries (registry plan RC-R1-11).
     phrases still match, so it cannot sit waiting with a phrase list that
     finds nothing. It is one phrase list per language, because mirror.py
     compares no prose.
+
+C33 — `spec/init-ci-templates.yaml` is the token file's template list, and
+    nothing a listed template or an allowlisted commit compiles is retired
+    (registry plan AP-24; contract SCOPE-7, ID-73, OPEN-OWNER-27).
+
+    The caller `init-ci` writes lives in the author's repository, and nobody
+    reruns `init-ci` there, so whatever it calls stays compiled. Each template
+    version therefore has a support period: its author audience and notify
+    path may not be retired until 12 months after the first `cli-v` release
+    that stops writing it. The contract used to count from "the last time
+    `init-ci` emits" a version, which nobody can observe. A tag can be
+    observed (n14).
+
+      * IN-REPO. The mirror parses. `CALLER_TEMPLATE_VERSION` is listed,
+        still written, and `live`. The generated caller's first line names
+        it, and it calls the service only if the list says so. Every `cli-v`
+        tag is listed under exactly one template, and each tag's own
+        init_ci.rs writes that template (before the constant existed,
+        `render()` is template 1). This tree's version is listed before its
+        tag exists. A stopping release is a real tag that really stopped
+        writing the template, and its stop day is no earlier than that tag's
+        commit. Nothing is `retired` before 12 months from its stop day.
+        This leg needs the tags; where the checkout has none it fetches them
+        one commit deep and says so, and its floor is red on none.
+
+      * PINNED and HEAD. The mirror equals the token file's `templates`,
+        member by member. Then ID-73: every audience or path that a listed
+        template, or `plugin-release.yml` at an allowlisted commit in
+        trust.json, compiles is recorded in the token file and is not
+        `retired`. Today there are one template and two commits, and they
+        compile nothing; the floors say that at least one of each was read.
+        The test file that builds each break is tools/test_init_ci_templates.py.
 """
 
 from __future__ import annotations
@@ -361,7 +435,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # The own-checkout rule, shared with tools/check-locales.py's C22: the daemon's tree
 # for C35's label, and (with `in_repo = ""`) the registry's for every pinned leg.
-from checkouts import DAEMON_IN_REPO, checkout_top  # noqa: E402  (sys.path is set above)
+from checkouts import DAEMON_IN_REPO, checkout_top, daemon_checkout_top  # noqa: E402  (sys.path is set above)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -406,13 +480,11 @@ CALLER = re.compile(r"plugin-release\.yml@([0-9a-fA-F]{7,40})")
 #: page that loses its pin altogether passes all three, and these are what
 #: notices.
 #:
-#: The first three are the real counts at the commit that added this file.
-#: `FLOOR_DOCS_TOTAL` is deliberately not 7: the pin survives three times per
-#: locale — two `output` transcripts and the `uses:` example — and a floor of
-#: 7 is also what six deleted locales would leave.
+#: The count is the real one at the commit that added this file. There were two
+#: more, over the pins the author docs quoted: the one-page publishing path
+#: quotes none, so there is nothing there to lose. Legs 1 to 3 still read every
+#: file, and hold any pin a page states again.
 FLOOR_CALLERS = 6          # .github/workflows/release-*.yml
-FLOOR_DOCS_USES = 7        # the `uses:` example, one per locale
-FLOOR_DOCS_TOTAL = 21      # every documented occurrence of the pinned commit
 
 #: The odd one out, and it is a floor on the MACHINERY, not on the content:
 #: the real total is 52 and would be a fourth copy of four numbers that already
@@ -693,17 +765,6 @@ def rule_C24(fails: Fails) -> None:
     )
 
     # ── the floors ───────────────────────────────────────────────────────────
-    docs_uses = sum(
-        1
-        for path, text in files
-        if path.startswith("docs/")
-        for line in text.splitlines()
-        for m in CALLER.finditer(line)
-        if sha.startswith(m.group(1).lower())
-    )
-    docs_total = sum(
-        text.count(sha) for path, text in files if path.startswith("docs/")
-    )
     fails.check(
         callers >= FLOOR_CALLERS,
         f"C24 floor: {callers} caller workflow(s) pin the tag (>= {FLOOR_CALLERS})",
@@ -712,21 +773,6 @@ def rule_C24(fails: Fails) -> None:
         "Fewer callers than this means one stopped being checked, not that one was\n"
         "fixed.",
     )
-    fails.check(
-        docs_uses >= FLOOR_DOCS_USES,
-        f"C24 floor: {docs_uses} documented `uses:` example(s) (>= {FLOOR_DOCS_USES})",
-        "One per locale. A locale whose example lost its pin teaches an author to\n"
-        "write a workflow reference with no SHA in it.",
-    )
-    fails.check(
-        docs_total >= FLOOR_DOCS_TOTAL,
-        f"C24 floor: {docs_total} documented occurrence(s) of the pin "
-        f"(>= {FLOOR_DOCS_TOTAL})",
-        "The transcripts and the example, in seven locales. This floor is what\n"
-        "notices a locale quietly losing the number the page tells the reader to\n"
-        "compare against.",
-    )
-
     for e in exemptions:
         want = int(e["min"])
         fails.check(
@@ -749,9 +795,8 @@ PLUGIN_RELEASE = ROOT / ".github" / "workflows" / "plugin-release.yml"
 
 #: Every literal that would mean a release run talks to the plugins service,
 #: with what each one is. The audience and the wake path are the recorded
-#: values (contract 0.12.0, ID-32): a generated workflow could legally call
-#: them, which is exactly why their absence has to be checked rather than
-#: assumed.
+#: values (contract 0.12.0, ID-32). The generated caller may name none of
+#: them; `plugin-release.yml` may name them inside `notify` and nowhere else.
 SERVICE_LITERALS = [
     ("api.minice.ai", "the plugins service's host"),
     ("/plugins/v1", "the plugins service's path prefix"),
@@ -779,13 +824,219 @@ GITHUB_HOSTS = {
     "uploads.github.com",
 }
 
+#: A stdlib or PowerShell HTTP client: what `notify` fetches with, so a fetch
+#: that FETCHERS' command names would miss. Allowed inside `notify` only.
+HTTP_CLIENTS = [
+    ("urllib", "Python's HTTP client"),
+    ("http.client", "Python's lower-level HTTP client"),
+    ("urlopen", "a Python fetch"),
+    ("Invoke-RestMethod", "PowerShell's other fetcher"),
+]
+
 #: The jobs the reusable workflow has, and the reason the set is closed: the
 #: three-way split IS the security property the docs sell — `plan` reads the
 #: manifest with no token, `build` runs the author's code with no write token,
-#: `publish` holds `contents: write` and runs nothing of the author's. A fourth
-#: job is either a fourth trust boundary or the notify job DEC-3 defers.
-RELEASE_JOBS = {"plan", "build", "publish"}
-FLOOR_RELEASE_JOBS = 3
+#: `publish` holds `contents: write` and runs nothing of the author's. The
+#: fourth, `notify`, is the wake ID-72 permits since contract 5.8.0, and it is
+#: held below to being no fourth trust boundary. A fifth job is one.
+RELEASE_JOBS = {"plan", "build", "publish", "notify"}
+FLOOR_RELEASE_JOBS = 4
+
+#: `notify` and its one step, and what contract ID-32 publishes for
+#: `author.wake`: the path, the audience the token is minted for, and the
+#: whole body. The job compiles all three, so they are held to the text here.
+NOTIFY_JOB = "notify"
+WAKE_STEP = "wake"
+WAKE_URL = "https://api.minice.ai/plugins/v1/author/wake"
+WAKE_AUDIENCE = "https://api.minice.ai/plugins/v1/author"
+WAKE_BODY = '{"schema":"astra.plugins.author-wake/1"}'
+
+#: Every clause `notify`'s `if:` needs, with why. Each one is a case in which
+#: a wake would be sent for nothing, or for something that is not a release.
+NOTIFY_IF = [
+    ("needs.publish.result == 'success'", "the Release is public before anything is said about it"),
+    ("inputs.wake-registry", "the author's opt-out"),
+    ("github.event_name == 'push'", "ID-32 refuses any other event"),
+    ("startsWith(github.ref, 'refs/tags/')", "ID-32 refuses any ref but a tag"),
+    ("needs.publish.outputs.visibility == 'public'", "an unattested release is nothing the registry lists"),
+    ("github.event.repository.fork != true", "a fork's tag is not the plugin's release"),
+]
+
+#: The jobs that may mint an OIDC token: `publish` for the attestation's
+#: keyless signature, `notify` for the wake. `build` runs the author's code,
+#: and a token there is one the author's dependencies can mint.
+ID_TOKEN_JOBS = {"publish", "notify"}
+
+#: The longest `notify` may run. Its own budget is under a minute: two
+#: 10-second requests, the mint and the one wake, and no retry.
+MAX_NOTIFY_MINUTES = 3
+
+#: Every key `notify` may carry, and every key its one step may carry. Closed
+#: sets, because each key left out is a door: `container:` or `services:` run
+#: somebody's image beside the token, `defaults:` or `shell:` swap the
+#: interpreter, `environment:` adds secrets, `outputs:` carries data out, and
+#: `strategy:` multiplies the wake.
+NOTIFY_KEYS = {"name", "needs", "if", "runs-on", "timeout-minutes",
+               "continue-on-error", "permissions", "steps"}
+WAKE_STEP_KEYS = {"name", "id", "continue-on-error", "timeout-minutes", "env", "run"}
+
+#: The step's environment, exactly: ID-32's two values and nothing else. A
+#: third key is the way a secret or an expression would reach the script.
+WAKE_ENV = {"WAKE_URL": WAKE_URL, "WAKE_AUDIENCE": WAKE_AUDIENCE}
+
+#: ID-32 refuses a token whose `runner_environment` is not `github-hosted`.
+NOTIFY_RUNNER = "ubuntu-24.04"
+
+#: The fewest lines the wake step's script can have and still be the script.
+#: Finding fewer means the block reader broke, and an empty script satisfies
+#: every clause about what it must not do.
+FLOOR_WAKE_RUN_LINES = 40
+
+
+Line = tuple[int, str]
+
+
+def job_block(text: str, name: str) -> list[Line]:
+    """The lines of one top-level job, header included, numbered from 1."""
+    out: list[Line] = []
+    inside_jobs = inside = False
+    for n, line in enumerate(text.splitlines(), 1):
+        if re.match(r"^jobs:\s*$", line):
+            inside_jobs = True
+            continue
+        if not inside_jobs:
+            continue
+        if line.strip() and not line[:1].isspace():
+            break
+        m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+        if m:
+            inside = m.group(1) == name
+        if inside:
+            out.append((n, line))
+    return out
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _scalar(v: str) -> str:
+    """A YAML plain or quoted scalar, its trailing comment dropped."""
+    v = v.strip()
+    if v and v[0] in "\"'":
+        q = v[0]
+        end = v.find(q, 1)
+        return v[1:end] if end > 0 else v
+    return re.sub(r"\s+#.*$", "", v).strip()
+
+
+def job_keys(block: list[Line]) -> list[str]:
+    """The keys directly under a job, in order, comments skipped."""
+    return [m.group(1) for _, line in block
+            if (m := re.match(r"^    ([A-Za-z0-9_-]+):", line))]
+
+
+def job_if(block: list[Line]) -> tuple[str | None, set[int]]:
+    """A job's `if:`, read on its own, and the lines it spans.
+
+    A block scalar (`>-`, `|`) is joined and every run of whitespace collapsed
+    to one space, which is how GitHub reads an expression across lines. The
+    caller compares the result whole, so an `||`, a `!`, a status function or
+    a `${{ }}` wrapper is a difference rather than something to search for.
+    None when the job has no `if:`.
+    """
+    for i, (n, line) in enumerate(block):
+        m = re.match(r"^    if:(.*)$", line)
+        if not m:
+            continue
+        rest = m.group(1).strip()
+        spans = {n}
+        if re.fullmatch(r"[>|][+-]?", rest):
+            parts: list[str] = []
+            for n2, nxt in block[i + 1:]:
+                if nxt.strip() and _indent(nxt) <= 4:
+                    break
+                spans.add(n2)
+                parts.append(nxt.strip())
+            text = " ".join(parts)
+        else:
+            text = _scalar(rest) if rest[:1] in "\"'" else rest
+        return re.sub(r"\s+", " ", text).strip(), spans
+    return None, set()
+
+
+def job_key(block: list[Line], key: str) -> str | None:
+    """`    key: value` directly under the job, or None."""
+    for _, line in block:
+        m = re.match(rf"^    {re.escape(key)}:(.*)$", line)
+        if m:
+            return _scalar(m.group(1))
+    return None
+
+
+def block_mapping(block: list[Line], key: str, indent: int) -> dict[str, str] | None:
+    """A nested mapping `key:` at `indent`, as {child: scalar}; None if absent.
+
+    An inline `{a: b}` is read too, and anything else (`read-all`, a
+    reference) comes back as {"": value} so that it compares unequal to every
+    mapping a rule expects.
+    """
+    lines = [l for _, l in block]
+    for i, line in enumerate(lines):
+        m = re.match(rf"^{' ' * indent}{re.escape(key)}:(.*)$", line)
+        if not m:
+            continue
+        rest = _scalar(m.group(1))
+        if rest.startswith("{") and rest.endswith("}"):
+            pairs = [p.split(":", 1) for p in rest[1:-1].split(",") if p.strip()]
+            return {k.strip(): _scalar(v) for k, v in pairs}
+        if rest:
+            return {"": rest}
+        out: dict[str, str] = {}
+        for nxt in lines[i + 1:]:
+            if not nxt.strip() or nxt.lstrip().startswith("#"):
+                continue
+            if _indent(nxt) <= indent:
+                break
+            k, _, v = nxt.strip().partition(":")
+            out[k.strip()] = _scalar(v)
+        return out
+    return None
+
+
+def step_block(block: list[Line], step_id: str) -> list[Line]:
+    """The lines of the step in `block` whose `id:` is `step_id`."""
+    steps: list[list[Line]] = []
+    for n, line in block:
+        if re.match(r"^      - ", line):
+            steps.append([])
+        if steps and (not line.strip() or _indent(line) >= 6):
+            steps[-1].append((n, line))
+    for step in steps:
+        for _, line in step:
+            if re.match(rf"^\s+(?:- )?id:\s*{re.escape(step_id)}\s*$", line):
+                return step
+    return []
+
+
+def step_run(step: list[Line]) -> str:
+    """A step's `run: |` block, dedented as YAML would; "" if it has none."""
+    lines = [l for _, l in step]
+    for i, line in enumerate(lines):
+        m = re.match(r"^(\s+)run:\s*\|\s*$", line)
+        if not m:
+            continue
+        body: list[str] = []
+        for nxt in lines[i + 1:]:
+            if nxt.strip() and _indent(nxt) <= len(m.group(1)):
+                break
+            body.append(nxt)
+        while body and not body[-1].strip():
+            body.pop()
+        first = next((l for l in body if l.strip()), "")
+        cut = _indent(first)
+        return "\n".join(l[cut:] for l in body) + "\n"
+    return ""
 
 
 def generated_caller() -> str:
@@ -835,26 +1086,33 @@ def top_level_jobs(text: str) -> list[str]:
 
 
 def rule_C25(fails: Fails) -> None:
-    """No workflow here calls the plugins service — neither ours nor theirs.
+    """The plugins service is called from `notify` alone, and as ID-32 says.
 
     Two files, and the second is the one with reach. `plugin-release.yml` is
-    a file in this repository that we can edit tomorrow; the caller
+    a file in this repository: a call in it reaches an author only through a
+    commit the root ceremony lists in trust.json and `plugin-release/v1`
+    points at (ID-72), and the next such commit can take it out. The caller
     `init-ci` generates is compiled into every author's repository and stays
     there, supported for twelve months after the first CLI release that stops
     emitting it (ID-73). A call added to the template is a call we are
-    promising to keep answering for a year, for a wake the poll already
-    provides.
+    promising to keep answering for a year, for a wake `notify` already sends.
 
-    DEC-3 defers the notify job to the owner's renewal decision, so at launch
-    there is no call at all — and FLOW-56, which says no service answer,
-    refusal or outage may fail an author's release run, holds by construction
-    rather than by care.
+    `notify` is the one call, since contract 5.8.0 (ID-72; the owner approved
+    it on 2026-10-17, OD-29). FLOW-54 confines it to a job that needs
+    `publish`, holds only `id-token: write`, checks out and downloads nothing
+    and runs no author code; FLOW-55 lets it send only the token and ID-32's
+    body; FLOW-56 says no service answer, refusal or outage may fail an
+    author's release run. The legs below hold the job's SHAPE to those.
+    Its BEHAVIOUR — every refusal, a broken answer, a redirect, a timeout and
+    an unreachable endpoint, all green — is tools/test_author_wake.py, which
+    runs the job's own script.
 
-    WHEN A CALL IS ADDED, the same commit must: delete the clause below that
-    it violates, set `continue-on-error: true` on the calling step AND its
-    job, and add FLOW-56's test — the job run against a refusing endpoint and
-    against an unreachable one, both green. Deleting the clause alone turns a
-    checked promise into an unchecked one.
+    WHEN A SECOND CALL IS PROPOSED — in another job, or in the generated
+    caller — it is a contract change first (ID-72 names this one), and then
+    the clause below that it violates comes out in the same commit as a test
+    that runs it against a refusing endpoint and an unreachable one, both
+    green. Deleting the clause alone turns a checked promise into an
+    unchecked one.
     """
     if not PLUGIN_RELEASE.is_file():
         fails.check(
@@ -865,33 +1123,39 @@ def rule_C25(fails: Fails) -> None:
         )
         return
 
+    release_name = str(PLUGIN_RELEASE.relative_to(ROOT))
     release_text = PLUGIN_RELEASE.read_text(encoding="utf-8")
-    subjects = [
-        (str(PLUGIN_RELEASE.relative_to(ROOT)), release_text),
-        (f"{INIT_CI.relative_to(ROOT)}::render()", generated_caller()),
-    ]
+    caller_name = f"{INIT_CI.relative_to(ROOT)}::render()"
+    caller_text = generated_caller()
+    notify = job_block(release_text, NOTIFY_JOB)
+    notify_lines = {n for n, _ in notify}
 
-    # ── leg 1: none of the service's own literals ────────────────────────────
+    # ── leg 1: the service's literals, and an HTTP client, only in `notify` ──
     hits: list[str] = []
-    for name, text in subjects:
+    for name, text, allowed in (
+        (release_name, release_text, notify_lines),
+        (caller_name, caller_text, set()),
+    ):
         for n, line in enumerate(text.splitlines(), 1):
-            for literal, what in SERVICE_LITERALS:
+            if n in allowed:
+                continue
+            for literal, what in SERVICE_LITERALS + HTTP_CLIENTS:
                 if literal in line:
                     hits.append(f"{name}:{n}: {literal!r} — {what}")
     fails.check(
         not hits,
-        "C25 neither workflow names the plugins service",
+        f"C25 only `{NOTIFY_JOB}` names the plugins service or holds an HTTP client",
         "\n".join(hits)
         + "\nA generated workflow that calls the service is compiled into authors'"
         + "\nrepositories and supported for 12 months after the CLI stops emitting"
-        + "\nit (ID-73). If this call is intended, read this rule's docstring: the"
-        + "\nclause comes out, `continue-on-error` goes on the step and the job, and"
-        + "\nFLOW-56's refusing-and-unreachable test lands in the same commit.",
+        + "\nit (ID-73); a second job that calls it is a second place a refusal can"
+        + "\nreach a release. ID-72 permits the one call, from `notify`. Read this"
+        + "\nrule's docstring before moving it.",
     )
 
     # ── leg 2: nothing fetches from a host that is not GitHub's ──────────────
     fetched: list[str] = []
-    for name, text in subjects:
+    for name, text in ((release_name, release_text), (caller_name, caller_text)):
         for n, line in enumerate(text.splitlines(), 1):
             if not FETCHERS.search(line):
                 continue
@@ -899,23 +1163,134 @@ def rule_C25(fails: Fails) -> None:
                 if host in GITHUB_HOSTS or host.endswith(".github.com"):
                     continue
                 fetched.append(f"{name}:{n}: fetches {host}")
+    # `notify` fetches with Python, which FETCHERS cannot see on one line, so
+    # its block is held to the stricter thing: no URL but ID-32's two.
+    for n, line in notify:
+        for url in re.findall(r"https?://[^\s'\"`)]+", line):
+            if url not in (WAKE_URL, WAKE_AUDIENCE):
+                fetched.append(f"{release_name}:{n}: `{NOTIFY_JOB}` names {url}")
     fails.check(
         not fetched,
-        "C25 neither workflow fetches a non-GitHub host",
+        "C25 nothing fetches a non-GitHub host, and `notify` names only ID-32's URLs",
         "\n".join(fetched)
         + "\nA release run holds `contents: write`, `id-token: write` and"
         + "\n`attestations: write`. Anything it downloads runs inside those.",
     )
 
-    # ── leg 3: the three-way split is still three ────────────────────────────
+    # ── leg 3: the three-way split, and the wake beside it ───────────────────
     jobs = top_level_jobs(release_text)
     fails.check(
         set(jobs) == RELEASE_JOBS and len(jobs) >= FLOOR_RELEASE_JOBS,
         f"C25 the reusable workflow's jobs are exactly {sorted(RELEASE_JOBS)}",
         f"read {jobs}\nThe split is the security property: `plan` holds no token,"
         + "\n`build` runs the author's code and cannot write, `publish` can write and"
-        + "\nruns none of it. A job that is neither is a fourth trust boundary — and"
-        + "\nthe notify job DEC-3 defers would arrive exactly here.",
+        + "\nruns none of it, `notify` holds only `id-token: write` and runs nothing"
+        + "\nof anyone's. A job that is none of those is a fifth trust boundary.",
+    )
+
+    # ── leg 4: `notify` is no trust boundary (FLOW-54) ───────────────────────
+    perms = block_mapping(notify, "permissions", 4)
+    uses = [f"{release_name}:{n}: {line.strip()}" for n, line in notify
+            if re.match(r"^\s+(?:- )?uses:", line)]
+    timeout = job_key(notify, "timeout-minutes") or ""
+    keys = job_keys(notify)
+    shape = [
+        (bool(notify), f"there is a `{NOTIFY_JOB}` job"),
+        (set(keys) <= NOTIFY_KEYS and len(keys) == len(set(keys)),
+         f"its keys are within {sorted(NOTIFY_KEYS)} (read {keys})"),
+        (job_key(notify, "needs") in ("publish", "[publish]"),
+         f"it needs `publish` (read {job_key(notify, 'needs')!r})"),
+        (job_key(notify, "runs-on") == NOTIFY_RUNNER,
+         f"it runs on `{NOTIFY_RUNNER}`, a GitHub-hosted runner (read {job_key(notify, 'runs-on')!r})"),
+        (perms == {"id-token": "write"},
+         f"its permissions are exactly {{id-token: write}} (read {perms})"),
+        (not uses, "it uses no action, so it checks out and downloads nothing: "
+         + "; ".join(uses)),
+        (job_key(notify, "continue-on-error") == "true",
+         "the job is `continue-on-error: true` (FLOW-56)"),
+        (timeout.isdigit() and 0 < int(timeout) <= MAX_NOTIFY_MINUTES,
+         f"the job is bounded, 1..{MAX_NOTIFY_MINUTES} minutes (read {timeout!r})"),
+    ]
+    bad = [what for ok, what in shape if not ok]
+    fails.check(
+        not bad,
+        f"C25 `{NOTIFY_JOB}` holds only `id-token: write`, needs `publish`, runs nothing and cannot fail the run",
+        "\n".join(bad)
+        + "\nFLOW-54: a separate job that needs `publish`, holds only `id-token: write`,"
+        + "\nchecks out and downloads nothing and runs no author code. FLOW-56: no"
+        + "\nservice answer, refusal or outage may fail an author's release run.",
+    )
+
+    # ── leg 5: its `if:` is exactly the six clauses, ANDed ──────────────────
+    want_if = " && ".join(clause for clause, _ in NOTIFY_IF)
+    got_if, if_lines = job_if(notify)
+    fails.check(
+        got_if == want_if,
+        f"C25 `{NOTIFY_JOB}`'s `if:` is exactly its {len(NOTIFY_IF)} clauses, ANDed",
+        f"read: {got_if!r}\nwant: {want_if!r}\n"
+        + "\n".join(f"  {clause} — {why}" for clause, why in NOTIFY_IF)
+        + "\nCompared whole, not searched: an `|| always()`, an `|| <another event>`, a"
+        + "\n`!`, a status function or a missing `if:` each sends a wake for something"
+        + "\nthat is not a public release of this plugin, or after a failed publish.",
+    )
+
+    # ── leg 6: one step, ID-32's call and nothing else (FLOW-55) ─────────────
+    step_starts = [n for n, line in notify if re.match(r"^      - ", line)]
+    step = step_block(notify, WAKE_STEP)
+    step_keys = [m.group(1) for _, line in step
+                 if (m := re.match(r"^      (?:- |  )([A-Za-z0-9_-]+):", line))]
+    env = block_mapping(step, "env", 8) or {}
+    run = step_run(step)
+    first = run.splitlines()[0] if run else ""
+    exprs = [f"{release_name}:{n}: {line.strip()}" for n, line in notify
+             if "${{" in line and n not in if_lines]
+    wake = [
+        (len(step_starts) == 1 and bool(step),
+         f"the job has exactly one step, `id: {WAKE_STEP}` (read {len(step_starts)} step(s))"),
+        (set(step_keys) <= WAKE_STEP_KEYS and len(step_keys) == len(set(step_keys)),
+         f"the step's keys are within {sorted(WAKE_STEP_KEYS)} (read {step_keys})"),
+        (block_mapping(step, "continue-on-error", 8) == {"": "true"},
+         "the step is `continue-on-error: true` (FLOW-56)"),
+        (env == WAKE_ENV,
+         f"the step's env is exactly {WAKE_ENV} (read {env})"),
+        (not exprs, "no `${{ }}` in the job outside its `if:`: " + "; ".join(exprs)),
+        (f"b'{WAKE_BODY}'" in run, f"the script's body is exactly {WAKE_BODY}"),
+        (first.startswith("python3 - <<'PY'") and first.rstrip().endswith("|| true"),
+         f"the script's shell line ends `|| true` (read {first!r})"),
+        (len(run.splitlines()) >= FLOOR_WAKE_RUN_LINES,
+         f"floor: the script read has {len(run.splitlines())} line(s), "
+         f">= {FLOOR_WAKE_RUN_LINES}"),
+    ]
+    bad = [what for ok, what in wake if not ok]
+    fails.check(
+        not bad,
+        f"C25 `{NOTIFY_JOB}` is one step that sends ID-32's `author.wake` exactly",
+        "\n".join(bad)
+        + "\nID-32 fixes the path, the audience and the body; FLOW-55 lets the job"
+        + "\nsend only its token and that body. A second step, an env key or an"
+        + "\nexpression is a way for something else to run beside the token or to"
+        + "\nreach the script. These values are compiled into every allowlisted"
+        + "\ncommit, so the service keeps them live while any is (ID-73).",
+    )
+
+    # ── leg 7: no other job can mint an OIDC token ───────────────────────────
+    holders: list[str] = []
+    top = block_mapping([(0, l) for l in release_text.split("\njobs:", 1)[0].splitlines()],
+                        "permissions", 0) or {}
+    if "id-token" in top or top.get("") in ("write-all", "read-all"):
+        holders.append(f"the workflow's own `permissions:` ({top})")
+    for job in jobs:
+        p = block_mapping(job_block(release_text, job), "permissions", 4)
+        if p is None or "id-token" in p or "" in p:
+            if job not in ID_TOKEN_JOBS:
+                holders.append(f"`{job}` ({p if p is not None else 'no permissions block: inherits'})")
+    fails.check(
+        not holders,
+        f"C25 only {sorted(ID_TOKEN_JOBS)} can mint an OIDC token",
+        "\n".join(holders)
+        + "\n`publish` mints one for the attestation's keyless signature and `notify`"
+        + "\nfor the wake. In `build` it would be a token the author's dependencies"
+        + "\ncould mint for any audience.",
     )
 
 
@@ -940,8 +1315,68 @@ HTTP_CRATES = {
 #: something else pulls it in is the day an HTTP client arrived by accident.
 HYPER_VIA = {"tonic", "hyper-util", "hyper-timeout"}
 
+#: The agent key's file (contract ID-78): the one place the CLI may speak HTTP,
+#: name a service's address or read a credential, and the one client it may
+#: use to do it. Everything this rule says about the rest of the CLI still holds
+#: for the rest of the CLI.
+AGENT_KEY_RS = "src/agent_key.rs"
+AGENT_KEY_CLIENT = "ureq"
+AGENT_KEY_ENV = "ASTRA_AGENT_KEY"
+
+#: `publish`'s reads of GitHub (the release of a tag, its workflow runs): the
+#: second file that may speak HTTP. GET only, one host, and the only other
+#: credential variables in the CLI, which raise the rate limit and nothing else.
+GITHUB_RS = "src/github.rs"
+GITHUB_HOST = "api.github.com"
+GITHUB_ENVS = {"GITHUB_TOKEN", "GH_TOKEN"}
+#: A request that changes something, or a body being sent with one.
+GITHUB_WRITES = re.compile(r"\.(?:post|put|patch|delete|send|send_json|send_form)\s*\(|Request::builder")
+
+#: The one file that pushes, and the only push it may make. An allowlist: a
+#: list of bad flags does not see a flag that arrives in a variable.
+RELEASE_RS = "src/commands/release.rs"
+GIT_PUSH = re.compile(r'\[\s*"push"[^\]]*\]')
+PUSH_ARGS = ['"push"', '"--no-follow-tags"', '"--recurse-submodules=no"', '"origin"', "&refspec"]
+PUSH_BINDINGS = {
+    "name": 'format!("refs/tags/{tag}")',
+    "refspec": 'format!("{name}:{name}")',
+}
+
+
+def push_faults(release: str) -> list[str]:
+    """Why `release.rs` does not make exactly the one expected push."""
+    faults = []
+    if (n := release.count('"push"')) != 1:
+        faults.append(f'{n} "push" literals, expected 1')
+    for found in GIT_PUSH.findall(release):
+        args = [a.strip() for a in found[1:-1].split(",") if a.strip()]
+        if args != PUSH_ARGS:
+            faults.append(f"the push's arguments are {args}")
+    if not GIT_PUSH.search(release):
+        faults.append("no push argument list")
+    for var, expected in PUSH_BINDINGS.items():
+        found = re.findall(rf"\blet (?:mut )?{var}\b[^=\n]*= ([^\n]*);", release)
+        if found != [expected]:
+            faults.append(f"`{var}` is bound to {found}, expected {expected}")
+    return faults
+
+
+#: Who asks a remote which refs it has: init-ci asks AstraPlugins for the
+#: workflow's tag, publish asks the author's `origin` for the release tag.
+LS_REMOTE_FILES = ["src/commands/init_ci.rs", RELEASE_RS]
+
+#: A TLS stack that links the system's OpenSSL. The release builds a static
+#: musl binary and a Windows one, and neither has one to link.
+SYSTEM_TLS = {"native-tls", "openssl", "openssl-sys", "schannel", "security-framework"}
+
+#: The client named as a path (`ureq::get`) or imported under any name
+#: (`use ureq as h;`, `use {ureq, x};`, `extern crate ureq as h;`). A bare word
+#: would also match the log filter's `"ureq"` string in main.rs, which names
+#: nothing; `ureq_proto` is a different word.
+UREQ_USE = re.compile(r"\bureq::|\b(?:use|crate)\s+(?:::)?\{?\s*ureq\b")
+
 #: An environment variable whose name looks like a credential.
-CREDENTIAL_ENV = re.compile(r"TOKEN|GH_|GITHUB_TOKEN|ACTIONS_ID_TOKEN|MINICE")
+CREDENTIAL_ENV = re.compile(r"TOKEN|GH_|GITHUB_TOKEN|ACTIONS_ID_TOKEN|MINICE|_KEY\b|SECRET|PASSWORD")
 
 ENV_READ = re.compile(r"env::var(?:_os)?\(\s*(\"[^\"]*\"|[A-Za-z_][A-Za-z0-9_]*)\s*\)")
 STR_CONST = re.compile(r'const\s+([A-Z_][A-Z0-9_]*)\s*:\s*&str\s*=\s*"([^"]*)"')
@@ -950,6 +1385,11 @@ STR_CONST = re.compile(r'const\s+([A-Z_][A-Z0-9_]*)\s*:\s*&str\s*=\s*"([^"]*)"')
 #: fourth variable is somebody's business to justify, but finding zero means
 #: the scan broke, and a scan that finds nothing agrees with every rule here.
 FLOOR_ENV_READS = 3
+
+#: `pick("NAME", …)` / `pick(CONST, …)` in agent_key.rs: the closure that
+#: reads the two URL overrides through one `env::var(name)`.
+PICK_CALL = re.compile(r"\bpick\(\s*(\"[^\"]*\"|[A-Za-z_][A-Za-z0-9_]*)\s*,")
+PICK_PARAM = "name"
 
 SPAWN = re.compile(r'Command::new\(\s*"([^"]+)"')
 
@@ -1007,6 +1447,36 @@ def cli_sources() -> list[tuple[str, str]]:
     return out
 
 
+def env_reads(sources: list[tuple[str, str]], consts: dict[str, str]):
+    """Every `env::var(X)` as ([(file, line, name)], [unresolved description]).
+
+    `X` is a string literal, a `const` of this tree, or — in agent_key.rs only —
+    the parameter `name` of the `pick` closure, which stands for the first
+    argument of every `pick(` call in that file. Any other identifier cannot be
+    named by a regex, so it is reported rather than waved through: a later
+    `pick("GITHUB_TOKEN", …)` or `env::var(some_variable)` must not pass.
+    """
+    reads: list[tuple[str, int, str]] = []
+    unresolved: list[str] = []
+    for rel, text in sources:
+        picks = [
+            t[1:-1] if t.startswith('"') else consts.get(t, t)
+            for t in PICK_CALL.findall(text)
+        ]
+        for n, line in enumerate(text.splitlines(), 1):
+            for m in ENV_READ.finditer(line):
+                tok = m.group(1)
+                if tok.startswith('"'):
+                    reads.append((rel, n, tok[1:-1]))
+                elif tok in consts:
+                    reads.append((rel, n, consts[tok]))
+                elif rel == AGENT_KEY_RS and tok == PICK_PARAM and picks:
+                    reads.extend((rel, n, p) for p in picks)
+                else:
+                    unresolved.append(f"{rel}:{n}: env::var({tok})")
+    return reads, unresolved
+
+
 def lock_packages() -> dict[str, list[str]]:
     """`Cargo.lock` as {package: [dependency names]}. Hand-parsed; see C24."""
     if not CARGO_LOCK.is_file():
@@ -1038,7 +1508,22 @@ def lock_packages() -> dict[str, list[str]]:
 
 
 def rule_C26(fails: Fails) -> None:
-    """The CLI holds no credential and calls no service.
+    """The CLI holds no credential and calls no service, but with an agent key.
+
+    AMENDED for contract ID-78 (CLI after 0.5.2): an author may hand the CLI
+    an agent key, and with it — and only with it — the CLI exchanges the key
+    at minice-id and makes one mint or one submission at the plugins service.
+    The rule did not go; it narrowed to a named exception. One client
+    (`ureq`, rustls), one file that names it, one credential variable read in
+    that file, the two service addresses as that file's defaults. A second
+    HTTP client, a `ureq::` anywhere else, a second credential variable or an
+    address of the service in any other file is red exactly as before.
+
+    AMENDED again for the one-command `publish`: it pushes the release tag
+    with the author's own git (`commands/release.rs`, never by force, never a
+    delete) and reads that tag's release and workflow runs from GitHub
+    (`github.rs`, GET only, sending GITHUB_TOKEN/GH_TOKEN when set). It still
+    creates nothing through an API and stores no credential.
 
     ROLL-34's Check, and the reason it is a Check rather than a sentence: the
     CLI is the one piece of this system that runs on the author's own machine,
@@ -1059,10 +1544,11 @@ def rule_C26(fails: Fails) -> None:
     """
     # ── leg 1: no HTTP client is linked in, and hyper arrives only via tonic ─
     graph = lock_packages()
-    present = sorted(HTTP_CRATES & set(graph))
+    present = sorted((HTTP_CRATES - {AGENT_KEY_CLIENT}) & set(graph))
     fails.check(
         not present,
-        f"C26 no HTTP client or credential store in {CARGO_LOCK.relative_to(ROOT)}",
+        f"C26 no HTTP client or credential store in {CARGO_LOCK.relative_to(ROOT)} "
+        f"but {AGENT_KEY_CLIENT}",
         f"found {present}\nThe CLI speaks gRPC to a plugin on the loopback and "
         f"nothing else. An HTTP\nclient in this tree is either a call to a "
         f"service or the ability to make one.\nRead `rule_C26`'s docstring: this "
@@ -1077,29 +1563,69 @@ def rule_C26(fails: Fails) -> None:
         f"that arrived without anybody deciding to\nadd one.",
     )
 
+    system_tls = sorted(SYSTEM_TLS & set(graph))
+    fails.check(
+        not system_tls,
+        f"C26 no TLS stack that links a system OpenSSL in {CARGO_LOCK.relative_to(ROOT)}",
+        f"found {system_tls}\nThe release builds a static musl binary and a Windows one. "
+        f"{AGENT_KEY_CLIENT} uses\nrustls with webpki roots; keep its `native-tls` feature off.",
+    )
+
     sources = cli_sources()
+    named = sorted(
+        f"{rel}:{n}"
+        for rel, text in sources if rel not in (AGENT_KEY_RS, GITHUB_RS)
+        for n, line in enumerate(text.splitlines(), 1) if UREQ_USE.search(line)
+    )
+    fails.check(
+        not named,
+        f"C26 `{AGENT_KEY_CLIENT}::` is named in {AGENT_KEY_RS} and {GITHUB_RS} and nowhere else",
+        "\n".join(named)
+        + f"\nThe agent key's two calls and publish's two reads of GitHub are the CLI's only"
+        + "\nHTTP. A third caller of the client is another service the CLI talks to, which is"
+        + "\nthis rule's whole question.",
+    )
+    github = dict(sources).get(GITHUB_RS, "")
+    hosts_named = sorted(set(URL_LITERAL.findall(github)))
+    writes = [
+        f"{GITHUB_RS}:{n}: {line.strip()}"
+        for n, line in enumerate(github.splitlines(), 1) if GITHUB_WRITES.search(line)
+    ]
+    fails.check(
+        hosts_named == [GITHUB_HOST] and not writes,
+        f"C26 {GITHUB_RS} only reads, and only {GITHUB_HOST}",
+        f"hosts named: {hosts_named}\n" + "\n".join(writes)
+        + "\nIt is sent the author's GitHub token when one is set. Anything but a GET to"
+        + "\nthat host is the CLI acting as the author.",
+    )
     consts = {}
     for _, text in sources:
         consts.update(dict(STR_CONST.findall(text)))
 
     # ── leg 2: no credential-shaped environment variable is read ────────────
-    read_names: list[tuple[str, int, str]] = []
-    for rel, text in sources:
-        for n, line in enumerate(text.splitlines(), 1):
-            for m in ENV_READ.finditer(line):
-                tok = m.group(1)
-                name = tok[1:-1] if tok.startswith('"') else consts.get(tok, tok)
-                read_names.append((rel, n, name))
+    read_names, unresolved = env_reads(sources, consts)
+    fails.check(
+        not unresolved,
+        "C26 every environment read names its variable where the scan can see it",
+        "\n".join(unresolved)
+        + f"\nThe scan reads the variable's name from a string literal, a `const` or the"
+        + f"\n`{PICK_PARAM}` parameter of `pick` in {AGENT_KEY_RS}. Pass a literal or a"
+        + "\n`const NAME: &str = \"…\";` to env::var, or add the new indirection to"
+        + "\n`env_reads` so the names behind it are read too.",
+    )
     credentials = [
         f"{rel}:{n}: {name}" for rel, n, name in read_names
         if CREDENTIAL_ENV.search(name)
+        and not (rel == AGENT_KEY_RS and name == AGENT_KEY_ENV)
+        and not (rel == GITHUB_RS and name in GITHUB_ENVS)
     ]
     fails.check(
         not credentials,
-        "C26 the CLI reads no credential-shaped environment variable",
+        f"C26 the CLI reads no credential-shaped environment variable but "
+        f"{AGENT_KEY_ENV}, in {AGENT_KEY_RS}, and {sorted(GITHUB_ENVS)}, in {GITHUB_RS}",
         "\n".join(credentials)
-        + "\nA CLI that reads GITHUB_TOKEN is a CLI that can act as the author,"
-        + "\nand `publish` deliberately cannot: it opens a form in a browser.",
+        + f"\nA token is read only where it cannot be used to change anything: {GITHUB_RS},"
+        + "\nwhich the leg above holds to GET. `publish` pushes its tag with the author's git.",
     )
     fails.check(
         len(read_names) >= FLOOR_ENV_READS,
@@ -1125,13 +1651,15 @@ def rule_C26(fails: Fails) -> None:
             continue
     service: list[str] = []
     for rel, text in service_subjects:
+        if rel == AGENT_KEY_RS:
+            continue  # the agent key's two default base URLs (ID-78)
         for n, line in enumerate(text.splitlines(), 1):
             for lit in ("minice.ai", "/plugins/v1"):
                 if lit in line:
                     service.append(f"{rel}:{n}: {lit}")
     fails.check(
         not service,
-        f"C26 `minice.ai` and `/plugins/v1` appear only in {PANEL}",
+        f"C26 `minice.ai` and `/plugins/v1` appear only in {PANEL} and {AGENT_KEY_RS}",
         "\n".join(service)
         + f"\nThe only address of the service the CLI may carry is the panel URL"
         + f"\nAP-8 puts in {PANEL} — a link it prints for a human to open, not an"
@@ -1160,11 +1688,23 @@ def rule_C26(fails: Fails) -> None:
         rel for rel, text in sources if '"ls-remote"' in text
     )
     fails.check(
-        ls_remote == ["src/commands/init_ci.rs"],
-        "C26 `git ls-remote` is spawned from init_ci.rs and nowhere else",
-        f"found in {ls_remote}\nResolving the workflow tag is the ONE thing the "
-        f"CLI does that leaves the\nmachine. A second caller is a second network "
-        f"path, and the next one after\nthat is the one that carries a token.",
+        ls_remote == sorted(LS_REMOTE_FILES),
+        f"C26 `git ls-remote` is spawned from {sorted(LS_REMOTE_FILES)} and nowhere else",
+        f"found in {ls_remote}\nResolving the workflow tag and looking for the release tag on"
+        f"\n`origin` are the reasons the CLI asks a remote anything. Another caller is"
+        f"\nanother network path, and the next one after that carries a token.",
+    )
+    # Tests push to a bare repository of their own, from a file of their own.
+    pushers = sorted(
+        rel for rel, text in sources if GIT_PUSH.search(text) and not rel.endswith("_tests.rs")
+    )
+    faults = push_faults(dict(sources).get(RELEASE_RS, ""))
+    fails.check(
+        pushers == [RELEASE_RS] and not faults,
+        f"C26 only {RELEASE_RS} pushes, and only the one new tag",
+        f"pushes in {pushers}; {faults}\n"
+        "`publish` pushes one new tag. A moved or deleted tag is a release somebody\n"
+        "already built from, changed under them.",
     )
 
     # ── leg 5: every other URL literal is text the CLI prints ───────────────
@@ -1177,6 +1717,8 @@ def rule_C26(fails: Fails) -> None:
     hosts: dict[str, list[str]] = {}
     reachable: list[str] = []
     for rel, text in sources:
+        if rel in (AGENT_KEY_RS, GITHUB_RS):
+            continue  # fetched, on purpose: legs 1 to 3 are what bound them
         for n, line in enumerate(text.splitlines(), 1):
             for host in URL_LITERAL.findall(line):
                 host = host.rstrip(".")  # a URL at the end of an English sentence
@@ -1324,14 +1866,23 @@ def _own_checkout(tree: Path) -> bool:
 PINNED_NEEDS_GIT = "the pinned leg reads a commit"
 
 
-def _explicit_checkout(flag: str, given: str, anchor: str, need_git: bool | str = False) -> Path:
+def _explicit_checkout(flag: str, given: str, anchor: str, need_git: bool | str = False,
+                        astra_layout: bool = False) -> Path:
     p = Path(given)
     if not p.is_absolute():
         p = (ROOT / p).resolve()
     if not (p / anchor).is_file():
-        print(f"{flag} {given!r} holds no {anchor}. It was passed explicitly, so this is "
-              "an error and not a skip.", file=sys.stderr)
-        raise SystemExit(2)
+        nested = p / DAEMON_IN_REPO
+        if astra_layout and (nested / anchor).is_file():
+            # Every ref after Astra's 2026-10-23 flatten (c703cabb6) is flat;
+            # `given` may still name the checkout's top rather than astra-rs/
+            # itself, the only shape every tag through v0.2.7 has.
+            p = nested
+        else:
+            hint = f" at its top or under {DAEMON_IN_REPO}/" if astra_layout else ""
+            print(f"{flag} {given!r} holds no {anchor}{hint}. It was passed explicitly, so "
+                  "this is an error and not a skip.", file=sys.stderr)
+            raise SystemExit(2)
     if need_git and not _own_checkout(p):
         # C27's and C31's PINNED legs read a commit, not the files on disk, so
         # a copy of the files is not a checkout they can use. Refused here, by
@@ -2011,7 +2562,8 @@ C32_STEP = "- name: C32 (full)"
 #: astra-registry's emitter, relative to a checkout of it.
 ICON_EMITTER = "bot/lib/assets.mjs"
 
-#: The daemon's copy, relative to `astra-rs/`.
+#: The daemon's copy, relative to the daemon's tree (`_astra_dir`'s result —
+#: flat, or `astra-rs/`, whichever is really there).
 CATALOGUE_ICONS = "astra-daemon/src/plugins/authoring/publishing.rs"
 
 #: `"ext": ("type/subtype", ("alias", ...)),` — one row of `EMITTED`.
@@ -2056,24 +2608,30 @@ def _git_head(tree: Path, in_repo: str = "") -> str:
       git would answer with THIS repository's HEAD and the transcript would name
       it as the registry's. Where a rule needs the commit and not only a label,
       `--registry-dir` refuses such a directory outright (`_explicit_checkout`).
-    * the daemon (`DAEMON_IN_REPO`): `astra-rs/` is a directory at the top of
-      the Astra repository, so the toplevel is `tree`'s parent and never `tree`.
+    * the daemon (`DAEMON_IN_REPO`): through tag v0.2.7, `astra-rs/` was a
+      directory at the top of the Astra repository, so the toplevel was
+      `tree`'s parent and never `tree`; since Astra's 2026-10-23 flatten
+      (c703cabb6), `tree` IS the top. Both are tried (`daemon_checkout_top`).
       Holding it to the registry's rule printed `HEAD unknown: not a git
       checkout` on the daemon line of every full-mode run from #53 on (ops
       register, entry 108). Holding it to "whatever repository encloses it"
       instead would bring back the registry's hazard one level down: an `_astra`
       whose `.git` went missing is enclosed by the AstraPlugins checkout, as
       `_astra/astra-rs`, and would be labelled with this repository's commit.
-      That rule is `checkout_top` in tools/checkouts.py, and C22 in
-      tools/check-locales.py calls it too: there the enclosing repository would
-      not be a label but the source of the release tags the rule reads (entry
-      115).
+      That rule is `daemon_checkout_top` in tools/checkouts.py, and C22 in
+      tools/check-locales.py calls its own flavour of it too: there the
+      enclosing repository would not be a label but the source of the release
+      tags the rule reads (entry 115).
 
     A directory that is in no git checkout at all names no commit either way.
     """
     if not in_repo:
         if not _own_checkout(tree):
             return "HEAD unknown: not a git checkout"
+    elif in_repo == DAEMON_IN_REPO:
+        top, why = daemon_checkout_top(tree)
+        if top is None:
+            return f"HEAD unknown: {why}"
     else:
         top, why = checkout_top(tree, in_repo)
         if top is None:
@@ -2086,24 +2644,30 @@ def _git_head(tree: Path, in_repo: str = "") -> str:
 
 
 def _astra_dir(anchor: str) -> Path | None:
-    """An `astra-rs/` checkout holding `anchor`, or None.
+    """An Astra checkout holding `anchor`, flat or at its `astra-rs/`, or None.
 
     `--astra-dir` first, and never a skip. Then `$ASTRA_RS_DIR` — set but wrong
     is the skip, with no fall-through, which is how CONTRIBUTING.md tells a
-    maintainer to force it — and then `../Astra/astra-rs`. The same three steps
-    as `tools/check-locales.py`'s `resolve_astra`.
+    maintainer to force it — and then `../Astra`. The same three steps as
+    `tools/check-locales.py`'s `resolve_astra`. Every candidate is tried as
+    given first — every ref after Astra's 2026-10-23 flatten (c703cabb6) is
+    flat — and, failing that, with `astra-rs/` appended, the only shape every
+    tag through v0.2.7 has.
     """
     explicit = EXPLICIT["astra"]
     if explicit is not None:
-        return _explicit_checkout("--astra-dir", explicit, anchor)
+        return _explicit_checkout("--astra-dir", explicit, anchor, astra_layout=True)
     env = os.environ.get("ASTRA_RS_DIR")
-    given = env if env is not None else "../Astra/astra-rs"
+    given = env if env is not None else "../Astra"
     if not given:
         return None
     p = Path(given)
     if not p.is_absolute():
         p = (ROOT / p).resolve()
-    return p if (p / anchor).is_file() else None
+    if (p / anchor).is_file():
+        return p
+    nested = p / DAEMON_IN_REPO
+    return nested if (nested / anchor).is_file() else None
 
 
 def read_emitted() -> dict[str, tuple[str, tuple[str, ...]]]:
@@ -2208,19 +2772,23 @@ def read_icon_formats(registry: Path) -> dict[str, tuple[str, str]]:
     return rows
 
 
-def read_catalogue_icon_files(astra_rs: Path) -> dict[str, str]:
-    """filename -> media type, out of the daemon's `CATALOGUE_ICON_FILES`, as text."""
-    text = (astra_rs / CATALOGUE_ICONS).read_text(encoding="utf-8")
+def read_catalogue_icon_files(astra: Path) -> dict[str, str]:
+    """filename -> media type, out of the daemon's `CATALOGUE_ICON_FILES`, as text.
+
+    `astra` is the daemon's tree itself — resolved by `_astra_dir`, flat or at
+    `astra-rs/`, whichever is really there.
+    """
+    text = (astra / CATALOGUE_ICONS).read_text(encoding="utf-8")
     declared = text.count("pub const CATALOGUE_ICON_FILES")
     if declared != 1:
         raise LookupError(
-            f"astra-rs/{CATALOGUE_ICONS} declares `pub const CATALOGUE_ICON_FILES` {declared} "
+            f"{CATALOGUE_ICONS} declares `pub const CATALOGUE_ICON_FILES` {declared} "
             f"time(s), want exactly 1. If the table moved, point CATALOGUE_ICONS at it."
         )
     m = CATALOGUE_CONST.search(text)
     if not m:
         raise LookupError(
-            f"`CATALOGUE_ICON_FILES` in astra-rs/{CATALOGUE_ICONS} is no longer "
+            f"`CATALOGUE_ICON_FILES` in {CATALOGUE_ICONS} is no longer "
             f"`&[(&str, &str)] = &[ … ];`. Teach CATALOGUE_CONST the new shape."
         )
     body = m.group(1)
@@ -2324,7 +2892,8 @@ def rule_C35(fails: Fails) -> None:
     astra = _astra_dir(CATALOGUE_ICONS)
     if astra is None:
         print("C35 NOT VERIFIED: no Astra checkout holding "
-              f"astra-rs/{CATALOGUE_ICONS} at --astra-dir, $ASTRA_RS_DIR or ../Astra/astra-rs.")
+              f"{CATALOGUE_ICONS} (flat, or under astra-rs/) at --astra-dir, $ASTRA_RS_DIR or "
+              "../Astra.")
         print("        The daemon's publishing document names icon files with the media type it")
         print("        says the registry inlines each one under, and the daemon's own canary holds")
         print("        those types against the renderer. Whether they are still the registry's was")
@@ -2369,7 +2938,7 @@ def rule_C35(fails: Fails) -> None:
         "\n".join(problems) + "\n"
         "The daemon's table is deliberately shorter than the registry's (its own comment says\n"
         "why), so this is a subset, never an equality. The repair is in Astra's\n"
-        f"astra-rs/{CATALOGUE_ICONS}, unless the registry's change was the mistake.",
+        f"{CATALOGUE_ICONS}, unless the registry's change was the mistake.",
     )
 
 
@@ -2947,6 +3516,410 @@ def rule_C28(fails: Fails) -> None:
     _panel_compare(fails, registry, values, None)
 
 
+# ── C33: the generated-workflow template list, and ID-73 (registry plan AP-24) ─
+#
+# `init-ci` writes a caller into the author's repository, and whatever that file
+# calls is compiled there for good. The contract therefore gives each template
+# version a support period (SCOPE-7; OPEN-OWNER-27; n14): an author audience or
+# author-notify path a listed template compiles may not be `retired` until 12
+# months after the first `cli-v` release that stops writing that version, and
+# not while an allowlisted reusable-workflow commit compiles it (ID-73). The
+# registry's token file carries the list; `spec/init-ci-templates.yaml` mirrors
+# it and adds the two records only this repository can make: which releases
+# write each version, and the day the stopping release was published.
+#
+# The legs are pure functions over what `rule_C33` gathers, so
+# `tools/test_init_ci_templates.py` can hand them trees built to be wrong.
+TEMPLATES_SPEC = ROOT / "spec" / "init-ci-templates.yaml"
+TEMPLATES_SOURCE = "schema/contract-tokens-v1.json templates"
+TEMPLATE_CONST = re.compile(r"pub const CALLER_TEMPLATE_VERSION: u32 = (\d+);")
+TEMPLATE_HEADER = "# astra-plugin init-ci template {template}"
+TEMPLATE_ARG = "template = CALLER_TEMPLATE_VERSION"
+CLI_TAG = re.compile(r"^cli-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+TEMPLATE_KEYS = ("version", "emitted_by", "author_audience", "notify_path",
+                 "stopped_by", "stopped_on", "state")
+#: mirror member -> token-file member.
+TEMPLATE_MEMBERS = (("version", "version"), ("author_audience", "audience"),
+                    ("notify_path", "notify_path"), ("stopped_by", "stopped_by"),
+                    ("state", "state"))
+TEMPLATE_STATES = ("live", "retired")
+TRUST_JSON = "registry/v1/trust.json"
+INIT_CI_REL = "astra-plugin-cli/src/commands/init_ci.rs"
+#: `cli-v0.2.1`, `cli-v0.3.0` and `cli-v0.4.0` exist and a tag is never taken
+#: back, so fewer than three read means the tags were not fetched.
+FLOOR_CLI_TAGS = 3
+#: At least one allowlisted commit: a trust.json that allows none compares
+#: nothing. Not today's two, which is a count the next trust ceremony may lower.
+FLOOR_REUSABLE_SHAS = 1
+SUPPORT_MONTHS = 12
+
+
+def read_templates_spec(text: str | None = None) -> tuple[list[dict], dict[str, str], str | None]:
+    """(one dict per `---` document, header `mirrors:` sources, pin).
+
+    Hand-parsed, as `read_panel_spec` is: `key: value`, `key:` then `  - item`,
+    and `null`. Anything else raises, naming the line, rather than being read
+    as something it is not.
+    """
+    if text is None:
+        text = TEMPLATES_SPEC.read_text(encoding="utf-8")
+    docs: list[dict] = []
+    sources: dict[str, str] = {}
+    pin: str | None = None
+    doc: dict | None = None
+    listing: str | None = None
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if line == "---":
+            doc, listing = {}, None
+            docs.append(doc)
+            continue
+        if line.startswith("#") or not line:
+            if doc is None and line.startswith("#"):
+                m = MIRRORS.match(line)
+                if m:
+                    sources[m.group(2).strip()] = f"{m.group(1)} {m.group(2).strip()}"
+                elif pin is None and (p := PINNED_AT.search(line)):
+                    pin = p.group(1)
+            continue
+        if doc is None:
+            raise ValueError(f"line {n}: {line!r} before the first `---`")
+        if line.startswith("- "):
+            if listing is None:
+                raise ValueError(f"line {n}: a list item under no `key:`")
+            doc[listing].append(line[2:].strip())
+            continue
+        key, sep, value = line.partition(":")
+        key, value = key.strip(), value.strip()
+        if not sep or not key:
+            raise ValueError(f"line {n}: {line!r} is not `key: value`")
+        if key in doc:
+            raise ValueError(f"line {n}: `{key}` twice in one template")
+        if value:
+            doc[key], listing = (None if value == "null" else value), None
+        else:
+            doc[key], listing = [], key
+    return docs, sources, pin
+
+
+def _day(text: str | None) -> "datetime.date | None":
+    import datetime
+    if not isinstance(text, str) or not ISO_DAY.match(text):
+        return None
+    try:
+        return datetime.date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _support_ends(start: "datetime.date") -> "datetime.date":
+    """`start` plus SUPPORT_MONTHS calendar months; a 29 February lands on the 28th."""
+    import calendar
+    import datetime
+    months = start.month - 1 + SUPPORT_MONTHS
+    year, month = start.year + months // 12, months % 12 + 1
+    return datetime.date(year, month, min(start.day, calendar.monthrange(year, month)[1]))
+
+
+def c33_in_repo(fails: Fails, docs: list[dict], sources: dict[str, str], pin: str | None,
+                const: int | None, generated: str, render_src: str, tags: dict[str, dict],
+                tree_version: str, today: "datetime.date") -> None:
+    """The mirror against this tree and its tags.
+
+    `tags` maps each `cli-v` tag in the repository to what its commit held:
+    `{"const": int | None, "render": bool, "date": "YYYY-MM-DD"}`.
+    """
+    shape_ok = fails.check(
+        bool(docs) and all(set(d) == set(TEMPLATE_KEYS) for d in docs),
+        f"C33 spec/init-ci-templates.yaml lists {len(docs)} template(s), each with exactly "
+        f"{', '.join(TEMPLATE_KEYS)}",
+        "\n".join(f"template {d.get('version')!r}: missing {sorted(set(TEMPLATE_KEYS) - set(d))}, "
+                  f"extra {sorted(set(d) - set(TEMPLATE_KEYS))}" for d in docs
+                  if set(d) != set(TEMPLATE_KEYS)) or "no `---` document at all",
+    )
+    if not shape_ok:
+        return
+    versions = [d["version"] for d in docs]
+    fails.check(
+        all(isinstance(v, str) and v.isdigit() for v in versions)
+        and [int(v) for v in versions] == sorted({int(v) for v in versions}),
+        f"C33 the template versions are distinct numbers, oldest first ({versions})",
+    )
+    fails.check(sources.get("templates") == TEMPLATES_SOURCE and pin is not None,
+                "C33 the mirror names the token file's `templates` and the registry commit it was taken from",
+                f"`# mirrors:` lines read {sources}; pin {pin}")
+    by_version = {d["version"]: d for d in docs}
+
+    # ── the tree's own template ─────────────────────────────────────────────
+    current = by_version.get(str(const)) if const is not None else None
+    fails.check(
+        current is not None and current["stopped_by"] is None and current["state"] == "live",
+        f"C33 CALLER_TEMPLATE_VERSION ({const}) is a listed template, still written, `live`",
+        "a template version bumped in init_ci.rs and not added to spec/init-ci-templates.yaml "
+        "(or the contract's list) is a caller shape the registry has never heard of; ID-73 "
+        "protects nothing it compiles" if current is None else
+        f"the list says template {const} stopped at {current['stopped_by']} / is {current['state']}",
+    )
+    fails.check(
+        generated.startswith(TEMPLATE_HEADER + "\n") and TEMPLATE_ARG in render_src,
+        f"C33 the generated caller's first line is `{TEMPLATE_HEADER}`, filled from the constant",
+        "render() in init_ci.rs must open its literal with that line and pass "
+        f"`{TEMPLATE_ARG}`; `cargo test` (the_first_line_names_the_template_version) checks the output",
+    )
+    if current is not None:
+        found = [lit for lit, _ in SERVICE_LITERALS if lit in generated]
+        compiles = current["author_audience"] is not None or current["notify_path"] is not None
+        fails.check(
+            compiles or not found,
+            f"C33 template {const} compiles no audience or path, and the generated text calls nothing",
+            f"the list says it compiles none, and render() carries {found}",
+        )
+        for member in ("author_audience", "notify_path"):
+            value = current[member]
+            if value is not None:
+                fails.check(value in generated, f"C33 template {const}'s {member} {value!r} is in the generated text")
+
+    # ── the releases ────────────────────────────────────────────────────────
+    pending = f"cli-v{tree_version}"
+    fails.check(len(tags) >= FLOOR_CLI_TAGS,
+                f"C33 floor: {len(tags)} `cli-v` tag(s) read (at least {FLOOR_CLI_TAGS})",
+                "the repository's tags were not fetched, so no release was compared: this leg "
+                "needs `fetch-depth: 0` or `git fetch origin 'refs/tags/cli-v*:refs/tags/cli-v*'`")
+    listed: dict[str, list[str]] = {}
+    for d in docs:
+        for tag in d["emitted_by"] if isinstance(d["emitted_by"], list) else []:
+            listed.setdefault(tag, []).append(d["version"])
+    for tag in sorted(set(tags) | set(listed)):
+        where = listed.get(tag, [])
+        if tag not in tags and tag != pending:
+            fails.check(False, f"C33 {tag}, listed under template {where}, is a release",
+                        f"no such tag, and it is not this tree's own version ({pending})")
+            continue
+        if not fails.check(len(where) == 1, f"C33 {tag} is listed under exactly one template ({where})",
+                           "every `cli-v` release writes one template; list it under the one its "
+                           "init_ci.rs names"):
+            continue
+        version = where[0]
+        if tag in tags:
+            info = tags[tag]
+            wrote = str(info["const"]) if info["const"] is not None else ("1" if info["render"] else None)
+            fails.check(wrote == version, f"C33 {tag}'s init-ci writes template {version}",
+                        f"its init_ci.rs says {wrote}")
+        else:
+            fails.check(str(const) == version,
+                        f"C33 {tag} (this tree, not tagged yet) writes template {version}",
+                        f"CALLER_TEMPLATE_VERSION is {const}")
+    fails.check(pending in listed, f"C33 this tree's release, {pending}, is listed",
+                "a release PR adds its own tag to the template it writes, so the tag never "
+                "exists unlisted")
+
+    # ── stopping, and the 12 months (n14) ───────────────────────────────────
+    for d in docs:
+        v, stop, on, state = d["version"], d["stopped_by"], d["stopped_on"], d["state"]
+        fails.check(state in TEMPLATE_STATES, f"C33 template {v}'s state {state!r} is one of {TEMPLATE_STATES}")
+        if stop is None:
+            fails.check(on is None and state == "live",
+                        f"C33 template {v} is still written, so it has no stop day and is `live`",
+                        f"stopped_on {on!r}, state {state!r}")
+            continue
+        if not fails.check(bool(CLI_TAG.match(stop)) and stop not in (d["emitted_by"] or []),
+                           f"C33 template {v} stopped at {stop}, a `cli-v` release that does not write it"):
+            continue
+        if stop not in tags:
+            fails.check(stop == pending and on is None and const is not None and str(const) != v,
+                        f"C33 template {v}'s stopping release {stop} is this tree's, untagged, with no day yet",
+                        f"{stop} is no tag; only this tree's own version ({pending}) may be named "
+                        "before it is tagged")
+            if state == "retired":
+                fails.check(False, f"C33 template {v} is not `retired` before its stopping release exists")
+            continue
+        info = tags[stop]
+        fails.check(info["const"] is not None and str(info["const"]) != v,
+                    f"C33 {stop} really stopped writing template {v}",
+                    f"its init_ci.rs writes {info['const'] if info['const'] is not None else '1 (no constant)'}")
+        start, tagged = _day(on), _day(info["date"])
+        if not fails.check(start is not None and tagged is not None and start >= tagged,
+                           f"C33 template {v}'s stop day {on!r} is a date no earlier than {stop}'s commit ({info['date']})",
+                           "the 12 months run from the day the release was published, which is never "
+                           "before its commit: a back-dated stop retires a template early"):
+            continue
+        ends = _support_ends(start)
+        fails.check(state != "retired" or today >= ends,
+                    f"C33 template {v} is not `retired` before {ends} ({SUPPORT_MONTHS} months after {on})",
+                    f"it is `retired` on {today}")
+
+
+def _mentions(text: str, value: str) -> bool:
+    """`value` in `text` where it ends, not as the head of a longer URL: the
+    wake path begins with the audience, and a workflow that calls only the path
+    must not read as compiling the audience too."""
+    return re.search(re.escape(value) + r"(?![A-Za-z0-9_/.~%-])", text) is not None
+
+
+def c33_against_token(fails: Fails, docs: list[dict], token: dict, trust: dict,
+                      workflow_at, leg: str, today: "datetime.date") -> None:
+    """One leg: the mirror against the token file, and ID-73, at one registry commit.
+
+    `workflow_at(sha)` returns `plugin-release.yml` as that commit of this
+    repository holds it.
+    """
+    rows = token.get("templates")
+    if not fails.check(isinstance(rows, list) and all(isinstance(r, dict) for r in rows),
+                       f"C33 the token file has a `templates` list ({leg})", f"it holds {rows!r}"):
+        return
+    mine = {d["version"]: d for d in docs}
+    theirs = {str(r.get("version")): r for r in rows}
+    problems = []
+    if set(mine) != set(theirs):
+        problems.append(f"versions: we list {sorted(mine)}, the token file {sorted(theirs)}")
+    for v in sorted(set(mine) & set(theirs)):
+        for ours, key in TEMPLATE_MEMBERS:
+            a, b = mine[v][ours], theirs[v].get(key)
+            if (str(a) if a is not None else None) != (str(b) if b is not None else None):
+                problems.append(f"template {v} {ours}: we say {a!r}, the token file's `{key}` says {b!r}")
+    fails.check(
+        not problems,
+        f"C33 spec/init-ci-templates.yaml is the token file's template list, member by member ({leg})",
+        "\n".join(problems) + "\nThe list is astra-registry's, generated from the contract (RC-R2-1). A new "
+        "template waits\nfor the contract MINOR that lists it; then copy it here and move the PINNED AT commit.",
+    )
+    for v, row in sorted(theirs.items()):
+        if row.get("state") != "retired":
+            continue
+        start = _day((mine.get(v) or {}).get("stopped_on"))
+        fails.check(start is not None and today >= _support_ends(start),
+                    f"C33 the token file does not retire template {v} before its 12 months are up ({leg})",
+                    f"retired, with our stop day {(mine.get(v) or {}).get('stopped_on')!r} and today {today}")
+
+    # ── ID-73 ───────────────────────────────────────────────────────────────
+    entries = [e for e in token.get("entries") or [] if isinstance(e, dict)
+               and "author-ci" in (e.get("emitter") or [])]
+    values = {e["value"]: e for e in entries if e.get("kind") == "audience" and e.get("value")}
+    values.update({e["path"]: e for e in entries if e.get("kind") == "operation" and e.get("path")})
+    fails.check(
+        any(e.get("kind") == "audience" for e in values.values())
+        and any(e.get("kind") == "operation" for e in values.values()),
+        f"C33 floor: the token file records the author audience and the author-notify path ({leg}, {len(values)} value(s))",
+        "ID-32 records both; without them there is nothing for ID-73 to protect, and this leg "
+        "would compare nothing",
+    )
+    shas = ((trust.get("signed") or {}).get("reusable_workflow_shas")) if isinstance(trust, dict) else None
+    if not fails.check(isinstance(shas, list) and len(shas) >= FLOOR_REUSABLE_SHAS
+                       and all(isinstance(s, str) and re.fullmatch(r"[0-9a-f]{40}", s) for s in shas),
+                       f"C33 floor: trust.json allows {len(shas) if isinstance(shas, list) else 0} "
+                       f"reusable-workflow commit(s) ({leg})", f"`signed.reusable_workflow_shas` is {shas!r}"):
+        return
+    compiled: list[tuple[str, str]] = []
+    for r in rows:
+        for key in ("audience", "notify_path"):
+            if r.get(key):
+                compiled.append((r[key], f"template {r.get('version')}"))
+    for sha in shas:
+        text = workflow_at(sha)
+        compiled += [(value, f"reusable workflow {sha[:12]}") for value in values if _mentions(text, value)]
+    bad = []
+    for value, who in compiled:
+        entry = values.get(value)
+        if entry is None:
+            bad.append(f"{who} compiles {value!r}, which the token file records as no author-ci audience or path")
+        elif entry.get("state") == "retired":
+            bad.append(f"{who} compiles {value!r}, and the token file marks {entry.get('id')} `retired`")
+    fails.check(
+        not bad,
+        f"C33 ID-73: nothing a listed template or an allowlisted commit compiles is retired "
+        f"({leg}; {len(rows)} template(s), {len(shas)} commit(s), {len(compiled)} compiled value(s))",
+        "\n".join(bad) + "\nID-73: the registry MUST NOT mark either `retired` while a listed template "
+        "or an allowlisted\nreusable-workflow commit compiles it. Take it out of `retired`, or wait out the period.",
+    )
+
+
+def _git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True)
+
+
+def _cli_tags() -> dict[str, dict]:
+    """Every `cli-v` tag here, and what its commit's init_ci.rs writes.
+
+    A checkout with no tags (proto-upstream's is one commit deep) gets them,
+    one commit each, and says so; a leg that read no release is red on its
+    floor, never quietly empty.
+    """
+    listed = _git("tag", "--list", "cli-v*").stdout.split()
+    if not listed:
+        p = _git("fetch", "--quiet", "--no-tags", "--depth=1", "origin", "refs/tags/cli-v*:refs/tags/cli-v*")
+        print(f"note  C33 no `cli-v` tags in this checkout; fetched them one commit deep "
+              f"(exit {p.returncode}{': ' + p.stderr.strip() if p.returncode else ''})")
+        listed = _git("tag", "--list", "cli-v*").stdout.split()
+    out: dict[str, dict] = {}
+    for tag in listed:
+        if not CLI_TAG.match(tag):
+            continue
+        src = _git("show", f"{tag}^{{commit}}:{INIT_CI_REL}")
+        m = TEMPLATE_CONST.search(src.stdout) if src.returncode == 0 else None
+        out[tag] = {
+            "const": int(m.group(1)) if m else None,
+            "render": src.returncode == 0 and "pub fn render(" in src.stdout,
+            "date": _git("log", "-1", "--format=%cs", f"{tag}^{{commit}}").stdout.strip(),
+        }
+    return out
+
+
+def _workflow_at(sha: str) -> str:
+    """plugin-release.yml at an allowlisted commit of THIS repository, fetched if absent."""
+    if _git("cat-file", "-e", f"{sha}^{{commit}}").returncode != 0:
+        p = _git("fetch", "--quiet", "--no-tags", "--depth=1", "origin", sha)
+        print(f"note  C33 fetched {sha[:12]}, an allowlisted reusable-workflow commit (exit {p.returncode})")
+    p = _git("show", f"{sha}:.github/workflows/plugin-release.yml")
+    if p.returncode != 0:
+        raise LookupError(f"`git show {sha[:12]}:.github/workflows/plugin-release.yml` failed: "
+                          f"{p.stderr.strip()}. trust.json allows a commit this repository cannot show.")
+    return p.stdout
+
+
+def _c33_leg(fails: Fails, registry: Path, docs: list[dict], sha: str | None, today) -> None:
+    leg = f"pinned {sha[:12]}" if sha else f"head {_git_head(registry)}"
+    if sha and not _has_commit(registry, sha):
+        fails.check(False, f"C33 spec/init-ci-templates.yaml is the token file's template list ({leg})",
+                    _pin_absent(registry, sha, "spec/init-ci-templates.yaml"))
+        return
+    try:
+        token = json.loads(_registry_text(registry, TOKEN_FILE, sha))
+        trust = json.loads(_registry_text(registry, TRUST_JSON, sha))
+        c33_against_token(fails, docs, token, trust, _workflow_at, leg, today)
+    except (LookupError, json.JSONDecodeError) as e:
+        fails.check(False, f"C33 the token file and trust.json read ({leg})", str(e))
+
+
+def rule_C33(fails: Fails) -> None:
+    import datetime
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    if not fails.check(TEMPLATES_SPEC.is_file(), "C33 spec/init-ci-templates.yaml exists",
+                       "AP-24's mirror of the token file's template list"):
+        return
+    try:
+        docs, sources, pin = read_templates_spec()
+    except ValueError as e:
+        fails.check(False, "C33 spec/init-ci-templates.yaml parses", str(e))
+        return
+    src = INIT_CI.read_text(encoding="utf-8")
+    m = TEMPLATE_CONST.search(src)
+    cli = CLI / "Cargo.toml"
+    ver = re.search(r'^version = "([^"]+)"', cli.read_text(encoding="utf-8"), re.M)
+    c33_in_repo(fails, docs, sources, pin, int(m.group(1)) if m else None, generated_caller(),
+                src[src.find("pub fn render("):], _cli_tags(), ver.group(1) if ver else "?", today)
+
+    registry = _registry_dir(anchor=TOKEN_FILE, need_git=True)
+    if registry is None:
+        print("C33 NOT VERIFIED: no astra-registry checkout at $ASTRA_REGISTRY_DIR or ../astra-registry.")
+        print(f"        the template list and ID-73 taken on trust against {TOKEN_FILE} and {TRUST_JSON}.")
+        fails.skip("C33", "no astra-registry checkout")
+        return
+    if pin is not None and _pinned_leg_may_read(fails, "C33", registry, pin, "spec/init-ci-templates.yaml"):
+        _c33_leg(fails, registry, docs, pin, today)
+    _c33_leg(fails, registry, docs, None, today)
+
+
 # ── C36: what the docs say the served chain carries (RC-R1-11; ROLL-47) ──────
 #
 # Contract ROLL-47: a promise is amended in the change that first makes it
@@ -2983,6 +3956,11 @@ C36_LOCALES = ("en", "ru", "uk", "de", "es", "ja", "zh")
 C36_PAGES = (
     "spec/registry-index.md", "1-orientation/security.md", "5-publish/get-listed.md",
     "6-operate/troubleshooting.md", "README.md", "publishing.md",
+    # Not in RC-R1-11's list. Its store-vs-import table said withdrawal reaches
+    # a store install "once the chain is anchored" in all seven languages, and
+    # the prepared second half (d331e0a) never looked here; found on the day
+    # the flag landed, by reading, not by this rule.
+    "5-publish/local-install.md",
 )
 C36_MIN_EN_PAGES = 38
 C36_CATALOGUE_PHRASES = {
@@ -3007,24 +3985,49 @@ C36_CATALOGUE_PHRASES = {
 C36_WITHDRAWAL_PHRASES = {
     "en": ("revocation is not enforced", "revocation enforcement is not live",
            "Pages still serves", "signed withdrawal list on Pages", "not yet through the withdrawal list",
-           "one link short", "Partly in force:"),
+           "one link short", "Partly in force:",
+           # Missed by d331e0a, found 2026-10-05 (local-install.md's table; the
+           # spec's §0.1 close and its §9 summary).
+           "once the chain is anchored", "when the remaining link lands",
+           "this is now the missing link", "inert until a signature-valid list is fetched once",
+           # get-listed.md's closing paragraph. English already had a phrase in
+           # it; the six translations did not, and that paragraph is the one
+           # AstraPlugins #82 rewrites, so a recut that keeps #82's side of it
+           # would bring the sentence back unseen in six languages.
+           "What is still pending"),
     "ru": ("отзыв пока не применяется", "применение отзыва пока не действует",
            "по-прежнему отдаёт", "сегодня не применяется", "пока не через список отзыва",
-           "не хватает одного звена", "Частично в силе:"),
+           "не хватает одного звена", "Частично в силе:",
+           "как только цепочка заякорена", "приземлится оставшееся звено",
+           "это теперь недостающее звено", "бездействует, пока список",
+           "Что всё ещё в ожидании"),
     "uk": ("відкликання поки не застосовується", "застосування відкликання поки не діє",
            "досі віддає", "сьогодні не застосовується", "поки не через список відкликання",
-           "поки що не через список", "бракує однієї ланки", "Частково в силі:"),
+           "поки що не через список", "бракує однієї ланки", "Частково в силі:",
+           "щойно ланцюг заякорений", "приземлиться ланка, що залишилася",
+           "це тепер відсутня ланка", "бездіє, поки список",
+           "Що досі в очікуванні"),
     "de": ("noch nicht durchgesetzt", "Widerrufen noch nicht", "weiterhin die unsignierte",
            "weiterhin eine unsignierte", "heute nicht durchgesetzt", "noch nicht durch die Widerrufsliste",
-           "einen Link zu kurz", "Teilweise in Kraft:"),
+           "einen Link zu kurz", "Teilweise in Kraft:",
+           "sobald die Kette verankert ist", "wenn der verbleibende Link ankommt",
+           "das ist jetzt der fehlende Link", "wirkungslos, bis einmal",
+           "Was noch aussteht"),
     "es": ("todavía no se aplica", "todavía no está activa", "todavía sirve", "no aplicado hoy",
            "todavía no a través de la lista de retirada", "a un eslabón de distancia",
-           "le falta **un eslabón", "En vigor en parte:"),
+           "le falta **un eslabón", "En vigor en parte:",
+           "una vez anclada la cadena", "cuando llegue el enlace que falta",
+           "este es ahora el enlace que falta", "inerte hasta que se obtenga",
+           "Lo que sigue pendiente"),
     "ja": ("まだ強制されません", "まだ機能していません", "まだ発効していません",
            "今日は強制されていません", "今も未署名の撤回リストを配信", "撤回リストまではまだです",
-           "撤回リストまでは", "1 リンク分だけ", "一部発効:"),
+           "撤回リストまでは", "1 リンク分だけ", "一部発効:",
+           "チェーンが固定されれば", "残りのリンク", "これが今、欠けているリンクです",
+           "一度取得されるまでは無効", "まだ保留中なのは"),
     "zh": ("尚未被强制执行", "机制尚未生效", "尚未强制执行", "仍然提供", "还没有贯穿到撤回列表",
-           "还差一步", "**部分生效：**"),
+           "还差一步", "**部分生效：**",
+           "一旦信任链锚定完成", "等剩下的那一环落地时", "这正是目前缺失的那一环",
+           "签名有效的列表之前不起作用", "仍然悬而未决的"),
 }
 
 
@@ -3135,6 +4138,304 @@ def rule_C36(fails: Fails) -> None:
     )
 
 
+# ── C29 ──────────────────────────────────────────────────────────────────────
+
+SUBMISSION_SPEC = ROOT / "spec" / "submission-tokens.yaml"
+C29_FLOORS = {"codes": 5, "states": 9}
+STATE_RE = re.compile(r"^(live|retired|until R\d+[a-z]?)$")
+
+
+def read_submission_spec() -> tuple[dict[str, dict[str, str]], dict[str, str], str | None]:
+    """({section: {name: state}}, {section: the `mirrors:` source}, pin)."""
+    sections: dict[str, dict[str, str]] = {}
+    sources: dict[str, str] = {}
+    pin: str | None = None
+    pending: str | None = None
+    current: str | None = None
+    for raw in SUBMISSION_SPEC.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line.startswith("#"):
+            m = MIRRORS.match(line)
+            if m:
+                pending = f"{m.group(1)} {m.group(2).strip()}"
+            elif pin is None and (pm := PINNED_AT.search(line)):
+                pin = pm.group(1)
+            continue
+        if not line:
+            continue
+        key, sep, value = line.partition(":")
+        if not sep:
+            continue
+        if raw[:1] not in (" ", "\t") and not value.strip():
+            current = key.strip()
+            sections[current] = {}
+            if pending:
+                sources[current] = pending
+                pending = None
+        elif current is not None:
+            sections[current][key.strip()] = value.strip()
+    return sections, sources, pin
+
+
+def _token_file_vocabulary(registry: Path, sha: str | None) -> dict[str, dict[str, str]]:
+    doc = json.loads(_registry_text(registry, TOKEN_FILE, sha))
+    codes, states = {}, {}
+    for e in doc.get("entries", []):
+        if not isinstance(e, dict):
+            continue
+        if e.get("kind") == "reason_code" and str(e.get("name", "")).startswith("B_"):
+            codes[e["name"]] = e.get("state")
+        if e.get("id") == "list:states:submission":
+            per = e.get("per_value_state") or {}
+            for v in e.get("values", []):
+                states[v] = per.get(v, e.get("state"))
+    return {"codes": codes, "states": states}
+
+
+def _docs_keyed_names() -> dict[str, list[str]]:
+    """name -> ["file:line", …] for every docs/en table row whose first cell is `name`."""
+    out: dict[str, list[str]] = {}
+    for p in sorted((ROOT / "docs" / "en").rglob("*.md")):
+        fence = False
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith("```"):
+                fence = not fence
+                continue
+            if fence:
+                continue
+            m = re.match(r"^\|\s*`([A-Za-z_][A-Za-z0-9_]*)`\s*\|", line)
+            if m:
+                out.setdefault(m.group(1), []).append(f"{p.relative_to(ROOT).as_posix()}:{n}")
+    return out
+
+
+def rule_C29(fails: Fails) -> None:
+    exists = SUBMISSION_SPEC.is_file()
+    fails.check(exists, "C29 spec/submission-tokens.yaml exists")
+    if not exists:
+        return
+    sections, sources, pin = read_submission_spec()
+    for name, floor in C29_FLOORS.items():
+        got = sections.get(name, {})
+        fails.check(len(got) >= floor, f"C29 floor: {len(got)} {name} (>= {floor})",
+                    f"the `{name}:` section parsed to {sorted(got)}")
+    bad = sorted(f"{s}.{n}: {v!r}" for s, d in sections.items() for n, v in d.items() if not STATE_RE.match(v))
+    fails.check(not bad, "C29 every state is `live`, `until <step>` or `retired`", "\n".join(bad))
+    fails.check(set(sources) >= set(C29_FLOORS), "C29 each section names the token-file list it mirrors",
+                f"`# mirrors:` lines read: {sources}")
+    fails.check(pin is not None, "C29 spec/submission-tokens.yaml names the registry commit it was taken from")
+
+    keyed = _docs_keyed_names()
+    missing, retired_present = [], []
+    for section, names in sections.items():
+        for name, state in names.items():
+            if state == "live" and name not in keyed:
+                missing.append(f"{section}: `{name}`")
+            if state == "retired" and name in keyed:
+                retired_present.append(f"`{name}` at {', '.join(keyed[name])}")
+    live = sum(1 for d in sections.values() for v in d.values() if v == "live")
+    fails.check(
+        not missing,
+        f"C29 docs/en carries a keyed table row for every live name ({live - len(missing)}/{live})",
+        "no row whose first cell is:\n  " + "\n  ".join(missing) + "\n"
+        "From the cutover an author meets each of these in the panel; the author docs\n"
+        "(docs/en/publishing.md) explain each one in a table row that leads with\n"
+        "the name, and docs/tools/mirror.py carries that row to every locale.",
+    )
+    fails.check(not retired_present, "C29 docs/en carries no row for a retired name",
+                "\n".join(retired_present))
+
+    registry = _registry_dir(anchor=TOKEN_FILE, need_git=True)
+    if registry is None:
+        print("C29 NOT VERIFIED: no astra-registry checkout at $ASTRA_REGISTRY_DIR or ../astra-registry.")
+        fails.skip("C29", "no astra-registry checkout")
+        return
+
+    def compare(sha: str | None) -> None:
+        leg = f"pinned {sha[:12]}" if sha else f"head {_git_head(registry)}"
+        if sha and not _has_commit(registry, sha):
+            fails.check(False, f"C29 spec/submission-tokens.yaml is the token file's ({leg})",
+                        _pin_absent(registry, sha, "spec/submission-tokens.yaml"))
+            return
+        try:
+            theirs = _token_file_vocabulary(registry, sha)
+        except (LookupError, json.JSONDecodeError) as e:
+            fails.check(False, f"C29 spec/submission-tokens.yaml is the token file's ({leg})", str(e))
+            return
+        problems = []
+        for section in C29_FLOORS:
+            ours, other = sections.get(section, {}), theirs[section]
+            for n in sorted(set(ours) | set(other)):
+                if ours.get(n) != other.get(n):
+                    problems.append(f"{section}.{n}: we say {ours.get(n)!r}, the token file says {other.get(n)!r}")
+        fails.check(not problems, f"C29 spec/submission-tokens.yaml is the token file's, name by name ({leg})",
+                    "\n".join(problems))
+
+    if pin is not None and _pinned_leg_may_read(fails, "C29", registry, pin, "spec/submission-tokens.yaml"):
+        compare(pin)
+    compare(None)
+
+
+# ── C30 ──────────────────────────────────────────────────────────────────────
+
+C30_FILE = ROOT / "tools" / "check-registry-mirrors.c30.yaml"
+C30_DOCS_FLOOR = 266
+
+
+def read_c30() -> list[dict[str, str]]:
+    """The same record format as `read_exemptions`, from the C30 file."""
+    records: list[dict[str, str]] = []
+    current: dict[str, str] = {}
+    last_key: str | None = None
+    for n, raw in enumerate(C30_FILE.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if line.startswith("#"):
+            continue
+        if not line:
+            if current:
+                records.append(current)
+                current = {}
+            last_key = None
+            continue
+        if raw[:1] in (" ", "\t") and last_key:
+            current[last_key] = (current[last_key] + " " + line).strip()
+            continue
+        if ":" not in line:
+            raise SystemExit(f"{C30_FILE.name}:{n}: not `key: value`: {raw!r}")
+        key, _, value = line.partition(":")
+        last_key = key.strip()
+        current[last_key] = value.strip()
+    if current:
+        records.append(current)
+    need = {"channel": ("id", "literal", "armed", "why"), "exempt": ("id", "path", "literal", "why"),
+            "promise": ("id", "path", "literal", "armed", "why"), "scope": ("id", "path", "armed", "why")}
+    for r in records:
+        kind = r.get("kind")
+        if kind not in need:
+            raise SystemExit(f"{C30_FILE.name}: record {r.get('id')!r} has kind {kind!r}")
+        for k in need[kind]:
+            if k not in r:
+                raise SystemExit(f"{C30_FILE.name}: {kind} record {r.get('id')!r} has no `{k}`")
+        if r.get("armed", "no") not in ("yes", "no"):
+            raise SystemExit(f"{C30_FILE.name}: record {r['id']!r}: armed is yes or no")
+        if kind == "promise" and r["armed"] == "yes" and not re.fullmatch(r"[0-9a-f]{40}", r.get("prefix", "")):
+            raise SystemExit(f"{C30_FILE.name}: armed promise {r['id']!r} names no 40-hex `prefix`")
+    return records
+
+
+def _tracked() -> list[str]:
+    p = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True)
+    if p.returncode != 0:
+        raise SystemExit("C30 could not list this repository's files with git")
+    return [f for f in p.stdout.decode("utf-8").split("\0") if f]
+
+
+def _c30_subject(rel: str) -> bool:
+    if rel.endswith("CHANGELOG.md") or rel == "PRODUCTION_PLAN.md":
+        return False  # history: what was true when it was written
+    return ((rel.startswith("docs/") and rel.endswith(".md"))
+            or rel.endswith("README.md")
+            or rel in ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md")
+            or rel.startswith(".github/ISSUE_TEMPLATE/")
+            or rel.startswith("astra-plugin-cli/src/"))
+
+
+def _squash(s: str) -> str:
+    return re.sub(r"\s+", "", s)
+
+
+def _cli_minor() -> int:
+    m = re.search(r'^version = "(\d+)\.(\d+)\.', (ROOT / "astra-plugin-cli" / "Cargo.toml").read_text(encoding="utf-8"), re.M)
+    return int(m.group(2)) if m else -1
+
+
+def rule_C30(fails: Fails) -> None:
+    records = read_c30()
+    files = _tracked()
+    channels = [r for r in records if r["kind"] == "channel" and r["armed"] == "yes"]
+    exempts = [r for r in records if r["kind"] == "exempt"]
+    scopes = [r for r in records if r["kind"] == "scope" and r["armed"] == "yes"]
+    subjects = [f for f in files if _c30_subject(f) or any(fnmatch.fnmatch(f, s["path"]) for s in scopes)]
+    docs_pages = sum(1 for f in subjects if f.startswith("docs/") and f.endswith(".md"))
+    fails.check(docs_pages >= C30_DOCS_FLOOR, f"C30 floor: {docs_pages} docs page(s) in scope (>= {C30_DOCS_FLOOR})",
+                "the scan no longer sees the docs tree it is meant to search")
+
+    # ── channel ──────────────────────────────────────────────────────────────
+    hits: list[str] = []
+    used = {e["id"]: 0 for e in exempts}
+    for rel in subjects:
+        try:
+            text = (ROOT / rel).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, FileNotFoundError):
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            for c in channels:
+                k = line.count(c["literal"])
+                if not k:
+                    continue
+                ex = next((e for e in exempts if fnmatch.fnmatch(rel, e["path"])
+                           and e["literal"] in ("*", c["literal"])), None)
+                if ex:
+                    used[ex["id"]] += k
+                else:
+                    hits.append(f"{rel}:{n}: `{c['literal']}` ({c['id']})")
+    fails.check(
+        not hits,
+        f"C30 no armed issue-channel literal in {len(subjects)} file(s) "
+        f"({len(channels)} literal(s) armed: {', '.join(c['literal'] for c in channels) or 'none'})",
+        "\n".join(hits[:60]) + (f"\n… and {len(hits) - 60} more" if len(hits) > 60 else "") + "\n"
+        "From the cutover the registry has no issue channel: listing, release detection,\n"
+        "Recheck, reports and appeals are the panel's. A page that still sends an author to\n"
+        "an issue sends them somewhere nothing answers.",
+    )
+    if channels:
+        minor = _cli_minor()
+        for e in exempts:
+            got, want = used[e["id"]], int(e.get("min", "1"))
+            fails.check(got >= want, f"C30 exemption `{e['id']}` matched {got} (>= {want})",
+                        "an exemption that lets nothing through is a hole left open after the "
+                        "thing it excused has gone; delete the record")
+            exp = e.get("expires", "")
+            if m := re.fullmatch(r"cli-minor>(\d+)", exp):
+                fails.check(minor <= int(m.group(1)),
+                            f"C30 exemption `{e['id']}` has not expired (cli minor {minor}, expires past {m.group(1)})",
+                            e["why"])
+
+    # ── promises ─────────────────────────────────────────────────────────────
+    promises = [r for r in records if r["kind"] == "promise"]
+    armed = unarmed = 0
+    for r in promises:
+        paths = [f for f in files if fnmatch.fnmatch(f, r["path"])]
+        if not paths:
+            fails.check(False, f"C30 promise `{r['id']}` names a file that exists", f"no tracked file matches {r['path']}")
+            continue
+        lit = _squash(r["literal"])
+        for rel in paths:
+            now = _squash((ROOT / rel).read_text(encoding="utf-8")).count(lit)
+            if r["armed"] == "no":
+                unarmed += 1
+                fails.check(now == 1, f"C30 promise `{r['id']}` (unarmed, {r.get('promise', '')}) is anchored once in {rel}",
+                            f"found {now} time(s). An unarmed promise must name its sentence exactly as it\n"
+                            "stands, once, so that the change which makes it false has one sentence to amend\n"
+                            "and this record can be armed against it.")
+                continue
+            armed += 1
+            if subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e", f"{r['prefix']}^{{commit}}"],
+                              capture_output=True).returncode != 0:
+                fails.check(False, f"C30 promise `{r['id']}` was real: once in {rel} at {r['prefix'][:12]}",
+                            f"commit {r['prefix']} is not in this checkout. `prefix` must be a commit of this\n"
+                            "repository from before the amendment; CI checks out full history for this job.")
+                continue
+            p = subprocess.run(["git", "-C", str(ROOT), "show", f"{r['prefix']}:{rel}"], capture_output=True)
+            before = _squash(p.stdout.decode("utf-8", "replace")).count(lit) if p.returncode == 0 else -1
+            fails.check(before == 1, f"C30 promise `{r['id']}` was real: once in {rel} at {r['prefix'][:12]}",
+                        "found " + (f"{before} time(s)" if before >= 0 else f"no {rel} at that commit") +
+                        ". The literal must be the sentence as it stood before the amendment.")
+            fails.check(now == 0, f"C30 promise `{r['id']}` ({r.get('promise', '')}) is gone from {rel}",
+                        f"still present {now} time(s) — {r['why']}")
+    fails.check(armed + unarmed >= 7, f"C30 floor: {armed} armed and {unarmed} unarmed promise file(s) checked (>= 7)")
+
+
 RULES = {
     "C21": rule_C21,
     "C24": rule_C24,
@@ -3142,7 +4443,10 @@ RULES = {
     "C26": rule_C26,
     "C27": rule_C27,
     "C28": rule_C28,
+    "C29": rule_C29,
+    "C30": rule_C30,
     "C31": rule_C31,
+    "C33": rule_C33,
     "C35": rule_C35,
     "C36": rule_C36,
 }
@@ -3152,7 +4456,9 @@ RULES = {
 PINS = {
     "C27": (lambda: read_reserved_spec()[2], RESERVED_SPEC),
     "C28": (lambda: read_panel_spec()[2], PANEL_SPEC),
+    "C29": (lambda: read_submission_spec()[2], SUBMISSION_SPEC),
     "C31": (lambda: (m.group(1) if (m := read_binding_pin()) else None), BINDING_README),
+    "C33": (lambda: read_templates_spec()[2], TEMPLATES_SPEC),
 }
 
 
@@ -3203,8 +4509,9 @@ def main() -> int:
     ap.add_argument(
         "--astra-dir",
         default=None,
-        help="an Astra/astra-rs checkout for C35's daemon leg; else $ASTRA_RS_DIR, else "
-             "../Astra/astra-rs. Passed explicitly, a directory that is not one is exit 2.",
+        help="an Astra checkout for C35's daemon leg, flat (since 2026-10-23) or at its "
+             "astra-rs/ (through v0.2.7) — either shape is accepted; else $ASTRA_RS_DIR, "
+             "else ../Astra. Passed explicitly, a directory that is not one is exit 2.",
     )
     ap.add_argument(
         "--pins",

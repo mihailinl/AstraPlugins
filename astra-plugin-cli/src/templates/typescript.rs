@@ -26,6 +26,78 @@ fn title_case(name: &str) -> String {
         .join(" ")
 }
 
+/// The `native_widgets` scaffold's timer, written before `app`: the publisher
+/// the `nativeWidgets` section draws through, the trees, and the draw that
+/// `onStart` and the click both call.
+const NATIVE_WIDGETS_PREAMBLE: &str = r##"
+// ── The focus timer (`native_widgets`) ──
+
+const widgets = new NativeWidgetPublisher();
+const MINUTES = 25;
+let timerRunning = false;
+
+/**
+ * The timer's trees: GPUI's names, drawn by Astra. A `progress` with a rate
+ * runs on by itself, so nothing is sent while it counts.
+ */
+function timer(running: boolean): Widget {
+  // The round button starts and stops the timer; a click anywhere else on the
+  // bar opens the flyout (`flyout` is Astra's own action). The innermost
+  // element takes a click.
+  const button = div()
+    .flex()
+    .itemsCenter()
+    .justifyCenter()
+    .size(28)
+    .flexNone()
+    .roundedFull()
+    .bg("#ffffff33")
+    .hover((s) => s.bg("#ffffff59"))
+    .onClick("toggle")
+    .child(icon(running ? "media-pause" : "media-play").size(14).textColor("#ffffff"));
+  const bar = div()
+    .flex()
+    .itemsCenter()
+    .gap(10)
+    .px(10)
+    .sizeFull()
+    .bg(linearGradient(120, "#ff7a59", "#f2416b"))
+    .hover((s) => s.opacity(0.92))
+    .onClick("flyout")
+    .child(button)
+    .child(
+      div()
+        .flexCol()
+        .gap(4)
+        .flex1()
+        .child(text("Focus").textSize(13).fontWeight(600).textColor("#ffffff"))
+        .child(
+          progress(1)
+            .perSecond(running ? -1 / (MINUTES * 60) : 0)
+            .fill("#ffffff")
+            .bg("#ffffff40")
+            .h(3)
+            .wFull()
+            .roundedFull(),
+        ),
+    );
+  const flyout = div()
+    .flexCol()
+    .gap(12)
+    .p(16)
+    .h(160)
+    .child(text("Focus timer").textSize(16).fontWeight(600))
+    .child(clock("%H:%M").textSize(32).fontMono())
+    .child(text("The round button on the bar starts and stops it.").textColor("ink_muted"));
+  return new Widget("timer").barM(bar).flyout(flyout);
+}
+
+/** Publish the WHOLE set — every widget, every time anything in it changes. */
+function drawTimer(): void {
+  widgets.publish([timer(timerRunning)]);
+}
+"##;
+
 pub fn generate_index_ts(name: &str, capabilities: &[&str]) -> String {
     let title = title_case(name);
     let mut sections = String::new();
@@ -168,28 +240,61 @@ pub fn generate_index_ts(name: &str, capabilities: &[&str]) -> String {
     // The whole of the `ai_provider` capability. An async generator: yield text
     // deltas as the model produces them; the SDK appends the terminating `done`
     // chunk when you return, so the last thing you yield can be content.
-    // TODO: stream from your model instead.
+    // TODO: stream from your model instead. The model the person picked is
+    // `req.model` ("" = `defaultModel` below). `req.maxTokens` is 0 when the
+    // person set no limit (see `maxTokensZeroIsDefault`): leave `max_tokens`
+    // out of the upstream request then, never send 0.
     async *complete(req) {
       yield `You said: ${req.messages.at(-1)?.content ?? ""}`;
+    },
+    // This plugin reads `req.maxTokens === 0` as "use the provider's default
+    // limit" and never sends 0 upstream, so Astra sends 0 when the person set
+    // no limit, instead of 4096. Keep it only while `complete` does.
+    maxTokensZeroIsDefault: true,
+    // The models Astra's model picker offers — a list, or `(ctx) => list` to
+    // fetch it. A model's hints say how it wants to be driven: `demo-vision`
+    // reads pictures, so Astra sends the conversation's images to it on
+    // `message.images`; it can write up to 16k tokens in one reply, and the
+    // person picks one of three reasoning levels for it (only a daemon built
+    // with `plugin-provider-slots` reads hints).
+    models: {
+      models: [
+        { id: "demo-1", name: "Demo Model" },
+        {
+          id: "demo-vision",
+          name: "Demo Vision",
+          hints: {
+            acceptsImages: true,
+            contextWindow: 128000,
+            maxOutputTokens: 16384,
+            reasoningEfforts: ["low", "medium", "high"],
+          },
+        },
+      ],
+      defaultModel: "demo-1",
     },
   },
 "#,
         );
     }
 
-    if capabilities.contains(&"ui_contributions") || capabilities.contains(&"dom_access") {
+    if capabilities.contains(&crate::commands::create::DESKTOP_WIDGET_MARKER) {
+        sections.push_str(super::desktop_widget::TYPESCRIPT);
+    } else if super::contributes_ui_page(capabilities) {
+        // The comment below says "en.json", never the directory: N13 notes any
+        // TypeScript source that names `locales/` beside an `import`.
         sections.push_str(
             r#"
   ui: {
     // The iframes this plugin puts in Astra's window. `url` is served from the
     // plugin's own bundle.
-    // Literal English, unlike the labels above, and the reason is the
-    // scaffold rather than the daemon: one locales/en.json serves all three
-    // language templates and the Python one declares no contribution to hang a
-    // `ui.*` key off. Astra resolves this one too — make it
-    // `key("ui.main.label")` and add the key when you translate it.
-    contributions: [UiContrib.page("main", "My Plugin", "web/index.html")],
-    // Reachable from that iframe as `astra.call("ping", {})`. Push data the
+    // DECLARED plane, like every label Astra shows for a plugin: the DAEMON
+    // resolves this key, per request, in the user's language. It must be in
+    // your English locale file (en.json), and it is one reason plugin.toml
+    // carries a `min_astra_version`. `key("…")` from the SDK builds the same
+    // string.
+    contributions: [UiContrib.page("main", "$ui.main.label", "index.html")],
+    // Reachable from that iframe as `astra.callBackend("ping", {})`. Push data the
     // other way with `ctx.pushToUi(...)`.
     onCall: {
       ping: () => ({ ok: true }),
@@ -215,11 +320,93 @@ pub fn generate_index_ts(name: &str, capabilities: &[&str]) -> String {
         );
     }
 
+    if capabilities.contains(&"web_search") {
+        sections.push_str(
+            r#"
+  // The whole of the `web_search` capability: answer ONE query for the
+  // assistant's `web_search` tool. Call your search API with `req.query` and
+  // return at most `req.count` hits, e.g.
+  //   return rows.map((r) => ({ title: r.title, url: r.url, snippet: r.text }));
+  // A refusal you mean (missing key, spent allowance, rate limit) is an answer,
+  // as below; throwing reports the plugin as broken. Keep the API key in
+  // `[config]` — the user sets it on the Plugins page.
+  webSearch: (_req) =>
+    WebSearch.refuse("not_configured", "this search provider is a scaffold: implement webSearch"),
+"#,
+        );
+    }
+
+    if capabilities.contains(&"image_provider") {
+        sections.push_str(
+            r#"
+  // The whole of the `image_provider` capability: draw ONE picture for the
+  // assistant's `generate_image` tool. Call your image API with `req.prompt`
+  // (and `req.aspectRatio`, `req.model`) and return the PNG, JPEG or WEBP
+  // bytes, e.g. `return ImageGeneration.drawn(png);`. A refusal you mean
+  // (missing key, spent allowance, a declined prompt) is an answer, as below:
+  // `refused` ends the call, any other code lets Astra try the person's own
+  // image provider; throwing reports the plugin as broken. `models` is
+  // optional, but without it Astra never sends a picture to edit: only a model
+  // with `acceptsInputImages: true` receives the ones the person attached.
+  image: {
+    generate: (_req) =>
+      ImageGeneration.refuse("not_configured", "this image provider is a scaffold: implement image.generate"),
+    models: { models: [{ id: "demo-image", name: "Demo Image" }], defaultModel: "demo-image" },
+  },
+"#,
+        );
+    }
+
+    if capabilities.contains(&"music_provider") {
+        sections.push_str(
+            r#"
+  // `music_provider`: report what your services play with
+  //   music.publisher.publish([{ serviceId, name }], [{ sessionKey, serviceId, ... }])
+  // (every publish is the whole set), and carry out `req.action` on
+  // `req.sessionKey` in `control`. A refusal you mean is an answer, as below;
+  // any other throw reports the plugin as broken. `getQueue`, `search` and
+  // `play` are the optional rest.
+  music: {
+    publisher: new MusicPublisher(),
+    control: () => {
+      throw new MusicRefusal("not_configured", "this music provider is a scaffold: implement music.control");
+    },
+  },
+"#,
+        );
+    }
+
+    // `native_widgets`: the same focus timer as the Rust scaffold. Its trees
+    // and publisher come before `app` (`NATIVE_WIDGETS_PREAMBLE`).
+    let widgets_preamble = if capabilities.contains(&"native_widgets") {
+        sections.push_str(
+            r#"
+  // `native_widgets`: the focus timer `[[native_widgets]]` in plugin.toml lists,
+  // drawn by Astra on its taskbar from the trees `widgets` publishes.
+  nativeWidgets: {
+    publisher: widgets,
+    // A click on the timer (`onClick("toggle")`): start or stop it, and draw it again.
+    action: (action) => {
+      if (action.widgetId === "timer" && action.action === "toggle") {
+        timerRunning = !timerRunning;
+        drawTimer();
+      }
+    },
+  },
+  onStart: () => drawTimer(),
+"#,
+        );
+        NATIVE_WIDGETS_PREAMBLE
+    } else {
+        ""
+    };
+
     if capabilities.contains(&"client") {
         sections.push_str(
             r#"
-  // Declaring `client` is what asks the daemon for a client session, so this
-  // plugin can drive chat, voice and commands rather than only answer.
+  // Declaring `client` asks the daemon for a client session. Its DaemonClient
+  // is deprecated (Astra refuses a plugin's token there): drive chat and
+  // speech through `ctx` (`ctx.speak`, the host calls) instead.
   client: {
     onReady: (_daemon, ctx) => {
       void ctx.info("daemon client ready");
@@ -246,8 +433,33 @@ pub fn generate_index_ts(name: &str, capabilities: &[&str]) -> String {
         imports.push("action");
         imports.push("Field");
     }
-    if capabilities.contains(&"ui_contributions") || capabilities.contains(&"dom_access") {
+    // The page and the desktop widget both go through `UiContrib`.
+    if super::contributes_ui(capabilities) {
         imports.push("UiContrib");
+    }
+    if capabilities.contains(&crate::commands::create::DESKTOP_WIDGET_MARKER) {
+        imports.push("Field");
+    }
+    if capabilities.contains(&"web_search") {
+        imports.push("WebSearch");
+    }
+    if capabilities.contains(&"image_provider") {
+        imports.push("ImageGeneration");
+    }
+    if capabilities.contains(&"music_provider") {
+        imports.extend(["MusicPublisher", "MusicRefusal"]);
+    }
+    if capabilities.contains(&"native_widgets") {
+        imports.extend([
+            "NativeWidgetPublisher",
+            "Widget",
+            "clock",
+            "div",
+            "icon",
+            "linearGradient",
+            "progress",
+            "text",
+        ]);
     }
     let import_list = imports.join(", ");
 
@@ -262,8 +474,8 @@ pub fn generate_index_ts(name: &str, capabilities: &[&str]) -> String {
 
 import {{ {import_list} }} from "astra-plugin-sdk";
 
+{widgets_preamble}
 export const app = plugin({{{sections}}});
-
 // `astra-plugin build` bundles this to CommonJS, so `require.main` is the
 // honest "am I the entrypoint" test. Importing this module — as the test does —
 // does not start a server.

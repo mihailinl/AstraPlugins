@@ -29,10 +29,68 @@
 | [`[platform]`](#platform) | ні | Вимоги до платформи — `[platform]` у `plugin.toml`. |
 | [`[build]`](#build) | ні | Метадані збірки, додані `astra-plugin build`. |
 | [`[ui]`](#ui) | ні | Визначення UI-внесків, оголошені в plugin.toml. |
+| [`[[native_widgets]]`](#native_widgets) | ні | Віджети, які він малює на панелі Astra та в острові (`[[native_widgets]]`); перелічені в налаштуваннях ще до запуску плагіна; разом із `capabilities.native_widgets`. |
+| [`[tools]`](#tools) | ні | **Що плагін заявляє про свої інструменти** (`[tools]`), читається через [`PluginManifest::tool_danger`]. |
 
 Розділ, якого ця Astra не знає, — **зберігається, а не відхиляється** —
 розділи додаються з релізами, і старіший демон повинен вміти пропустити
 один з них. `[capabilities]` — єдиний виняток, і причина нижче.
+Невідомий ключ верхнього рівня теж зберігається — крім двох
+[зарезервованих](#зарезервовані-ключі-верхнього-рівня).
+
+## Зарезервовані ключі верхнього рівня
+
+Два ключі стоять вище за будь-яку таблицю, і обидва **зарезервовані**.
+Плагін сьогодні їх не пише або каже те, чим він і так є; будь-яке інше
+значення відхиляється.
+
+| Ключ | Приймається сьогодні | Усе інше відхиляється з повідомленням |
+|---|---|---|
+| `kind` | відсутній або `"plugin"` | this item is a &lt;kind&gt;; this version of Astra installs plugins only. Update Astra to install it. |
+| `requires` | відсутній, `[]`, `{}` або порожній рядок на кшталт `""` | this item requires other items, and this version of Astra cannot install dependencies. Update Astra to install it. |
+
+`kind`, що не є рядком, теж відхиляється: `kind` must be a string such
+as "plugin", not &lt;type&gt;.
+
+**`kind`.** **Зарезервований, fail-closed: якого ВИДУ цей елемент
+Майстерні.** Відсутній або `"plugin"`.
+
+Майстерня нестиме й інші види (інтеграції з іграми, бібліотеки,
+персонажів, пакети анімацій — `MARKETPLACE_PLAN.md`), кожен зі своїм
+інсталятором. Решта цієї структури навмисно поблажлива до невідомих
+ключів, тож без цього збірка, старіша за види, прочитала б `kind =
+"game-integration"` інтеграції з грою як шум і встановила б її як
+плагін. [`check_reserved_keys`] натомість відхиляє її — реченням, за
+яким людина може діяти.
+
+**`requires`.** **Зарезервований, fail-closed: інші елементи, потрібні
+цьому** (`[{ id, range }]`). Відсутній або порожній.
+
+У цій збірці немає резолвера, тож елемент, якому він потрібен, не можна
+встановити правильно: встановлення без його залежностей — це зламане
+встановлення, яке ВИГЛЯДАЄ успішним.
+
+**Про майбутні види елементів буде оголошено.** Доки реліз Astra і
+`astra-plugin` не приймає такий вид, інструмент, що зустрів будь-яке
+інше значення, відхиляє його, а не читає як шум. Усюди в іншому цей
+маніфест зберігає ключі, яких не знає, тож читач без цього правила
+встановив би майбутню інтеграцію з грою як плагін, а елемент — без
+елементів, які йому потрібні. Демон відхиляє під час встановлення.
+`astra-plugin check`, `build`, `publish`, `dev` і `test` відхиляють тим
+самим реченням, сказаним як "this version of the CLI", а `doctor`
+повідомляє про нього. `astra-plugin new` ніколи не пише жодного з цих
+ключів.
+
+**`check_reserved_keys`.** Два зарезервовані ключі верхнього рівня, що
+оцінюються однаково всюди, де читається маніфест: із сирого документа в
+[`PluginManifest::from_str`] (щоб відмова перемагала, навіть коли решта
+майбутнього маніфесту не розібралася б як маніфест плагіна) і з
+розібраної структури в [`PluginManifest::validate`] (щоб правило тримало
+й того, хто десеріалізує напряму).
+
+Відсутній `kind` або `"plugin"` проходить; будь-який інший вид
+відхиляється. Відсутній `requires`, порожній список, порожня таблиця або
+порожній рядок проходять; усе інше відхиляється.
 
 ## `[plugin]`
 
@@ -48,6 +106,7 @@
 | `license` | рядок | ні | `""` | — |
 | `homepage` | рядок | ні | `""` | — |
 | `min_astra_version` [†](#що-відхиляється) | рядок | ні | `""` | Найстаріша Astra, на якій працює цей плагін, як версія semver (`"0.9.0"`). |
+| `target` [†](#що-відхиляється) | масив рядків | ні | порожньо | The games this plugin is for: at most [`MAX_TARGETS`] game keys, spelled as Astra spells a game's key (`target = ["3527290"]`; [`crate::game_key`]). |
 | `call_timeout_secs` | ціле | ні | відсутнє | Скільки демон чекає `CallTool` / `ExecuteAction`, перш ніж здатися, у секундах. |
 
 † несе правило, що відхиляє маніфест безумовно — див.
@@ -63,6 +122,10 @@
 фічі демона, якої в хоста не було, встановлювався чисто, а потім
 провалювався рівно на тому виклику, для якого вона потрібна, —
 користувач читає це як «цей плагін зламаний».
+
+**`plugin.target`.** The games this plugin is for: at most [`MAX_TARGETS`] game keys, spelled as Astra spells a game's key (`target = ["3527290"]`; [`crate::game_key`]). The daemon's Link server reads it: a plugin learns WHICH game sent a Link event only when `target` names that game, and only for that game. A game the user added by hand (`local-…`) has a key that differs from machine to machine, so a plugin never names one. Empty = no game.
+
+Validated by [`PluginManifest::validate`] everywhere, CLI included.
 
 **`plugin.call_timeout_secs`.** Скільки демон чекає `CallTool` /
 `ExecuteAction`, перш ніж здатися, у секундах. `None` → власний
@@ -111,7 +174,12 @@ check` друкував «No capabilities enabled».
 | `tools` | `ListTools`, `CallTool` |
 | `tts` | `TtsSynthesize`, `TtsListVoices` |
 | `stt` | `SttProcess`, `SttGetLanguages` |
+| `wakeword` | немає |
 | `ai_provider` | `AiComplete` |
+| `web_search` | `WebSearch` |
+| `image_provider` | `ImageGenerate` |
+| `music_provider` | `MusicSubscribe`, `MusicControl` |
+| `native_widgets` | `NativeWidgetSubscribe` |
 | `client` | `SendChatMessage` |
 | `actions` | `ExecuteAction`, `GetPluginActionTypes` |
 | `triggers` | `GetPluginTriggerTypes`, `FireTrigger` |
@@ -150,13 +218,20 @@ Id, якого ця Astra не знає, зберігається і безді�
 | `set_theme_contribution` | `SetThemeContribution` | **так** | **так** | Переоформляти весь застосунок. |
 | `dom_access` | — | **так** | **так** | Виконувати власний код плагіна всередині вікна Astra, з доступом до бесід користувача та інтерфейсу будь-якого іншого плагіна. |
 | `client` | — | **так** | **так** | Виступати фронтендом клієнта (власна поверхня чату, власна сесія). |
+| `read_ai_settings` | `GetAiSettings` | ні | ні | Читати провайдера, модель і адресу чату користувача (але не ключ). |
+| `speak` | `Speak`, `StopSpeaking` | **так** | ні | Вимовляти власні слова плагіна вголос голосом Astra. |
+| `read_user_identity` | `GetUserIdentity` | ні | ні | Псевдоніми цього встановлення й акаунта, у який виконано вхід, створені лише для цього плагіна (ніколи не власний id акаунта, ім'я чи серійний номер обладнання). |
+| `receive_attachments` | — | **так** | ні | Зображення, які людина додала до повідомлення, на яке відповідає хід, — передаються інструментам цього плагіна, що оголосили `wants_attachments` (`PluginCallToolRequest.attachments`). |
+| `request_settings_change` | `RequestSettingsChange` | ні | ні | ПОПРОСИТИ людину змінити деякі налаштування Astra (лише ті, що може змінювати сам асистент). |
+| `propose_commands` | `ProposeCommand` | **так** | ні | ЗАПРОПОНУВАТИ людині зберегти команду (переносну команду, яка читається як команда Workshop). |
 
 *Закриває* — це RPC хоста, який демон відхиляє без цього дозволу, з
 [`spec/hooks.yaml`](../../../spec/hooks.yaml); правило паритету R6 звіряє
 цю колонку з власним `HOST_RPC_PERMISSIONS` демона — таблицею, яку читає
-`require_permission`. Порожня комірка — це дозвіл **поверхні**, що не
-закриває жоден RPC: `dom_access` визначає, як рендериться UI-внесок, а
-`client` — це стеля можливості.
+`require_permission`. Порожня комірка — це дозвіл, що не закриває жоден
+RPC: `dom_access` визначає, як рендериться UI-внесок, `client` — це стеля
+можливості, а `receive_attachments` визначає, що демон надсилає інструменту
+(`PluginCallToolRequest.attachments`).
 
 *Відхиляється для локального імпорту* — це стеля для файлу `.astraplugin`,
 який користувач імпортував вручну, а не встановив з каталогу: ці id
@@ -220,6 +295,18 @@ Astra. **Високий ризик.**
 **`client`.** Виступати фронтендом клієнта (власна поверхня чату, власна
 сесія). **Високий ризик.**
 
+**`read_ai_settings`.** `PluginHostService.GetAiSettings` — прочитати провайдера, модель і адресу чату користувача (але не ключ). Не високоризикове й не відхиляється на рівні 2: воно дає плагіну, що викликає модель користувача, дізнатися, де вона, БЕЗ читання файлів Astra, а висока ціна штовхнула б чесний плагін назад до `settings.json`.
+
+**`speak`.** `PluginHostService.Speak` / `StopSpeaking` — вимовляти власні слова плагіна вголос голосом Astra. **Високий ризик:** їх чують як слова Astra. Не відхиляється на рівні 2: оголосити щось уголос — звичайне бажання плагіна, а рішення — це чекбокс.
+
+**`read_user_identity`.** `PluginHostService.GetUserIdentity` — псевдоніми цього встановлення й акаунта, у який виконано вхід, створені лише для цього плагіна (ніколи не власний id акаунта, ім'я чи серійний номер обладнання). Не високоризикове й не відхиляється на рівні 2: це чесна альтернатива серійному номеру машини, а висока ціна штовхнула б плагін, що обмежує використання на людину, назад до нього.
+
+**`receive_attachments`.** Зображення, які людина додала до повідомлення, на яке відповідає хід, — передаються інструментам цього плагіна, що оголосили `wants_attachments` (`PluginCallToolRequest.attachments`). Не RPC хоста: їх надсилає демон, і лише під час виклику, причиною якого стала бесіда. **Високий ризик:** фотографії людини потрапляють у сторонній код. Не відхиляється на рівні 2: рішення — це чекбокс, як і для `speak`.
+
+**`request_settings_change`.** `PluginHostService.RequestSettingsChange` — ПОПРОСИТИ людину змінити деякі налаштування Astra (лише ті, що може змінювати сам асистент). Кожен запит — картка, на яку вона відповідає: кожне налаштування, що в ньому зараз і що стане, і причина плагіна; без її «Дозволити» нічого не змінюється. Не високий ризик і не відхиляється на рівні 2: згода — сама картка, щоразу, а плагін, який натомість переписував `settings.json`, нікого не питав.
+
+**`propose_commands`.** `PluginHostService.ProposeCommand` — ЗАПРОПОНУВАТИ людині зберегти команду (переносну команду, яка читається як команда Workshop). Кожна пропозиція — картка, а команда зберігається лише зі свого аркуша, де видно всі тригери та всі кроки. **Високий ризик:** збережена команда виконується пізніше, за своїми тригерами, з повноваженнями Astra — це варте окремого прапорця під час встановлення. Не відхиляється на рівні 2: рішення — сам аркуш, щоразу.
+
 ## `[config]`
 
 JSON Schema для конфігурації плагіна (авто-генерує UI налаштувань).
@@ -256,8 +343,7 @@ check` перелічує оголошене і попереджає, коли �
 
 Значення `arch`, які може називати `[platform] arch = [...]`.
 
-**`RESERVED_PLATFORM_KEYS`** — `linux-x64`, `windows-x64`, `linux-arm64`,
-`windows-arm64`, `macos-x64`, `macos-arm64`, `noarch`
+**`RESERVED_PLATFORM_KEYS`** — `linux-x64`, `windows-x64`, `macos-arm64`, `linux-arm64`, `windows-arm64`, `macos-x64`, `noarch`
 
 Кожен ключ артефакту, зарезервований схемою реєстру, у порядку, в якому
 їх повинен видавати генератор.
@@ -269,17 +355,13 @@ check` перелічує оголошене і попереджає, коли �
 `linux-amd64`) замість того, щоб записати ключ, який демон ніколи не буде
 шукати.
 
-**Зарезервовано не означає підтримується.** Workflow релізу Astra не
-збирає ні демон для macOS, ні для arm64, тож у бандла, опублікованого під
-`macos-x64`, `macos-arm64`, `linux-arm64` або `windows-arm64`, немає
-хоста для запуску. Генератор, що видає такий ключ, публікує файл, який
-ніхто не може встановити.
+**Зарезервовано не означає підтримується.** Astra постачає демон для Linux і Windows на x86_64 і, починаючи з 0.2.8, для macOS на Apple Silicon (`macos-arm64`). Демона для Intel-Mac та для arm64 Linux/Windows немає, тож у бандла, опублікованого під `macos-x64`, `linux-arm64` або `windows-arm64`, немає хоста для запуску. Генератор, що видає такий ключ, публікує файл, який ніхто не може встановити.
 
 `noarch` — це випадок інтерпретованої мови (TypeScript, Python). Він
 зарезервований тут для валідаторів, але демон його **не** шукає: згідно
 зі специфікацією бандла індекс записує той самий URL і дайджест під
 кожним *підтримуваним* ключем платформи, тож `noarch`-бандл знаходиться
-під `linux-x64` / `windows-x64`, як і будь-який інший.
+під `linux-x64` / `windows-x64` / `macos-arm64`, як і будь-який інший.
 
 Ніщо в шляху виконання демона не читає цей список — його споживачі — це
 генератор індексу в репозиторії реєстру, `check` CLI, і тест нижче, що
@@ -326,6 +408,35 @@ check` перелічує оголошене і попереджає, коли �
 | `z_index` | ціле | ні | `0` | — |
 | `props` | таблиця рядків | ні | порожньо | — |
 
+## `[[native_widgets]]`
+
+Віджети, які він малює на панелі Astra та в острові (`[[native_widgets]]`); перелічені в налаштуваннях ще до запуску плагіна; разом із `capabilities.native_widgets`.
+
+Один віджет, який малює плагін (`[[native_widgets]]`).
+
+| Ключ | Тип | Обов'язковий | За замовчуванням | Що це |
+|---|---|---|---|---|
+| `id` | рядок | **так** | — | Малі латинські літери, цифри та дефіси; унікальний у плагіні. |
+| `name` | рядок | **так** | — | Як його називають налаштування. |
+| `formats` | масив рядків | **так** | — | З [`NATIVE_WIDGET_FORMATS`]; хоча б один, крім `flyout`. |
+
+## `[tools]`
+
+**Що плагін заявляє про свої інструменти** (`[tools]`), читається через [`PluginManifest::tool_danger`]. Зберігається як сирий TOML навмисно: значення, якого ця збірка не розуміє, ігнорується запис за записом і ніколи не робить весь маніфест нерозбірним — помилка в `[tools.danger]` має коштувати одного оголошення, а не плагіна.
+
+Наразі там одна таблиця, `[tools.danger]`: ім'я інструмента → `"low"`. Це ЗАЯВКА і лише половина правила: демон враховує заявлений `low` тільки для релізу з каталогу, який перевірили модератори (маніфест входить до перевіреного пакета, тож запущений плагін не може згодом підвищити свою заявку). В усіх інших випадках кожен інструмент плагіна — `High`.
+
+### `[tools.danger]`
+
+Таблиця ім'я інструмента → `"low"` — єдиний рівень, який плагін може заявити. Ім'я — це інструмент так, як його реєструє плагін, без префікса `plugin__<id>__`.
+
+```toml
+[tools.danger]
+read_board = "low"
+```
+
+Поблажливо навмисно: будь-яке інше значення ігнорується лише для цього запису, з рядком у журналі, і маніфест усе одно завантажується. Будь-який інший ключ під `[tools]` належить новішій Astra і пропускається. Astra враховує заявлений рівень лише для релізу з каталогу, який перевірили модератори; інакше кожен інструмент плагіна, як і раніше, питає підтвердження.
+
 ## Що відхиляється
 
 Кожна відмова, яку може виробити `PluginManifest::validate`, з умовою, що
@@ -333,9 +444,22 @@ check` перелічує оголошене і попереджає, коли �
 шляху — `<plugins_dir>/<id>/`, що створюється і пізніше видаляється через
 `remove_dir_all` — тож перефразовувати правило про набір символів ця
 сторінка не готова.
+Перші три — зарезервовані ключі: їхнє правило — це `match`, і воно
+викладене словами; вони перевіряються раніше за будь-який інший рядок.
 
 | Маніфест відхиляється, коли | Повідомлення |
 |---|---|
+| `kind` — рядок, відмінний від `"plugin"` ([зарезервований](#зарезервовані-ключі-верхнього-рівня)) | this item is a &lt;kind&gt;; this version of Astra installs plugins only. Update Astra to install it. |
+| `kind` — не рядок ([зарезервований](#зарезервовані-ключі-верхнього-рівня)) | `kind` must be a string such as "plugin", not &lt;type&gt; |
+| `requires` не порожній ([зарезервований](#зарезервовані-ключі-верхнього-рівня)) | this item requires other items, and this version of Astra cannot install dependencies. Update Astra to install it. |
+| `target.len() > MAX_TARGETS` | plugin.target names {} games; at most {MAX_TARGETS} are allowed |
+| `target[..i].contains(key)` | plugin.target names '{key}' twice |
+| `matches!(spelling, Some(GameKeySpelling::Local))` | plugin.target '{key}' is a game added by hand; its key differs from machine to machine, so a plugin cannot name it |
+| `spelling.is_none() \|\| key.starts_with('0')` | plugin.target '{key}' is not a game key a plugin may name (expected {SPELLINGS}) |
+| `!id_ok` | native_widgets: id '{}' must be 1-32 lowercase letters, digits or hyphens |
+| `name.is_empty() \|\| name.chars().count() > 40` | native_widgets '{}': a name of 1-40 characters |
+| `let Some(bad) = self.formats.iter().find(\|f\| !NATIVE_WIDGET_FORMATS.contains(&f.as_str()))` | native_widgets '{}': unknown format '{bad}' (one of {}) |
+| `!self.formats.iter().any(\|f\| f != "flyout")` | native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.s, island.m, island.l) |
 | `self.plugin.id.is_empty()` | plugin.id is required |
 | `self.plugin.name.is_empty()` | plugin.name is required |
 | `self.plugin.version.is_empty()` | plugin.version is required |
@@ -343,6 +467,8 @@ check` перелічує оголошене і попереджає, коли �
 | `!self.plugin.id.chars().all(\|c\| c.is_ascii_lowercase() \|\| c.is_ascii_digit() \|\| c == '-')` | plugin.id must be lowercase alphanumeric with hyphens: '{}' |
 | `self.plugin.id.ends_with('.') \|\| self.plugin.id.ends_with(' ')` | plugin.id must not end with a dot or space: '{}' |
 | `is_reserved_device_name(&self.plugin.id)` | plugin.id '{}' is a reserved Windows device name |
+| `self.native_widgets.len() > 16` | at most 16 [[native_widgets]] |
+| `!seen.insert(widget.id.as_str())` | native_widgets: the id '{}' is declared twice |
 | `not (running >= required)` | Plugin '{}' requires Astra {} or newer, but this is Astra {}. Update Astra, or install a build of the plugin that supports {}. |
 | ``semver::Version::parse(required)` returns Err` | plugin.min_astra_version '{}' is not a semver version (expected e.g. "0.9.0") |
 

@@ -68,11 +68,11 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use astra_plugin_manifest::{
-    KNOWN_ARCH_VALUES, KNOWN_OS_VALUES, PluginManifest, explain_unknown_capability,
-    is_known_capability, platform_key_for,
+    KNOWN_ARCH_VALUES, KNOWN_OS_VALUES, PluginManifest, check_reserved_keys,
+    explain_unknown_capability, is_known_capability, platform_key_for,
 };
 
-use crate::commands::init_ci::{self, REQUIRED_PERMISSIONS, WORKFLOW_FILE, WORKFLOW_REPO};
+use crate::commands::init_ci::{self, REQUIRED_PERMISSIONS, WORKFLOW_REPO};
 use crate::hprintln;
 use crate::output::{Rejected, Verdict};
 
@@ -126,7 +126,10 @@ pub fn run(path: &str, strict: bool, gate: Gate) -> Result<()> {
 /// bought with nothing. In CI the release workflow exports
 /// [`WORKFLOW_SHA_ENV`] instead, which is both authoritative and free.
 pub fn run_with(path: &str, strict: bool, resolve_pin: bool, gate: Gate) -> Result<()> {
-    match run_full(CheckOptions { path, strict, fix: false, resolve_pin, gate, tag: None })? {
+    // No document of its own: the command that called this one prints its own,
+    // and `--json` is exactly one.
+    let opts = CheckOptions { path, strict, fix: false, resolve_pin, gate, tag: None, emit: false };
+    match run_full(opts)? {
         Verdict::Pass => Ok(()),
         // `dev` and the other internal callers use `?` and want the sentence,
         // not an exit code. `main` gets the code from `run_full` directly.
@@ -146,6 +149,8 @@ pub struct CheckOptions<'a> {
     pub gate: Gate,
     /// Read the binding line at this tag's commit instead of the working tree.
     pub tag: Option<&'a str>,
+    /// Print the `--json` document. Only `astra-plugin check` itself does.
+    pub emit: bool,
 }
 
 /// `check`, with `--fix` and `--json`.
@@ -282,42 +287,44 @@ pub fn run_full(opts: CheckOptions<'_>) -> Result<Verdict> {
         );
     }
 
-    crate::output::emit(
-        "check",
-        &verdict,
-        serde_json::json!({
-            "path": dir.display().to_string(),
-            "plugin_id": manifest.plugin.id,
-            "version": manifest.plugin.version,
-            "capabilities": manifest.capabilities.as_list(),
-            "strict": opts.strict,
-            "errors": report.errors,
-            "warnings": report.warnings,
-            "notes": report.notes,
-            // Its own key, with the code on each finding. A script that
-            // branches on `errors` must not start failing releases because a
-            // name was reserved upstream, and a script that wants to know
-            // "would the registry take this id" must not have to grep prose.
-            "registry": report.registry.iter().map(|f| serde_json::json!({
-                "code": f.code,
-                "refusal": f.refusal,
-                "message": f.message,
-            })).collect::<Vec<_>>(),
-            // What was read, from where. `commit` is the PEELED commit for a
-            // tag, never the tag object — the registry reads the commit.
-            "binding": {
-                "source": binding.source,
-                "commit": binding.commit,
-                "outcome": binding.outcome.word(),
-                "token": match &binding.outcome {
-                    crate::binding::Outcome::One { token, .. } => Some(token.as_str()),
-                    _ => None,
+    if opts.emit {
+        crate::output::emit(
+            "check",
+            &verdict,
+            serde_json::json!({
+                "path": dir.display().to_string(),
+                "plugin_id": manifest.plugin.id,
+                "version": manifest.plugin.version,
+                "capabilities": manifest.capabilities.as_list(),
+                "strict": opts.strict,
+                "errors": report.errors,
+                "warnings": report.warnings,
+                "notes": report.notes,
+                // Its own key, with the code on each finding. A script that
+                // branches on `errors` must not start failing releases because a
+                // name was reserved upstream, and a script that wants to know
+                // "would the registry take this id" must not have to grep prose.
+                "registry": report.registry.iter().map(|f| serde_json::json!({
+                    "code": f.code,
+                    "refusal": f.refusal,
+                    "message": f.message,
+                })).collect::<Vec<_>>(),
+                // What was read, from where. `commit` is the PEELED commit for a
+                // tag, never the tag object — the registry reads the commit.
+                "binding": {
+                    "source": binding.source,
+                    "commit": binding.commit,
+                    "outcome": binding.outcome.word(),
+                    "token": match &binding.outcome {
+                        crate::binding::Outcome::One { token, .. } => Some(token.as_str()),
+                        _ => None,
+                    },
                 },
-            },
-            "not_checked": NOT_CHECKED_HERE,
-            "fixed": applied,
-        }),
-    );
+                "not_checked": NOT_CHECKED_HERE,
+                "fixed": applied,
+            }),
+        );
+    }
 
     Ok(verdict)
 }
@@ -404,6 +411,58 @@ struct RegistryFinding {
     message: String,
 }
 
+/// The manifest crate's verdict on the two reserved top-level keys, `kind` and
+/// `requires`, in this tool's voice; `None` when they pass.
+///
+/// # Why every command asks this first
+///
+/// The Workshop will carry items that are not plugins, and the manifest
+/// keeps top-level keys it does not know. So to any reader without this rule a
+/// `kind = "game-integration"` is noise, and the item is checked, packed,
+/// published and run AS a plugin. The crate refuses it (`check_reserved_keys`,
+/// Astra `0ba3949d`, contract 3.14.0), off the raw document and before the
+/// struct is read, so that an item with no `[plugin]` gets the refusal and not
+/// "Failed to parse plugin.toml". Every command here that reads a manifest as a
+/// plugin keeps that order: `check`, `build`, `publish`, `dev`, `test` and
+/// `doctor`.
+///
+/// # The decision is the crate's
+///
+/// `check_reserved_keys` is `pub` and re-exported from the crate's `lib.rs`
+/// (Astra `1841aa27`), so it is called directly on the two raw values — no
+/// probe manifest stands in for it any more. There is no second copy of the
+/// rule to drift: which values are refused, and the sentence, both come from
+/// the crate.
+///
+/// # The voice
+///
+/// The crate speaks as the daemon: "this version of Astra … Update Astra to
+/// install it". Here the program refusing is this CLI, and an author told to
+/// update Astra would update the wrong thing. So the subject changes and
+/// nothing else does. The tests compare whole sentences, so a reworded crate
+/// sentence fails them rather than reaching an author in Astra's voice.
+///
+/// TOML that does not parse returns `None`: that is a different error, and each
+/// caller reports it in its own words a line later.
+pub(crate) fn reserved_key_refusal(content: &str) -> Option<String> {
+    let raw: toml::Table = content.parse().ok()?;
+    let refusal = check_reserved_keys(raw.get("kind"), raw.get("requires")).err()?;
+    Some(
+        format!("{refusal:#}")
+            .replace("this version of Astra", "this version of the CLI")
+            .replace("Update Astra to", "Update the CLI to"),
+    )
+}
+
+/// [`reserved_key_refusal`] as the error a command returns. Exit 1, not 2: the
+/// answer is "this manifest is refused", and this tool did answer.
+pub(crate) fn refuse_reserved_keys(content: &str) -> Result<()> {
+    match reserved_key_refusal(content) {
+        Some(why) => Err(Rejected::err(why)),
+        None => Ok(()),
+    }
+}
+
 /// Parse `plugin.toml` with **the daemon's own parser**, and run the daemon's
 /// own `validate()` over the result.
 ///
@@ -417,6 +476,9 @@ struct RegistryFinding {
 /// read from the raw TOML first, so the message names the replacement.
 fn parse_manifest(content: &str, report: &mut Report) -> Result<PluginManifest> {
     let raw: toml::Value = toml::from_str(content).context("Failed to parse plugin.toml")?;
+    // The reserved top-level keys before anything else, in the daemon's order:
+    // an item with no `[plugin]` must hear "update", not "Failed to parse".
+    refuse_reserved_keys(content)?;
     if let Some(table) = raw.get("capabilities").and_then(|v| v.as_table()) {
         let unknown: Vec<&String> = table
             .keys()
@@ -548,10 +610,53 @@ fn check_config_schema(m: &PluginManifest, report: &mut Report) {
                     .warnings
                     .push("config.schema should have \"type\": \"object\" at root".into());
             }
+            check_advanced_properties(&schema, report);
         }
         Err(e) => report
             .errors
             .push(format!("config.schema is not valid JSON: {e}")),
+    }
+}
+
+/// The schema keyword that folds a property's control behind Astra's
+/// "Advanced settings" disclosure (`docs/en/3-reference/config-fields.md`).
+/// Astra's settings form reads it in `astra-ui/src/lib/pluginConfigSchema.ts`.
+const ADVANCED_KEYWORD: &str = "x-astra-advanced";
+
+/// Two ways an advanced flag goes wrong without anything saying so.
+///
+/// Astra folds a field only for the boolean `true`, so `"true"` is a field
+/// that stays on screen while its author believes it is folded. And a field
+/// the schema itself calls `required` is one the plugin needs to work: folded,
+/// the user looking for it concludes the setting does not exist.
+fn check_advanced_properties(schema: &serde_json::Value, report: &mut Report) {
+    let Some(properties) = schema.get("properties").and_then(|p| p.as_object()) else {
+        return;
+    };
+    let required: BTreeSet<&str> = schema
+        .get("required")
+        .and_then(|r| r.as_array())
+        .map(|names| names.iter().filter_map(|n| n.as_str()).collect())
+        .unwrap_or_default();
+    for (name, property) in properties {
+        match property.get(ADVANCED_KEYWORD) {
+            None | Some(serde_json::Value::Bool(false)) => {}
+            Some(serde_json::Value::Bool(true)) => {
+                if required.contains(name.as_str()) {
+                    report.warnings.push(format!(
+                        "config.schema: \"{name}\" is required and also \"{ADVANCED_KEYWORD}\": \
+                         true — Astra would fold a setting the plugin needs behind \"Advanced \
+                         settings\", where a user looking for it concludes it is missing. Drop \
+                         one of the two"
+                    ));
+                }
+            }
+            Some(other) => report.warnings.push(format!(
+                "config.schema: \"{name}\" has \"{ADVANCED_KEYWORD}\": {other} — Astra folds a \
+                 field only for the boolean true, so this one stays on screen. Write true or \
+                 false without quotes"
+            )),
+        }
     }
 }
 
@@ -621,7 +726,7 @@ fn check_platform(m: &PluginManifest, report: &mut Report) {
     if installable.is_empty() && !os_list.is_empty() && !arch_list.is_empty() {
         report.warnings.push(format!(
             "[platform] os = {:?} / arch = {:?} names no host Astra ships a daemon for, so no \
-             user could install this. Astra releases: linux-x64, windows-x64",
+             user could install this. Astra releases: linux-x64, windows-x64, macos-arm64",
             m.platform.os, m.platform.arch
         ));
     } else if !installable.is_empty() {
@@ -775,7 +880,6 @@ pub const NOT_CHECKED_HERE: &[&str] = &[
     "B_BINDING_UNUSABLE",
     "B_OWNER_CHANGED",
     "B_REPOSITORY_RECYCLED",
-    "E_WORKFLOW_NOT_ALLOWED",
 ];
 
 /// What `check` read, for the report and for `--json`.
@@ -791,14 +895,7 @@ pub struct BindingReading {
 /// walking up to a `.git`, so an inherited `GIT_DIR` or `GIT_WORK_TREE` must not
 /// point the question at some other repository's objects.
 fn git_root(root: &Path, args: &[&str]) -> Result<std::process::Output> {
-    std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .env_remove("GIT_COMMON_DIR")
+    crate::git::command(root, args)
         .output()
         .context("could not run git")
 }
@@ -879,10 +976,9 @@ fn check_binding(dir: &Path, tag: Option<&str>, report: &mut Report) -> Result<B
             code: "B_UNBOUND",
             refusal: false,
             message: format!(
-                "B_UNBOUND predicted once this listing needs a binding: {} ({at}). From the \
-                 registry's cutover every first listing needs one, and every listing after the \
-                 binding deadline; a release without it is refused B_UNBOUND. Mint a token in the \
-                 panel and run `astra-plugin init-ci --binding <token>` — {}",
+                "B_UNBOUND predicted once this listing needs a binding: {} ({at}). Every first \
+                 listing needs one, and a release without it is refused B_UNBOUND. Mint a token \
+                 in the panel and run `astra-plugin init-ci --binding <token>` — {}",
                 if bytes.is_some() {
                     format!("no `astra-binding:` line in the first {} bytes of {OWNER_FILE}", crate::binding::WINDOW_BYTES)
                 } else {
@@ -1132,8 +1228,14 @@ fn check_versions_agree(dir: &Path, declared: &str, warnings: &mut Vec<String>) 
 /// directory exists. A plugin that has never run `init-ci` gets a note, not a
 /// failure — `--strict` is what `astra-plugin dev` runs on every start, and a
 /// freshly scaffolded plugin must be able to run before it can be released.
-/// Once there *is* a workflows directory, the author has declared an intent to
-/// publish from GitHub, and every finding below is strict-fatal.
+///
+/// What it says once there is a workflows directory depends on whose workflow
+/// it finds. A caller of the reusable workflow is lint-checked hard — every
+/// finding is strict-fatal, because the file is a pin we wrote and a wrong one
+/// builds nothing. A workflow of the author's own (the one `init-ci` writes by
+/// default, or any other CI, or none at all) is advice only: nobody is required
+/// to release through a workflow of ours (contract 7.0.0, OD-36 (d)), so
+/// `--strict` must not fail a plugin for how its author chose to build.
 fn check_release_workflow(
     dir: &Path,
     resolve_pin: bool,
@@ -1156,10 +1258,12 @@ fn check_release_workflow(
     };
 
     let Some((path, wf)) = found else {
-        warnings.push(format!(
-            "no workflow in .github/workflows calls {WORKFLOW_REPO}/{WORKFLOW_FILE} — \
-             tagging this repository would build nothing. Run: astra-plugin init-ci"
-        ));
+        notes.push(
+            "no workflow in .github/workflows is one `astra-plugin init-ci` wrote. That is fine \
+             if you release with your own CI or by hand; `astra-plugin init-ci` writes a ready \
+             one."
+                .into(),
+        );
         return;
     };
 
@@ -1167,6 +1271,11 @@ fn check_release_workflow(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string());
+
+    if wf.author_owned {
+        check_author_owned_workflow(dir, &name, &wf, notes);
+        return;
+    }
 
     // ── the pin ─────────────────────────────────────────────────────────────
     match wf.uses_ref.as_deref() {
@@ -1303,6 +1412,41 @@ fn check_release_workflow(
     }
 }
 
+/// An author-owned workflow `init-ci` wrote: the two edits that would make a tag
+/// release nothing, as NOTES. The file is the author's, and `--strict` is what
+/// `astra-plugin dev` runs on every start.
+fn check_author_owned_workflow(
+    dir: &Path,
+    name: &str,
+    wf: &init_ci::ReleaseWorkflow,
+    notes: &mut Vec<String>,
+) {
+    if !wf.tag_trigger {
+        notes.push(format!(
+            "{name}: no `on: push: tags:` trigger, so a `git push --tags` releases nothing"
+        ));
+    }
+    let prefix = wf.tag_prefix.as_deref().unwrap_or("v");
+    if !wf.tag_globs.is_empty() && !wf.tag_globs.iter().any(|g| glob_can_match(g, prefix)) {
+        notes.push(format!(
+            "{name}: `TAG_PREFIX: {prefix}` releases on '{prefix}<version>', but no `tags:` \
+             pattern ({}) can match that tag — pushing it would start nothing",
+            wf.tag_globs.join(", ")
+        ));
+    }
+    if let Some(input) = wf.plugin_dir.as_deref() {
+        let root = init_ci::repo_root(dir).unwrap_or_else(|| dir.to_path_buf());
+        if let (Ok(a), Ok(b)) = (root.join(input).canonicalize(), dir.canonicalize())
+            && a != b
+        {
+            notes.push(format!(
+                "{name}: `PLUGIN_DIR: {input}` does not point at this plugin. The release would \
+                 build whatever is at that path instead"
+            ));
+        }
+    }
+}
+
 /// Could a `tags:` pattern ever match `{prefix}<version>`?
 ///
 /// Deliberately permissive: this answers "is it possible", not "is it exactly
@@ -1329,7 +1473,8 @@ pub(crate) fn glob_can_match(glob: &str, prefix: &str) -> bool {
 // vocabulary drifted to include a `ui_panels` the daemon has never had.
 //
 // The type now comes from `astra-plugin-manifest`, vendored from
-// `Astra/astra-rs/astra-plugin-manifest` and kept byte-identical by
+// `Astra/astra-plugin-manifest` (`Astra/astra-rs/astra-plugin-manifest` on an
+// Astra checkout at v0.2.7 or earlier) and kept byte-identical by
 // `tools/check-manifest-crate.sh`. Do not add a local mirror back.
 
 #[cfg(test)]
@@ -1481,13 +1626,12 @@ label = "Sink"
     #[test]
     fn a_platform_no_daemon_ships_for_is_a_warning() {
         let manifest = KITCHEN_SINK
-            .replace(r#"os = ["linux", "windows"]"#, r#"os = ["macos"]"#)
-            .replace(r#"arch = ["x86_64"]"#, r#"arch = ["aarch64"]"#);
+            .replace(r#"os = ["linux", "windows"]"#, r#"os = ["macos"]"#);
         let (parsed, report) = report_for(&manifest);
         assert!(parsed.is_ok());
         assert!(
             report.errors.is_empty(),
-            "macos/aarch64 are legal values: {}",
+            "macos/x86_64 (Intel Mac: no daemon) are legal values: {}",
             joined(&report.errors)
         );
         let warnings = joined(&report.warnings);
@@ -1775,6 +1919,7 @@ label = "Sink"
             resolve_pin: false,
             gate,
             tag: None,
+            emit: true,
         })
         .expect("the check ran")
     }
@@ -1858,6 +2003,7 @@ label = "Sink"
                 resolve_pin: false,
                 gate: Gate::Check,
                 tag: Some("v0.1.0"),
+                emit: true,
             })
             .unwrap(),
             Verdict::Pass,
@@ -1908,7 +2054,7 @@ label = "Sink"
     fn check_reports_the_four_it_cannot_check() {
         assert_eq!(
             NOT_CHECKED_HERE,
-            ["B_BINDING_UNUSABLE", "B_OWNER_CHANGED", "B_REPOSITORY_RECYCLED", "E_WORKFLOW_NOT_ALLOWED"]
+            ["B_BINDING_UNUSABLE", "B_OWNER_CHANGED", "B_REPOSITORY_RECYCLED"]
         );
     }
 
@@ -1995,5 +2141,342 @@ label = "Sink"
              A bundle is sideloaded, handed to a colleague and installed inside companies that \
              have never heard of the catalogue."
         );
+    }
+
+    // ── the reserved top-level keys, `kind` and `requires` ─────────────────
+
+    use super::reserved_key_fixtures::{
+        FUTURE_ITEM, KIND_REFUSAL, REQUIRES_REFUSAL, dir_with, plugin_with,
+    };
+
+    /// `check`'s answer for a manifest the reserved keys refuse: an error, the
+    /// sentence, exit 1. Anything else — a `Verdict`, exit 2 — is a test failure
+    /// that says what came back instead.
+    fn check_refusal(tag: &str, manifest: &str) -> String {
+        let dir = dir_with(tag, manifest);
+        let got = run_full(CheckOptions {
+            path: &dir.to_string_lossy(),
+            strict: false,
+            fix: false,
+            resolve_pin: false,
+            gate: Gate::Check,
+            tag: None,
+            emit: true,
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        match got {
+            Ok(verdict) => panic!(
+                "`check` answered {verdict:?} for a manifest the reserved keys refuse; it must \
+                 stop with the sentence:\n{manifest}"
+            ),
+            Err(e) => {
+                assert_eq!(
+                    crate::output::code_for(&e),
+                    1,
+                    "exit 2 says this tool could not answer; it did answer: {e:#}"
+                );
+                format!("{e:#}")
+            }
+        }
+    }
+
+    /// **Another kind is refused, in this tool's voice.** Before 3.14.0 the key
+    /// was an unknown top-level key, kept and ignored, and `check` passed a game
+    /// integration as a plugin. `validate` is `check`'s clap alias, so this is
+    /// both.
+    #[test]
+    fn check_refuses_another_kind_with_the_crates_sentence() {
+        let why = check_refusal("check-kind", &plugin_with("kind = \"game-integration\""));
+        assert_eq!(why, KIND_REFUSAL);
+    }
+
+    /// **A future item gets the sentence, not a parse error.** It has no
+    /// `[plugin]`, so the struct cannot deserialize; "Failed to parse
+    /// plugin.toml" would send its author looking for a typo that is not there.
+    #[test]
+    fn check_refuses_a_future_item_for_its_kind_not_its_shape() {
+        let why = check_refusal("check-item", FUTURE_ITEM);
+        assert_eq!(why, KIND_REFUSAL);
+    }
+
+    /// **A dependency list is refused**: no build of this CLI resolves one.
+    #[test]
+    fn check_refuses_a_non_empty_requires() {
+        let why = check_refusal(
+            "check-requires",
+            &plugin_with("requires = [{ id = \"x\", range = \"^1\" }]"),
+        );
+        assert_eq!(why, REQUIRES_REFUSAL);
+    }
+
+    /// **The sentence is the crate's, with the subject changed and nothing
+    /// else.** Read off the crate's own `from_str` — the daemon's path — so a
+    /// rewording upstream that this replacement no longer matches fails here,
+    /// instead of reaching an author as "Update Astra".
+    #[test]
+    fn the_refusal_is_the_crates_sentence_with_this_tools_subject() {
+        for (top, ours) in [
+            ("kind = \"game-integration\"", KIND_REFUSAL),
+            ("requires = [{ id = \"x\", range = \"^1\" }]", REQUIRES_REFUSAL),
+        ] {
+            let daemon = format!(
+                "{:#}",
+                PluginManifest::from_str(&plugin_with(top)).expect_err("the crate refuses it")
+            );
+            assert!(daemon.contains("this version of Astra"), "{daemon}");
+            assert_eq!(reserved_key_refusal(&plugin_with(top)).as_deref(), Some(ours));
+            assert_eq!(ours.replace("the CLI", "Astra"), daemon, "only the subject may differ");
+        }
+        // The crate's third sentence names no program, so it passes through as is.
+        assert_eq!(
+            reserved_key_refusal(&plugin_with("kind = 5")).as_deref(),
+            Some("`kind` must be a string such as \"plugin\", not integer")
+        );
+        // The crate's own edges: a blank `requires` string is empty, and a
+        // `kind` inside `[plugin]` is not a top-level key at all.
+        assert_eq!(reserved_key_refusal(&plugin_with("requires = \"  \"")), None);
+        assert_eq!(
+            reserved_key_refusal(&plugin_with("").replace("[plugin]\n", "[plugin]\nkind = \"x\"\n")),
+            None
+        );
+    }
+
+    /// **An advanced flag Astra would not read, or should not fold, is said.**
+    /// The UI folds a field only for the boolean `true`; a `required` field
+    /// folded is a setting the user cannot find. A plain advanced field, and
+    /// `false`, are ordinary and say nothing.
+    #[test]
+    fn check_names_an_advanced_flag_astra_would_not_read_or_should_not_fold() {
+        let warnings_for = |schema: &str| {
+            let manifest = format!("{}\n[config]\nschema = '''{schema}'''\n", plugin_with(""));
+            let (parsed, report) = report_for(&manifest);
+            parsed.expect("the manifest parses");
+            report.warnings
+        };
+        let advanced_warnings = |schema: &str| -> Vec<String> {
+            warnings_for(schema)
+                .into_iter()
+                .filter(|w| w.contains(ADVANCED_KEYWORD))
+                .collect()
+        };
+
+        assert_eq!(
+            advanced_warnings(
+                r#"{"type": "object", "properties": {
+                    "key": {"type": "string"},
+                    "ttl": {"type": "integer", "x-astra-advanced": true},
+                    "debug": {"type": "boolean", "x-astra-advanced": false}}}"#
+            ),
+            Vec::<String>::new()
+        );
+
+        let quoted = advanced_warnings(
+            r#"{"type": "object", "properties": {"ttl": {"type": "integer", "x-astra-advanced": "true"}}}"#,
+        );
+        assert_eq!(quoted.len(), 1, "{quoted:?}");
+        assert!(
+            quoted[0].contains("\"ttl\" has \"x-astra-advanced\": \"true\""),
+            "{}",
+            quoted[0]
+        );
+        assert!(
+            quoted[0].contains("only for the boolean true"),
+            "{}",
+            quoted[0]
+        );
+
+        let hidden = advanced_warnings(
+            r#"{"type": "object", "required": ["api_key"], "properties": {
+                "api_key": {"type": "string", "x-astra-advanced": true}}}"#,
+        );
+        assert_eq!(hidden.len(), 1, "{hidden:?}");
+        assert!(
+            hidden[0].contains("\"api_key\" is required"),
+            "{}",
+            hidden[0]
+        );
+    }
+
+    /// **What every plugin today is still passes**: no `kind`, `kind =
+    /// "plugin"`, and each empty spelling of `requires`. Through `errors_only`
+    /// (what `build` calls) and `check` both.
+    #[test]
+    fn check_passes_kind_plugin_absent_kind_and_an_empty_requires() {
+        for top in [
+            "",
+            "kind = \"plugin\"",
+            "requires = []",
+            "requires = {}",
+            "requires = \"\"",
+            "kind = \"plugin\"\nrequires = []",
+        ] {
+            let dir = dir_with("check-pass", &plugin_with(top));
+            assert_eq!(
+                errors_only(&dir).expect("errors_only ran"),
+                Vec::<String>::new(),
+                "{top:?} is a plugin as every plugin today is one"
+            );
+            assert_eq!(check_verdict(&dir, false, Gate::Check), Verdict::Pass, "{top:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    // ── the CI half of `check`: whose workflow it is decides what it costs ──
+
+    /// `check --strict` as `dev` runs it, over a plugin whose workflows
+    /// directory holds exactly `files`.
+    fn ci_check(tag: &str, files: &[(&str, String)]) -> (std::path::PathBuf, Vec<String>, Vec<String>) {
+        let dir = plugin_dir(tag, "dice-roller");
+        let wf = dir.join(".github/workflows");
+        std::fs::create_dir_all(&wf).unwrap();
+        for (name, text) in files {
+            std::fs::write(wf.join(name), text).unwrap();
+        }
+        let (mut warnings, mut notes) = (Vec::new(), Vec::new());
+        check_release_workflow(&dir, false, &mut warnings, &mut notes);
+        (dir, warnings, notes)
+    }
+
+    fn init_ci_default(dir: &Path) {
+        init_ci::run(init_ci::InitCiOptions {
+            path: &dir.to_string_lossy(),
+            workflow_ref: None,
+            linux_packages: None,
+            offline: false,
+            binding: None,
+            agent_key: false,
+            reusable: false,
+        })
+        .unwrap();
+    }
+
+    /// What `init-ci` now writes must not make the author's own `check
+    /// --strict` — and so `astra-plugin dev`, which runs it on every start —
+    /// fail: it calls no reusable workflow, and that used to be a warning.
+    #[test]
+    fn the_workflow_init_ci_writes_passes_check_strict() {
+        let dir = plugin_dir("ci-default", "dice-roller");
+        init_ci_default(&dir);
+        assert!(dir.join(".github/workflows/release.yml").exists());
+        let (mut warnings, mut notes) = (Vec::new(), Vec::new());
+        check_release_workflow(&dir, false, &mut warnings, &mut notes);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(notes.is_empty(), "an author-owned file as written is clean: {notes:?}");
+        assert_eq!(check_verdict(&dir, true, Gate::Check), Verdict::Pass);
+        assert_eq!(check_verdict(&dir, true, Gate::Dev), Verdict::Pass);
+    }
+
+    #[test]
+    fn someone_elses_workflow_is_a_note_not_a_failure() {
+        let (dir, warnings, notes) =
+            ci_check("ci-foreign", &[("ci.yml", "name: CI\non: push\njobs: {}\n".into())]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("release with your own CI or by hand"), "{notes:?}");
+        assert_eq!(check_verdict(&dir, true, Gate::Check), Verdict::Pass);
+    }
+
+    /// The two edits that would make a tag release nothing are still said, as
+    /// notes: the file is the author's, and `--strict` is not theirs to fail.
+    #[test]
+    fn an_edit_that_starts_nothing_is_a_note_and_is_not_strict_fatal() {
+        let dir = plugin_dir("ci-edit", "dice-roller");
+        init_ci_default(&dir);
+        let file = dir.join(".github/workflows/release.yml");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace("tags: [\"v*\"]", "tags: [\"zzz*\"]")).unwrap();
+        let (mut warnings, mut notes) = (Vec::new(), Vec::new());
+        check_release_workflow(&dir, false, &mut warnings, &mut notes);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(notes.iter().any(|n| n.contains("no `tags:` pattern (zzz*) can match")), "{notes:?}");
+        assert_eq!(check_verdict(&dir, true, Gate::Check), Verdict::Pass);
+
+        let wrong_dir = text.replace("PLUGIN_DIR: \".\"", "PLUGIN_DIR: \"elsewhere\"");
+        std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
+        std::fs::write(&file, wrong_dir).unwrap();
+        let (mut warnings, mut notes) = (Vec::new(), Vec::new());
+        check_release_workflow(&dir, false, &mut warnings, &mut notes);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(notes.iter().any(|n| n.contains("does not point at this plugin")), "{notes:?}");
+    }
+
+    /// The reusable caller keeps every one of its lints and stays strict-fatal:
+    /// the change above is about files of the author's own, not about weakening
+    /// what protects a pin.
+    #[test]
+    fn a_reusable_caller_is_still_linted_hard() {
+        let sha = "4f1a9c2e6b8d3057af21e94c7b0d6a58e3c1f902";
+        let pin = |sha: &str| init_ci::Pin {
+            sha: sha.to_string(),
+            source: init_ci::PinSource::Explicit,
+            label: "--ref".to_string(),
+        };
+        let good = init_ci::render(&pin(sha), ".", "", "v", None);
+        let (dir, warnings, _) = ci_check("ci-reusable-good", &[("release.yml", good.clone())]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(check_verdict(&dir, true, Gate::Check), Verdict::Pass);
+
+        let movable = good.replace(&format!("@{sha}"), "@v1");
+        let (dir, warnings, _) = ci_check("ci-reusable-movable", &[("release.yml", movable)]);
+        assert!(warnings.iter().any(|w| w.contains("movable ref")), "{warnings:?}");
+        assert_eq!(check_verdict(&dir, true, Gate::Check), Verdict::Fail);
+
+        let no_perm = good.replace("  attestations: write   # store the build attestation on GitHub\n", "");
+        assert_ne!(no_perm, good, "the fixture line moved");
+        let (_, warnings, _) = ci_check("ci-reusable-perm", &[("release.yml", no_perm)]);
+        assert!(warnings.iter().any(|w| w.contains("missing `attestations: write`")), "{warnings:?}");
+    }
+}
+
+/// What the reserved-key tests across the CLI share: the two sentences in this
+/// tool's voice, and the manifests that must and must not produce them.
+#[cfg(test)]
+pub(crate) mod reserved_key_fixtures {
+    use std::path::PathBuf;
+
+    /// The crate's `kind` sentence with the subject changed and nothing else.
+    /// Exact on purpose: a `contains("game-integration")` would stay green if
+    /// the crate reworded its sentence and this CLI went back to telling an
+    /// author to update Astra, which is not the program refusing them.
+    pub const KIND_REFUSAL: &str = "this item is a game-integration; this version of the CLI \
+                                    installs plugins only. Update the CLI to install it.";
+
+    /// The crate's `requires` sentence, likewise.
+    pub const REQUIRES_REFUSAL: &str = "this item requires other items, and this version of the \
+                                        CLI cannot install dependencies. Update the CLI to \
+                                        install it.";
+
+    /// A plugin `build` packs cleanly (no language, so no build step; its entry
+    /// file exists), with `top` written before the first table — where a
+    /// top-level key has to go.
+    pub fn plugin_with(top: &str) -> String {
+        format!(
+            "{top}\n[plugin]\nid = \"chess\"\nname = \"Chess\"\nversion = \"0.1.0\"\n\
+             description = \"Plays chess against a local bot\"\n\n\
+             [entry]\ncommand = \"./chess\"\n\n[capabilities]\ntools = true\n"
+        )
+    }
+
+    /// A future item that is not a plugin at all: the game integration's own
+    /// `astra-item.toml` (astra-bepinex `docs/GAME-INTEGRATIONS.md` §4, the
+    /// manifest crate's test of the same name). No `[plugin]`, no `[entry]`, so
+    /// nothing that reads it as a plugin gets as far as a plugin's rules.
+    pub const FUTURE_ITEM: &str = "id = \"astra.peak\"\nkind = \"game-integration\"\n\
+                                   version = \"1.0.0\"\n\
+                                   requires = [{ id = \"astra.unity-foundation\", range = \">=1.2, <2\" }]\n\
+                                   [target]\nruntime = \"unity-mono\"\nloader = \"bepinex5\"\n";
+
+    /// A fresh directory holding `manifest` as `plugin.toml`, plus the entry
+    /// file `plugin_with` names.
+    pub fn dir_with(tag: &str, manifest: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "astra-reserved-key-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("plugin.toml"), manifest).unwrap();
+        std::fs::write(dir.join("chess"), b"#!/bin/sh\nexit 0\n").unwrap();
+        dir
     }
 }

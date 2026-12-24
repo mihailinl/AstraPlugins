@@ -47,11 +47,11 @@ que uno que admita que no la tiene.
 
 ## Dos cosas que son ciertas hoy y no se van a suavizar
 
-### La cadena de confianza está especificada, implementada, y a un eslabón de distancia en la retirada
+### La cadena de confianza está especificada, implementada, y anclada de extremo a extremo
 
 Las claves raíz existen, la delegación por debajo de ellas también, y
-también **la firma del propio catálogo**. Lo que la máquina de un usuario
-todavía no recibe es una lista de retirada firmada. En concreto
+también **la firma del propio catálogo**, y la lista de retirada que sirve
+Pages también está firmada. En concreto
 ([`spec/registry-index.md` §0.1](../spec/registry-index.md)):
 
 - el `root.json` del registro lleva `"status": "provisioned"` y dos claves
@@ -72,14 +72,15 @@ todavía no recibe es una lista de retirada firmada. En concreto
   despliega en Pages, así que una compilación por defecto tiene una firma de
   catálogo que comprobar. Las copias confirmadas en `main` del registro
   siguen llevando `"signatures": []`, a propósito, y ningún cliente las lee;
-- **pero Pages todavía sirve la lista de retirada sin firmar** hasta que el
-  registro active allí la firmada, y porque las listas de retirada se
-  verifican de forma estricta, una sin firmar se rechaza, así que **la
-  aplicación de revocaciones todavía no está activa**.
+- **y la lista de retirada que sirve Pages está firmada**, desde el commit de
+  astra-registry `654b942` (2026-10-05). Una compilación por defecto aplica
+  las retiradas desde su primera obtención de una lista con firma válida, y a
+  partir de entonces rechaza instalaciones nuevas mientras la lista que tiene
+  sea de hace más de 7 días
+  ([`spec/registry-index.md` §5.5](../spec/registry-index.md)).
 
 Nada aquí es una promesa sobre una garantía que no tengas hoy. La firma del
-catálogo ya tiene peso para un usuario; la retirada lo tendrá cuando la
-lista firmada esté en Pages.
+catálogo y la lista de retirada ya tienen peso para un usuario.
 
 ### Una clave de firma local no otorga ninguna confianza
 
@@ -121,7 +122,7 @@ ninguna que pueda filtrarse.
 ## Qué hace la puerta de permisos
 
 El daemon aplica `[permissions]` en un solo lugar: `require_permission`, en
-seis de las diez RPC de `PluginHostService`. Las otras cuatro — `Register`,
+doce de las dieciséis RPC de `PluginHostService`. Las otras cuatro — `Register`,
 `GetPluginSelfConfig`, `PluginLog` y `GetDaemonInfo` — están **siempre
 permitidas** y no ejecutan ninguna comprobación de permisos; son `(…, None)`
 en la tabla `HOST_RPC_PERMISSIONS` del daemon, y no hay ninguna llamada a
@@ -157,11 +158,21 @@ sus propios permisos editando su propio `plugin.toml` entre reinicios, hasta
 todo el vocabulario. Esa es una razón más por la que el modo desarrollador es
 una herramienta de desarrollo y no una vía de instalación.
 
-Cinco permisos son de alto riesgo y cada uno recibe su propia casilla de
+Ocho permisos son de alto riesgo y cada uno recibe su propia casilla de
 consentimiento: `send_chat_message`, `push_to_ui`, `set_theme_contribution`,
-`dom_access`, `client`. `dom_access` recibe una segunda pantalla. Detalles,
+`dom_access`, `client`, `speak`, `receive_attachments`, `propose_commands`. `dom_access` recibe una segunda pantalla. Detalles,
 incluyendo cómo escribir un `reason` que valga la pena leer:
 [permisos](../3-reference/permissions.md).
+
+Un script `dom_access` también puede ejecutarse como **de confianza**: Astra
+entonces no pregunta a la persona en un diálogo del sistema por cada acción de la
+página. Solo lo obtiene una versión instalada desde el Registro, de un editor
+`verified` o `astra_team` y marcada como revisada por los moderadores, y solo
+mientras los archivos de `ui/` que carga la ventana sean byte a byte los
+revisados. Si la ventana carga un archivo de `ui/` cambiado, no listado o
+ilegible, pregunta antes de las acciones privilegiadas hasta que se recargue la
+página. Un archivo que la página nunca pide no cambia nada, y un archivo que
+falta es solo un 404.
 
 ## La procedencia de un plugin determina su techo
 
@@ -169,13 +180,9 @@ incluyendo cómo escribir un `reason` que valga la pena leer:
 |---|---|---|
 | **1 · Registro** | instalado desde la tienda, verificado | todo lo que pidió, sujeto a consentimiento. Sin anulación ante un fallo de verificación |
 | **2 · Archivo local** | un `.astraplugin` importado a mano | `send_chat_message`, `set_theme_contribution`, `dom_access` y `client` se **rechazan de plano, no solo se advierten** |
-| **3 · Sideload** | un directorio fuente, modo desarrollador activado | **sin techo** — y nunca arranca automáticamente |
+| **3 · Sideload** | un directorio fuente, modo desarrollador activado | **sin límite** — Restaura la activación guardada si el modo desarrollador está activo y el daemon autoriza la misma fuente. Un estado ausente o ilegible permanece desactivado. |
 
-El nivel 3 no tiene límite a propósito: es el bucle de creación para plugins
-de UI, y limitarlo haría que `dom_access` fuera indesarrollable. También está
-bloqueado detrás de un ajuste explícito, nunca arranca solo tras un reinicio,
-y está [documentado como herramienta de desarrollo](../5-publish/sideload.md)
-en lugar de como una forma de instalar cosas.
+El nivel 3 no tiene límite para desarrollar UI: limitarlo haría imposible desarrollar `dom_access`. Para reanudar tras reiniciar requiere modo desarrollador, una fuente autorizada por el daemon y una activación guardada. Está [documentado como herramienta de desarrollo](../5-publish/sideload.md).
 
 Cuatro estados no obtienen **nada**, diga lo que diga el manifiesto:
 `Untrusted`, `TamperDetected`, `Revoked`, y un plugin `Verified` cuyo
@@ -192,7 +199,7 @@ Nombrado, en lugar de dejarlo para que el lector lo descubra:
 | Un plugin lee tus archivos, tus claves, tu red | **Sin defensa.** No existe aislamiento — Fase 7 |
 | Un plugin lee `daemon.token` y se registra como cliente | **Sin defensa.** Mismo motivo |
 | Un registro malicioso o comprometido sirve bytes distintos | Defendido *por diseño* — el índice contrafirma un digest y el daemon vuelve a calcular el hash — y las raíces están aprovisionadas (`registry/v1/root.json`, las mismas dos claves compiladas en el daemon). Desde el 2026-09-20 el catálogo que reciben los clientes está firmado bajo ellas |
-| Una versión retirada ya instalada | Especificado; no aplicado hoy, porque Pages todavía sirve una lista de retirada sin firmar y una lista sin firmar se rechaza |
+| Una versión retirada ya instalada | **Defendido.** La lista de retirada que sirve Pages está firmada, y una compilación por defecto la aplica desde su primera obtención de una lista con firma válida |
 | Otro proceso local que llama al servidor de capabilities de tu plugin | **Defendido.** El daemon presenta el token de arranque en cada llamada y fija `ASTRA_PLUGIN_CAPABILITY_AUTH=require`, de modo que el SDK rechaza una llamada sin él. Bajo un daemon demasiado antiguo para enviar la cabecera, el SDK se queda en `warn` — un token incorrecto se rechaza, uno ausente se acepta — porque no hay otra cosa que pueda hacer |
 | Un plugin edita su propio manifiesto para ampliar sus permisos | **Defendido en los niveles 1 y 2** — las concesiones vienen de un registro de confianza que posee el daemon, no del manifiesto. **Sin defensa en el nivel 3**: para un directorio en sideload el manifiesto *es* la concesión y no tiene techo, así que puede adquirir cada permiso del vocabulario editando su propio archivo |
 | Un marcador de sideload plantado a mano | Defendido. El daemon rechaza un marcador que no escribió él mismo |

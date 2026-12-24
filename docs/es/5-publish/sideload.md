@@ -9,10 +9,8 @@
 > explícita, y esa activación baja el listón para **cada** plugin de la
 > máquina, no solo el tuyo.
 >
-> Los usuarios instalan desde dentro de Astra. Los autores publican con
-> [`init-ci` y una etiqueta](release-with-ci.md) y luego
-> [consiguen el listado una vez](get-listed.md) —
-> [todo el recorrido en una página](../publishing.md).
+> Los usuarios instalan desde dentro de Astra. Para publicar, consulta
+> [Publicar un plugin](../publishing.md).
 >
 > Decirle a alguien que clone tu repositorio y lo cargue por sideload no
 > es publicar. Le pide que ejecute código sin firmar como él mismo, y
@@ -97,7 +95,7 @@ legibles por máquina de lo que hace.
 | **Firma** | ninguna. Nada responde por el código |
 | **Privilegios** | toda tu cuenta de usuario. No hay sandbox — [la Fase 7 no existe](../1-orientation/security.md) |
 | **Radio de impacto del interruptor** | `allow_unsigned_plugins` se aplica a cada plugin de la máquina, incluidos los archivos sin firmar que importes después |
-| **Auto-arranque** | **nunca.** El modo desarrollador es obligatorio en el momento de la carga, y un reinicio deja un plugin en sideload detenido hasta que lo arranques de nuevo |
+| **Auto-arranque** | Restaura la activación guardada si el modo desarrollador está activo y el daemon autoriza la misma fuente. Un estado ausente o ilegible permanece desactivado. |
 | **Techo de permisos** | **ninguno** — ver abajo |
 | **Procedencia mostrada al usuario** | nivel `sideloaded` — "cargado desde una carpeta" — en el panel de procedencia |
 
@@ -110,10 +108,7 @@ para plugins de UI, y `dom_access` es exactamente lo que necesitan
 `companion`, `doom` y `bad-apple`. Limitar el nivel 3 los haría
 indesarrollables.
 
-El intercambio es que el nivel 3 está bloqueado detrás de un ajuste
-explícito, nunca arranca automáticamente, y es un directorio al que tú
-mismo apuntaste — tres hechos que el nivel 2 (un archivo que llegó de
-algún sitio) no puede reclamar.
+El nivel 3 requiere el modo desarrollador y un directorio fuente autorizado explícitamente. Astra recuerda la activación o desactivación tras reiniciar; autorizar la fuente por sí solo no activa el plugin.
 
 El plan también pide una insignia permanente, no descartable, de
 "DEVELOPER — unverified code from a local directory" en la tarjeta del
@@ -142,13 +137,8 @@ reemplazo es una línea: `astra-plugin dev`.
 
 ## Cuando termines de desarrollar
 
-Nada en esta vía produce algo que otra persona pueda instalar. Para
-distribuirlo:
-
-1. [`astra-plugin init-ci`](release-with-ci.md), luego una etiqueta — la
-   CI lo compila y lo certifica;
-2. [`astra-plugin publish`](get-listed.md) — una vez, para siempre;
-3. los usuarios lo instalan desde dentro de Astra, con el digest fijado.
+Nada de este camino produce algo que otra persona pueda instalar. Para
+distribuirlo, consulta [Publicar un plugin](../publishing.md).
 
 Volver a desactivar `allow_unsigned_plugins` cuando no estés
 desarrollando vale los dos clics.

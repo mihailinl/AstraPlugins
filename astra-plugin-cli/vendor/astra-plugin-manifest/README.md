@@ -58,7 +58,7 @@ door stays open: if the CLI is ever published to crates.io it will need a
 published dependency anyway, and at that point the vendored copy becomes a
 `version = "…"` line and `check-manifest-crate.sh` is deleted.
 
-**Direction of the copy is one-way.** `Astra/astra-rs/astra-plugin-manifest` is
+**Direction of the copy is one-way.** `Astra/astra-plugin-manifest` is
 the source. Edit it there; run the sync; never the reverse.
 
 ## The one intentional difference between the copies
@@ -89,6 +89,7 @@ still a CI failure.
 | File | Holds |
 |---|---|
 | `src/manifest.rs` | `PluginManifest` and its sections; `validate()`, the `plugin.id`-as-path-component rules, `min_astra_version` |
+| `src/game_key.rs` | `GameKeySpelling`: the one grammar of a game's key (Steam appid, `local-…`, `epic-…`, `gog-…`), shared with the daemon; `[plugin] target` is checked against it |
 | `src/capabilities.rs` | `[capabilities]`, the capability vocabulary, and the rename table behind the error messages |
 | `src/platform.rs` | `[platform]`, `current_platform()`, and the single `(os, arch) → registry artifact key` mapping |
 

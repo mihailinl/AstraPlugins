@@ -5,16 +5,12 @@
 **Avanzado, y te cuesta cuatro permisos.** Esta página describe importar un
 paquete que llegó fuera del registro — te lo envió un colega, lo compilaste
 tú mismo, un release aún no está listado. No es así como se instalan los
-plugins; [esa es la tienda](get-listed.md), donde el artefacto se fija por
+plugins; [esa es la tienda](../publishing.md), donde el artefacto se fija por
 digest y los fallos de verificación son bloqueos duros.
 
-> **Entregarle a alguien este archivo no es publicar tu plugin.** Un
-> paquete que compilaste y enviaste no lleva attestation de compilación ni
-> registro en el registry, así que se instala en un nivel reducido en la
-> única máquina a la que lo enviaste y no llega a nadie más. Publicar es
-> un release etiquetado que la CI compila y certifica, más una única
-> solicitud de listado —
-> [todo el recorrido en una página](../publishing.md).
+> **Entregarle a alguien este archivo no es publicar tu plugin.** Llega a la
+> única máquina a la que lo enviaste, en un nivel reducido, y a nadie más.
+> Consulta [Publicar un plugin](../publishing.md).
 
 ## Qué es
 
@@ -91,7 +87,7 @@ que muestra la vía de la tienda antes de que te comprometas a nada.
 |---|---|---|
 | Bytes contrafirmados por el registro | sí | no |
 | Autor fijado, así que una actualización desde otro repositorio se rechaza | sí | no |
-| La retirada (revocación) te alcanza | sí (una vez anclada la cadena) | no |
+| La retirada (revocación) te alcanza | sí | no |
 | Actualizaciones | automáticas, con revisión de cambio de permisos | encuentras tú mismo el siguiente archivo |
 | Permisos de alto riesgo | disponibles, con consentimiento | **cuatro se rechazan** |
 | Fallo de verificación | bloqueo duro, sin anulación | las comprobaciones del archivo se siguen aplicando |

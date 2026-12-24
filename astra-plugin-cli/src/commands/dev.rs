@@ -41,6 +41,8 @@ pub async fn run(path: &str, daemon_addr: Option<&str>, standalone: bool) -> Res
     }
 
     let manifest_str = std::fs::read_to_string(&manifest_path)?;
+    // Before `plugin.id`, which an item that is not a plugin does not have.
+    crate::commands::validate::refuse_reserved_keys(&manifest_str)?;
     let manifest: toml::Value = toml::from_str(&manifest_str)?;
 
     let plugin_id = manifest
@@ -84,6 +86,9 @@ pub async fn run(path: &str, daemon_addr: Option<&str>, standalone: bool) -> Res
         .await
         .map_err(|s| daemon::explain("Sideloading the plugin", s))?;
     report_status(&status);
+    for line in widgets_hint(&manifest) {
+        println!("{line}");
+    }
 
     let watch_id = if status.id.is_empty() {
         plugin_id.clone()
@@ -158,6 +163,54 @@ fn report_status(status: &daemon::PluginStatus) {
     }
 }
 
+/// Where a plugin's native widgets show while it is being written. Astra draws one only once the
+/// person put it on the bar, so a widget the author never turned on looks like a widget that does
+/// not work; and a tree Astra refuses is explained in the plugin's log, which this loop prints.
+fn widgets_hint(manifest: &toml::Value) -> Vec<String> {
+    let Some(widgets) = manifest.get("native_widgets").and_then(|w| w.as_array()) else {
+        return Vec::new();
+    };
+    let plugin = manifest
+        .get("plugin")
+        .and_then(|p| p.get("name"))
+        .and_then(|n| n.as_str())
+        .unwrap_or_default();
+    let mut lines = Vec::new();
+    let (mut bar, mut island) = (false, false);
+    for widget in widgets {
+        let name = widget
+            .get("name")
+            .and_then(|n| n.as_str())
+            .unwrap_or_default();
+        let formats: Vec<&str> = widget
+            .get("formats")
+            .and_then(|f| f.as_array())
+            .map(|f| f.iter().filter_map(|f| f.as_str()).collect())
+            .unwrap_or_default();
+        bar |= formats.iter().any(|f| f.starts_with("bar."));
+        island |= formats.iter().any(|f| f.starts_with("island."));
+        lines.push(format!(
+            "  Widget: «{name} · {plugin}» ({})",
+            formats.join(", ")
+        ));
+    }
+    let mut places = Vec::new();
+    if bar {
+        places.push("on the bar: Settings → Astra taskbar → On the bar");
+    }
+    if island {
+        places.push("on the island's Home: right-click Home → Add");
+    }
+    if !places.is_empty() {
+        lines.push(format!(
+            "  Astra draws a widget once it is placed {}. \
+             Each reload redraws it there; a tree Astra refuses is explained in the log below.",
+            places.join(", or ")
+        ));
+    }
+    lines
+}
+
 /// Fetch the log tail and print whatever is new since last time.
 ///
 /// `GetPluginLogs` is unary and returns the last N lines of a ring buffer, so
@@ -203,6 +256,8 @@ pub fn fresh_lines<'a>(previous: &[String], current: &'a [String]) -> &'a [Strin
 fn watch_directory(dir: &Path) -> Result<(notify::RecommendedWatcher, mpsc::Receiver<()>)> {
     let (fs_tx, fs_rx) = mpsc::channel::<()>(1);
 
+    let generated_ui = dir.join("ui");
+    let has_frontend = dir.join("frontend/package.json").exists();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(event) = res {
             // Only trigger on file modifications (not metadata changes)
@@ -215,7 +270,8 @@ fn watch_directory(dir: &Path) -> Result<(notify::RecommendedWatcher, mpsc::Rece
                 // Ignore build artifacts — our own rebuild writes into them.
                 let dominated_by_build = event.paths.iter().all(|p| {
                     let s = p.to_string_lossy();
-                    s.contains("target")
+                    (has_frontend && p.starts_with(&generated_ui))
+                        || s.contains("target")
                         || s.contains("node_modules")
                         || s.contains("__pycache__")
                         || s.contains(".venv")
@@ -351,4 +407,71 @@ fn start_plugin(
         .stderr(Stdio::inherit())
         .spawn()
         .with_context(|| format!("Failed to start '{}'", program.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::validate::reserved_key_fixtures::{
+        FUTURE_ITEM, KIND_REFUSAL, dir_with, plugin_with,
+    };
+
+    #[test]
+    fn a_plugin_with_widgets_is_told_where_they_show() {
+        let manifest: toml::Value = toml::from_str(
+            r#"
+[plugin]
+id = "focus"
+name = "Focus"
+
+[[native_widgets]]
+id = "timer"
+name = "Focus timer"
+formats = ["bar.m", "flyout"]
+"#,
+        )
+        .unwrap();
+        let hint = widgets_hint(&manifest);
+        assert_eq!(hint[0], "  Widget: «Focus timer · Focus» (bar.m, flyout)");
+        assert!(hint[1].contains("Settings → Astra taskbar"), "{hint:?}");
+        assert!(!hint[1].contains("island"), "{hint:?}");
+
+        let both: toml::Value = toml::from_str(
+            r#"
+[plugin]
+id = "focus"
+name = "Focus"
+
+[[native_widgets]]
+id = "focus"
+name = "Focus timer"
+formats = ["bar.m", "island.s"]
+"#,
+        )
+        .unwrap();
+        let hint = widgets_hint(&both);
+        assert!(hint[1].contains("Settings → Astra taskbar"), "{hint:?}");
+        assert!(hint[1].contains("island's Home"), "{hint:?}");
+
+        let plain: toml::Value = toml::from_str("[plugin]\nid = \"x\"\nname = \"X\"\n").unwrap();
+        assert!(widgets_hint(&plain).is_empty());
+    }
+
+    /// **`dev` refuses another kind before it builds or asks the daemon
+    /// anything.** An item with no `[plugin]` used to stop at "plugin.id not
+    /// found", which tells its author nothing they can act on.
+    #[tokio::test]
+    async fn dev_refuses_another_kind_before_touching_the_daemon() {
+        for (tag, manifest) in [
+            ("dev-kind", plugin_with("kind = \"game-integration\"")),
+            ("dev-item", FUTURE_ITEM.to_string()),
+        ] {
+            let dir = dir_with(tag, &manifest);
+            let got = run(dir.to_str().unwrap(), Some("127.0.0.1:9"), false).await;
+            let _ = std::fs::remove_dir_all(&dir);
+            let err = got.expect_err("the reserved keys refuse this manifest; dev must stop");
+            assert_eq!(format!("{err:#}"), KIND_REFUSAL, "{tag}");
+            assert_eq!(crate::output::code_for(&err), 1, "{tag}: {err:#}");
+        }
+    }
 }

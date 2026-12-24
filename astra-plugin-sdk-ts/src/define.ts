@@ -42,6 +42,7 @@
  */
 
 import { Plugin } from "./plugin.js";
+import type { NativeWidgetPublisher, WidgetAction } from "./native-widget.js";
 import type { PluginContext } from "./context.js";
 import type { DaemonClient } from "./daemon-client.js";
 import type { AnyObjectSchema, Infer } from "./schema.js";
@@ -50,7 +51,7 @@ import type {
   ActionTypeDef,
   AiChunk,
   AiCompleteRequest,
-  AiModelInfo,
+  AiModelList,
   AudioChunk,
   AudioData,
   FieldDef,
@@ -61,8 +62,25 @@ import type {
   ToolResult,
   TriggerTypeDef,
   UiContribution,
+  WidgetContext,
   VoiceInfo,
+  WebSearchHit,
+  WebSearchRequest,
+  WebSearchResponse,
+  ImageModelList,
+  ImageRequest,
+  ImageResponse,
 } from "./types.js";
+import type {
+  MusicControlRequest,
+  MusicItem,
+  MusicPlayRequest,
+  MusicPlayed,
+  MusicPublisher,
+  MusicQueue,
+  MusicQueueRequest,
+  MusicSearchRequest,
+} from "./music.js";
 
 /** What a tool handler may return. Anything but a `ToolResult` is serialized. */
 export type ToolOutcome = string | ToolResult | unknown;
@@ -73,6 +91,14 @@ export interface ToolSpec<S extends AnyObjectSchema> {
   description: string;
   /** The parameters, as an `s.object`. Omit for a tool that takes none. */
   input?: S;
+  /**
+   * This tool wants the pictures the person attached to the message a call
+   * answers; `run` reads them as `ctx.attachments`. Needs the
+   * `receive_attachments` permission, and an Astra built with the
+   * `plugin-provider-slots` build feature (in no release yet). Absent =
+   * `false`.
+   */
+  wantsAttachments?: boolean;
   run(args: Infer<S>, ctx: PluginContext): ToolOutcome | Promise<ToolOutcome>;
 }
 
@@ -80,6 +106,7 @@ export interface ToolSpec<S extends AnyObjectSchema> {
 export interface ToolEntry {
   description: string;
   input?: AnyObjectSchema;
+  wantsAttachments?: boolean;
   run(args: never, ctx: PluginContext): ToolOutcome | Promise<ToolOutcome>;
 }
 
@@ -168,20 +195,89 @@ export interface SttDefinition {
   loadState?(ctx: PluginContext): SttLoadStatus | Promise<SttLoadStatus>;
 }
 
+/** The `native_widgets` capability — see `native-widget.ts`. */
+export interface NativeWidgetsDefinition {
+  /** What you draw through: `publisher.publish(widgets)`, the WHOLE set whenever it changes. */
+  publisher?: NativeWidgetPublisher;
+  /**
+   * A click (no `value`) or a wheel turn (`value`: notches, + up) on one of your
+   * widgets, with the `onClick` / `onWheel` name its tree gave.
+   */
+  action?(action: WidgetAction, ctx: PluginContext): void | Promise<void>;
+}
+
+/** The `music_provider` capability — see `music.ts`. */
+export interface MusicDefinition {
+  /** What you report through: `publisher.publish(services, sessions)`. */
+  publisher?: MusicPublisher;
+  control(req: MusicControlRequest, ctx: PluginContext): void | Promise<void>;
+  getQueue?(req: MusicQueueRequest, ctx: PluginContext): MusicQueue | MusicItem[] | Promise<MusicQueue | MusicItem[]>;
+  search?(req: MusicSearchRequest, ctx: PluginContext): MusicItem[] | Promise<MusicItem[]>;
+  play?(
+    req: MusicPlayRequest,
+    ctx: PluginContext
+  ): MusicPlayed | MusicItem | null | Promise<MusicPlayed | MusicItem | null>;
+}
+
+/**
+ * The `image_provider` capability: draw ONE picture per call for the
+ * assistant's `generate_image` tool (in a daemon built with
+ * `plugin-provider-slots`). See `Plugin.imageGenerate`.
+ */
+export interface ImageDefinition {
+  /**
+   * Return `ImageGeneration.drawn(bytes)` (or the bytes), or
+   * `ImageGeneration.refuse(code, message)` for a refusal you mean; a throw
+   * reports the plugin as failing.
+   */
+  generate(
+    req: ImageRequest,
+    ctx: PluginContext
+  ): ImageResponse | Buffer | Uint8Array | Promise<ImageResponse | Buffer | Uint8Array>;
+  /**
+   * The image models Astra's picker offers — a list, or a function of the
+   * context that builds one. Optional: without it the hook answers
+   * UNIMPLEMENTED ("no list"), and the daemon never sends a picture to edit.
+   * A model marked `acceptsInputImages` is the only kind that receives one.
+   */
+  models?: ImageModelList | ((ctx: PluginContext) => ImageModelList | Promise<ImageModelList>);
+}
+
 export interface AiDefinition {
   complete(req: AiCompleteRequest, ctx: PluginContext): AsyncIterable<AiChunk | string>;
-  /** @deprecated The daemon never asks; see `Plugin.aiGetModels`. */
-  models?: { models: AiModelInfo[]; defaultModel: string };
+  /**
+   * The models Astra's model picker offers, and how each wants to be driven
+   * (`hints`, else `providerHints`) — a list, or a function of the context that
+   * builds one (fetching it from your service, say). Astra asks when the plugin
+   * starts and whenever the AI page refreshes; see `Plugin.aiGetModels`.
+   */
+  models?: AiModelList | ((ctx: PluginContext) => AiModelList | Promise<AiModelList>);
+  /**
+   * `complete` reads `req.maxTokens === 0` as "use my provider's default limit"
+   * and leaves the field out upstream. Set it only once it does: then a request
+   * for which the person set no limit arrives with `maxTokens` 0 instead of
+   * 4096. See `Plugin.aiMaxTokensZeroIsDefault`.
+   */
+  maxTokensZeroIsDefault?: boolean;
 }
 
 export interface UiDefinition {
   contributions: UiContribution[] | ((ctx: PluginContext) => UiContribution[] | Promise<UiContribution[]>);
+  /** Instance-aware handlers; falls back to onCall when the method is absent. */
+  onWidgetCall?: Record<string, (params: unknown, widget: WidgetContext | undefined, ctx: PluginContext) => ToolOutcome | Promise<ToolOutcome>>;
   /** `CallFromUi` handlers, keyed by the method name the iframe sends. */
   onCall?: Record<string, (params: unknown, ctx: PluginContext) => ToolOutcome | Promise<ToolOutcome>>;
 }
 
 export interface EventsDefinition {
-  /** Daemon event types to subscribe to. Gated by the `subscribe_events` permission. */
+  /**
+   * Daemon event types to subscribe to. Gated by the `subscribe_events` permission.
+   *
+   * Each subscription, and each reconnect, opens with a snapshot of what is true
+   * now: `lock_state_changed`, then `state_changed` with `previous === current`
+   * (not a transition). A type you do not list is not in the snapshot either.
+   * From Astra 0.2.9; on 0.2.8 the stream starts silent — wait for events.
+   */
   subscribe?: string[];
   /** Display-only source hint. */
   sourceId?: string;
@@ -207,6 +303,34 @@ export interface PluginDefinition {
   tts?: TtsDefinition;
   stt?: SttDefinition;
   ai?: AiDefinition;
+  /**
+   * Answer one web search — the whole of the `web_search` capability. Return
+   * hits, or `WebSearch.refuse(code, message)` for a refusal you mean; a throw
+   * reports the plugin as failing.
+   */
+  webSearch?(
+    req: WebSearchRequest,
+    ctx: PluginContext
+  ): WebSearchResponse | WebSearchHit[] | Promise<WebSearchResponse | WebSearchHit[]>;
+  /**
+   * The `image_provider` capability: `generate` draws one picture, `models`
+   * (optional) lists the image models and which of them edit pictures.
+   */
+  image?: ImageDefinition;
+  /**
+   * The `music_provider` capability. `publisher` is what you report through
+   * (`publisher.publish(services, sessions)`); `control` is required, the
+   * other three optional. `throw new MusicRefusal(code, message)` is a refusal
+   * you mean; any other throw reports the plugin as failing.
+   */
+  music?: MusicDefinition;
+  /**
+   * The `native_widgets` capability: widgets Astra draws on its taskbar and
+   * island from the trees you publish (`[[native_widgets]]` in plugin.toml
+   * lists them). `publisher` is what you draw through; `action` (optional)
+   * receives clicks and wheel turns.
+   */
+  nativeWidgets?: NativeWidgetsDefinition;
   ui?: UiDefinition;
   events?: EventsDefinition;
   /** Declare the `client` capability and get a `DaemonClient` when it is ready. */
@@ -258,7 +382,7 @@ async function resolve<T>(
  * methods, and only when the definition supplies them. `Plugin.overrides()`
  * compares against `Plugin.prototype`, so an unconditional subclass method
  * would make every definition claim streaming STT and the `ai_provider`
- * capability — which is how a class-based wrapper quietly breaks the two
+ * (or `web_search`) capability — which is how a class-based wrapper quietly breaks the two
  * routing decisions that depend on that answer.
  */
 class DefinedPlugin extends Plugin {
@@ -312,6 +436,46 @@ class DefinedPlugin extends Plugin {
       const fn = def.ai.complete;
       (this as Plugin).aiComplete = (req) => fn(req, ctx());
     }
+    if (def.webSearch) {
+      const fn = def.webSearch;
+      (this as Plugin).webSearch = async (req) => await fn(req, ctx());
+    }
+    if (def.image) {
+      const image = def.image;
+      (this as Plugin).imageGenerate = async (req) => await image.generate(req, ctx());
+      // Only a definition that lists models answers the hook: without one it
+      // stays UNIMPLEMENTED, the daemon's "no list".
+      if (image.models !== undefined) {
+        const models = image.models;
+        (this as Plugin).imageGetModels = async () =>
+          await resolve(models, ctx(), { models: [], defaultModel: "" });
+      }
+    }
+    if (def.nativeWidgets) {
+      const widgets = def.nativeWidgets;
+      if (widgets.publisher) (this as Plugin).nativeWidgets = widgets.publisher;
+      if (widgets.action) {
+        const fn = widgets.action;
+        (this as Plugin).nativeWidgetAction = async (action) => await fn(action, ctx());
+      }
+    }
+    if (def.music) {
+      const music = def.music;
+      if (music.publisher) (this as Plugin).music = music.publisher;
+      (this as Plugin).musicControl = async (req) => await music.control(req, ctx());
+      if (music.getQueue) {
+        const fn = music.getQueue;
+        (this as Plugin).musicGetQueue = async (req) => await fn(req, ctx());
+      }
+      if (music.search) {
+        const fn = music.search;
+        (this as Plugin).musicSearch = async (req) => await fn(req, ctx());
+      }
+      if (music.play) {
+        const fn = music.play;
+        (this as Plugin).musicPlay = async (req) => await fn(req, ctx());
+      }
+    }
   }
 
   // ── tools ──
@@ -323,6 +487,7 @@ class DefinedPlugin extends Plugin {
       // A tool with no declared input still needs an object root: the daemon
       // and every model provider reject a bare `{}` schema-less parameter list.
       parametersJson: (spec.input?.toJsonString() ?? '{"type":"object","properties":{}}'),
+      wantsAttachments: spec.wantsAttachments === true,
     }));
   }
 
@@ -396,8 +561,12 @@ class DefinedPlugin extends Plugin {
     return await resolve(this.def.stt?.configFields, this.ctx(), []);
   }
 
-  override async aiGetModels(): Promise<{ models: AiModelInfo[]; defaultModel: string }> {
-    return this.def.ai?.models ?? { models: [], defaultModel: "" };
+  override aiMaxTokensZeroIsDefault(): boolean {
+    return this.def.ai?.maxTokensZeroIsDefault === true;
+  }
+
+  override async aiGetModels(): Promise<AiModelList> {
+    return await resolve(this.def.ai?.models, this.ctx(), { models: [], defaultModel: "" });
   }
 
   // ── ui ──
@@ -411,6 +580,13 @@ class DefinedPlugin extends Plugin {
     if (!handler) return { error: `No UI call handler for method: ${method}` };
     const params = paramsJson && paramsJson.trim() ? JSON.parse(paramsJson) : {};
     return await handler(params, this.ctx());
+  }
+
+  override async handleWidgetUiCall(method: string, paramsJson: string, widget?: WidgetContext): Promise<unknown> {
+    const handler = this.def.ui?.onWidgetCall?.[method];
+    if (!handler) return this.handleUiCall(method, paramsJson);
+    const params = paramsJson && paramsJson.trim() ? JSON.parse(paramsJson) : {};
+    return handler(params, widget, this.ctx());
   }
 
   // ── events ──

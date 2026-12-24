@@ -16,20 +16,20 @@ Full docs: [`docs/en/README.md`](docs/en/README.md).
 
 ## 1 · Install the CLI
 
-`astra-plugin-cli` is **not on crates.io and has no prebuilt binaries.** Building
-from source with Rust is the only way to get it — binaries are a known task, not
-something you can use today. If you cannot install Rust, say so and stop; do not
-invent another way to obtain the tool. You need **Rust 1.85+** (every crate is
-`edition = "2024"`) and **`protoc` on `PATH`** — `pacman -S protobuf`,
-`apt install protobuf-compiler`, `brew install protobuf`.
+Install the `astra-plugin` binary as described in
+[docs/en/install-cli.md](docs/en/install-cli.md). Prebuilt archives are available
+for Windows x64, Linux x64 and macOS arm64. A source build is useful when working against an
+unreleased checkout or a platform without an archive; it needs **Rust 1.88+**
+and **`protoc` on `PATH`**. `cargo install astra-plugin-cli --locked` builds the
+newest release from crates.io.
 
 ```bash
 cargo install --path astra-plugin-cli                                   # from a clone
 cargo install --git https://github.com/mihailinl/AstraPlugins astra-plugin-cli --locked
 ```
 
-Either takes about a minute and ends with `Installed package … (executable
-astra-plugin)`. The binary is **`astra-plugin`**, not `astra-plugin-cli`.
+Both source-build commands install the executable **`astra-plugin`**, not
+`astra-plugin-cli`. The prebuilt archive contains the same executable.
 
 **Do not gate on `astra-plugin --version`.** Both lines above build `master`,
 and `master`'s `Cargo.toml` says `0.2.0` — so a build that carries every fix
@@ -62,13 +62,19 @@ astra-plugin new my-plugin --lang rust --template tool
 ```
 
 `--lang` is `rust` (default), `python` or `typescript`. `--template` — one of
-`tool tts stt stt-streaming ai-provider ui action-trigger client blank` — picks
+`tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank native-widget` — picks
 the capabilities and the example code; `--capabilities` overrides that set.
+
+For UI and desktop-widget templates, choose `--ui vanilla` (default) or `--ui react`
+independently of the backend language. Both use the installed application's
+actual UI Kit primitives; React frontend dependencies live in `frontend/` and
+are installed with `bun install --frozen-lockfile`. Start with
+[the UI Kit guide](docs/en/4-sdk/ui-kit.md), rather than recreating controls.
 
 **Do not hand-write `plugin.toml`, and do not copy one out of `examples/`.** The
 scaffold writes a correct manifest with commented, ready-to-uncomment permission
-lines. `[capabilities]` is what Astra may call **into** your plugin (ten keys);
-`[permissions]` is what your plugin may call **out** to Astra (eight ids,
+lines. `[capabilities]` is what Astra may call **into** your plugin (fifteen keys);
+`[permissions]` is what your plugin may call **out** to Astra (fourteen ids,
 default-deny, each needing a `reason` the user reads before consenting). They are
 independent — declaring `tools` does not grant `fire_trigger` — and both are
 **closed sets**, where an unknown key is a hard parse error, not a warning:
@@ -102,22 +108,15 @@ Also `astra-plugin doctor` (why won't it start) and `astra-plugin logs <id>`.
 
 ## 4 · Publishing
 
-**Publishing is not pushing source.** The registry never builds anything: it
-reads *attested* bundles — artifacts GitHub cryptographically ties to the
-workflow run that produced them — off your GitHub Release, and verifies each one.
-A hand-built bundle is refused however good it is.
+Follow [`docs/en/publishing.md`](docs/en/publishing.md); it is written for you.
+Three things it asks of an agent:
 
-1. `astra-plugin init-ci .` — writes `.github/workflows/release.yml`, pinned to a
-   commit of Astra's reusable workflow.
-2. `astra-plugin version <semver>` — sets the version in every manifest at once.
-3. Commit, tag, `git push --tags`. CI builds, attests and uploads the bundles.
-4. `astra-plugin publish --dry-run` — runs every registry check that can run
-   locally, and names the ones only the registry can.
-5. `astra-plugin publish` — opens a prefilled listing request in `astra-registry`;
-   it uploads nothing and holds no credential.
-
-Full story: [`docs/en/publishing.md`](docs/en/publishing.md),
-[`docs/en/5-publish/`](docs/en/5-publish/release-with-ci.md).
+- `astra-plugin publish` tags `HEAD` and pushes the tag, so ask the author before
+  you pass `--yes`. Without it and without a terminal, it changes nothing.
+- Without an agent key, hand the author the submission page `publish` prints:
+  only they press Submit.
+- With one (`ASTRA_AGENT_KEY` in your environment), never print it, write it to
+  a file or put it on a command line.
 
 ## 5 · House rules
 
@@ -126,6 +125,8 @@ fails on the drift. Change the source, re-run the generator, commit both.
 
 | Generated | Generator |
 |---|---|
+| `astra-plugin-ui/**`, CLI vendor and `ui_assets.rs` | `tools/sync-ui-kit.mjs`; correspondence with Astra requires both checkouts and explicit refs |
+| `docs/*/4-sdk/ui-kit.md` | `bun tools/gen-ui-docs.mjs` (public contract and locale templates) |
 | `docs/en/reference/*.md` | `python3 tools/docgen/gen.py` (reads the built CLI binary) |
 | `docs/en/parity.md`, `docs/en/hooks/*.md`, `spec/generated/conformance.json` | `python3 tools/parity/gen.py` |
 | `astra-plugin-sdk*/…/limits.{rs,py,ts}` | `node tools/gen-limits.mjs` |
@@ -136,8 +137,18 @@ fails on the drift. Change the source, re-run the generator, commit both.
 | `astra-plugin-cli/vendor/astra-plugin-manifest/src/**` | `tools/check-manifest-crate.sh --sync` (source is in `Astra`) |
 | `astra-plugin-cli/src/conformance.json` | copied from `spec/generated/conformance.json` |
 
+The proto row, its two stub rows and the UI Kit row above all move together
+whenever Astra's plugin proto or UI Kit changes upstream. **`tools/resync-astra.sh
+--astra-dir <path-to-Astra>`** runs that whole recipe — slice, vendored copies,
+both stub regenerations, `ASTRA_PROTO.lock`, the docs digests in every locale,
+and the UI Kit snapshot — in one command, and commits only what moved.
+To follow Astra's main, run **`tools/resync-pr.sh`** instead of opening a resync
+pull request by hand: it pushes onto the one open `sync/astra-*` pull request, or
+opens it when none is open. A change that needs the new protocol runs
+`tools/resync-astra.sh` on its own branch as its first commits.
+
 **[`spec/hooks.yaml`](spec/hooks.yaml) and [`spec/limits.yaml`](spec/limits.yaml)
-are the source of truth** — for the 35 hooks, and for the numbers that must be
+are the source of truth** — for the 51 hooks, and for the numbers that must be
 identical in the daemon and the SDKs. Both are shared with `Astra`, so changing
 either is an *issue first* change (§6).
 
@@ -166,8 +177,10 @@ manifest crate, the proto or an SDK error type? Then also `cargo build --release
 
 `npm` is not on `PATH`; use `bun`. Licences are not uniform: SDKs, macros and
 examples are **MPL-2.0**, the CLI, tooling, specs and docs **GPL-3.0-or-later**.
-Never invent a version — `astra-plugin-sdk` is 0.6.0 on crates.io, 0.5.0 on PyPI,
-0.5.0 on npm, and the CLI is published nowhere.
+Never invent a version, and do not copy one here: README's
+[Publication state](README.md#publication-state) table is what crates.io, PyPI
+and npm hold, the CLI's row included, and C23b asks the registries whether it
+still is.
 
 ## 6 · If you find a bug, say so
 
@@ -188,33 +201,27 @@ Which repository, and which template:
 
 - A plugin, SDK, CLI, scaffold, example or docs bug → **AstraPlugins**, *Bug
   report*; an idea or a question → *Plugin idea or question*.
-- Anything about the catalogue →
-  **[`mihailinl/astra-registry`](https://github.com/mihailinl/astra-registry)**,
-  where **blank issues are off and every door is a form**. They are four
-  different things and they are not interchangeable:
+- Anything about the catalogue — getting a plugin listed, a report, an appeal —
+  is the **panel's**, at https://astra.minice.ai/plugins, signed in to a Minice
+  account, not an issue in any repository. The registry closed its issue
+  channel at the cutover:
 
-  | What you have | Form |
+  | What you have | Where |
   |---|---|
-  | Get a plugin into the catalogue for the first time | *Plugin listing request* (`plugin-listing.yml`) |
-  | A new release of a plugin **already** in the catalogue | *A release of a plugin that is already listed* (`release-ping.yml`) |
-  | A listed plugin is not what it says it is | *Report a listed plugin* (`report.yml`) |
-  | A yank, delist, deprecation or revocation you think is wrong | *Appeal a decision about a listed plugin* (`appeal.yml`) |
+  | Get a plugin into the catalogue for the first time | Follow [Publishing a plugin](docs/en/publishing.md) |
+  | A new release of a plugin **already** in the catalogue | Nothing: the registry detects the tag, and the panel shows its state |
+  | A listed plugin is not what it says it is | The panel's report, on the plugin's page |
+  | A yank, delist, deprecation or revocation you think is wrong | The panel's appeal |
 
-  Only *Plugin listing request* applies the `listing` label, and in that
-  repository the label is an authority token — a labelled issue can drive an
-  ingest of a repository the registry has never seen. Never route a ping, a
-  report or an appeal through it to "make the bot notice"; the other three are
-  deliberately unlabelled. `astra-plugin publish` opens the listing form
-  prefilled, and `publish --notify` opens the release-ping form.
-- A defect in the registry's **bot** — a wrong verdict, a check that misfires, a
-  comment that never arrives — has no form of its own, because blank issues are
-  off. Two right answers: comment on the existing listing issue, where the bot
-  already replies and `/recheck` re-runs every check from scratch; or, for a
-  provable code bug, open a **pull request** against `astra-registry`. Do not
-  file it as a listing request.
+- A defect in the registry's **bot** — a wrong verdict, a check that misfires —
+  is a **pull request** against
+  **[`mihailinl/astra-registry`](https://github.com/mihailinl/astra-registry)**
+  when it is a provable code bug; a submission's own state and reasons, and
+  Recheck, are in the panel.
 - A security hole — anything that would let somebody ship code to a user — goes
-  to neither: no public issue in either repository. `CONTRIBUTING.md` §Security
-  is the rule and states what is and is not true about the trust model today.
+  to security@minice.ai, never to a public issue in either repository.
+  `CONTRIBUTING.md` §Security is the rule and states what is and is not true
+  about the trust model.
 
 Either way give the exact command, the complete output including the exit code,
 `astra-plugin --version`, your OS and architecture, and what you expected — the

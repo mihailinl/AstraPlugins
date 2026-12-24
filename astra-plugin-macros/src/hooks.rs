@@ -46,6 +46,22 @@ pub const KNOWN_HOOKS: &[(&str, Option<&str>)] = &[
     // AI
     ("ai_complete", Some("ai_provider")),
     ("ai_models", Some("ai_provider")),
+    ("ai_provider_hints", Some("ai_provider")),
+    ("ai_max_tokens_zero_is_default", Some("ai_provider")),
+    // Web search
+    ("web_search", Some("web_search")),
+    // Image provider
+    ("image_generate", Some("image_provider")),
+    ("image_models", Some("image_provider")),
+    // Music provider
+    ("music_publisher", Some("music_provider")),
+    ("music_control", Some("music_provider")),
+    ("music_get_queue", Some("music_provider")),
+    ("music_search", Some("music_provider")),
+    ("music_play", Some("music_provider")),
+    // Native widgets
+    ("native_widgets", Some("native_widgets")),
+    ("native_widget_action", Some("native_widgets")),
     // Actions
     ("action_types", Some("actions")),
     ("execute_action", Some("actions")),
@@ -54,6 +70,7 @@ pub const KNOWN_HOOKS: &[(&str, Option<&str>)] = &[
     // UI
     ("ui_contributions", Some("ui_contributions")),
     ("handle_ui_call", Some("ui_contributions")),
+    ("handle_widget_ui_call", Some("ui_contributions")),
     // Events
     ("source_id", None),
     ("subscribed_events", Some("event_handlers")),

@@ -1,4 +1,5 @@
 mod bot;
+mod proxy;
 mod screen;
 mod state;
 mod telegram;
@@ -8,7 +9,7 @@ use std::sync::Arc;
 
 use astra_plugin_sdk::prelude::*;
 use tokio::sync::{Mutex, RwLock, watch};
-use tracing::info;
+use tracing::{error, info, warn};
 
 use state::BotState;
 use telegram::TelegramApi;
@@ -27,7 +28,9 @@ impl Default for TelegramBotPlugin {
     fn default() -> Self {
         Self {
             config: Arc::new(RwLock::new(BotConfig::default())),
-            state: Arc::new(RwLock::new(BotState::load(&BotState::state_file_path()))),
+            state: Arc::new(RwLock::new(
+                BotState::at_start(&BotState::state_file_path()),
+            )),
             // `discover()`: $ASTRA_PLUGIN_DIR/locales when the daemon sets it,
             // else ./locales. The bare path worked only because the daemon
             // happens to spawn a plugin with its install directory as the cwd.
@@ -42,15 +45,36 @@ impl Default for TelegramBotPlugin {
 impl TelegramBotPlugin {
     async fn start_bot(&self, host: SharedHost) {
         let cfg = self.config.read().await.clone();
+        // The previous instance stops FIRST, whatever happens next: a bot whose token was just
+        // cleared, or whose proxy can no longer be read, must not go on running on the settings
+        // it was started with.
+        self.stop_bot().await;
         if cfg.bot_token.is_empty() {
             info!("Bot token not configured, not starting");
             return;
         }
 
-        // Stop previous instance if running
-        self.stop_bot().await;
-
-        let tg = Arc::new(TelegramApi::new(&cfg.bot_token));
+        // A proxy that cannot be read stops the bot rather than letting it connect directly:
+        // whoever set one did so because the direct route fails or must not be used.
+        let proxy = match cfg.proxy().proxy() {
+            Ok(proxy) => proxy,
+            Err(e) => {
+                error!("Not starting the bot: {e}");
+                return;
+            }
+        };
+        let via = if proxy.is_some() {
+            " through the proxy"
+        } else {
+            ""
+        };
+        let tg = match TelegramApi::new(&cfg.bot_token, proxy) {
+            Ok(tg) => Arc::new(tg),
+            Err(e) => {
+                error!("Not starting the bot: its HTTP client could not be built: {e:#}");
+                return;
+            }
+        };
         *self.telegram.lock().await = Some(tg.clone());
 
         let (tx, rx) = watch::channel(false);
@@ -66,7 +90,7 @@ impl TelegramBotPlugin {
         *self.polling_handle.lock().await = Some(handle);
 
         info!(
-            "Telegram bot started ({} chat(s) remembered)",
+            "Telegram bot started{via} ({} chat(s) remembered)",
             self.state.read().await.conversations.len()
         );
     }
@@ -75,12 +99,13 @@ impl TelegramBotPlugin {
         if let Some(tx) = self.shutdown_tx.lock().await.take() {
             let _ = tx.send(true);
         }
+        // Logged only when a bot was running: `start_bot` stops before every start.
         if let Some(handle) = self.polling_handle.lock().await.take() {
             handle.abort();
             let _ = handle.await;
+            info!("Telegram bot stopped");
         }
         *self.telegram.lock().await = None;
-        info!("Telegram bot stopped");
     }
 }
 
@@ -102,6 +127,18 @@ impl PluginCapability for TelegramBotPlugin {
     /// Config has already been applied by the time this runs, so the bot token
     /// is there and the bot starts once, in one place.
     async fn on_start(&self, ctx: &PluginContext) -> anyhow::Result<()> {
+        // The state is read before the log exists: Astra drops the previous version's folder at the
+        // plugin's first line of output, and that folder may hold the state. So it is said here.
+        {
+            let state = self.state.read().await;
+            let owner = match state.owner_user_id {
+                Some(id) => id.to_string(),
+                None if state.owner_lost => "lost, its state could not be read".into(),
+                None => "nobody".into(),
+            };
+            let chats = state.conversations.len();
+            info!("Loaded state: owner {owner}, {chats} chat(s) with a conversation");
+        }
         let host = ctx.host().clone();
         *HOST.lock().await = Some(host.clone());
         self.start_bot(host).await;
@@ -115,13 +152,25 @@ impl PluginCapability for TelegramBotPlugin {
 
     /// Typed: the SDK parsed `BotConfig` and told the user if it did not fit.
     async fn on_config(&self, _ctx: &PluginContext, new_config: BotConfig) {
-        let token_changed = self.config.read().await.bot_token != new_config.bot_token;
+        // The token AND the proxy decide how the bot connects: a proxy set, changed or cleared
+        // while it runs must take effect now, or it would go on reaching Telegram directly while
+        // the settings say it goes through the proxy.
+        let reconnect = self.config.read().await.connects_differently(&new_config);
+        let allowed = new_config.allowlist();
         *self.config.write().await = new_config;
-        if token_changed
-            && let Some(host) = HOST.lock().await.clone()
-        {
-            info!("Bot token changed, restarting bot");
-            self.stop_bot().await;
+        if !allowed.is_empty() {
+            let impossible = allowed.impossible();
+            if !impossible.is_empty() {
+                warn!(
+                    "Allowed users: nobody on Telegram can be called {}",
+                    impossible.join(", ")
+                );
+            }
+            let mut state = self.state.write().await;
+            state.owned_by_the_settings(&BotState::state_file_path());
+        }
+        if reconnect && let Some(host) = HOST.lock().await.clone() {
+            info!("Bot token or proxy changed, restarting bot");
             self.start_bot(host).await;
         }
     }
@@ -140,7 +189,28 @@ impl PluginCapability for TelegramBotPlugin {
     /// its schema's defaults and then asks.
     async fn health_check(&self) -> (bool, String) {
         if self.telegram.lock().await.is_some() {
-            let bridged = self.state.read().await.conversations.len();
+            let (bridged, owned) = {
+                let state = self.state.read().await;
+                (state.conversations.len(), state.owner_user_id.is_some())
+            };
+            let allowed = self.config.read().await.allowlist();
+            let impossible = allowed.impossible();
+            if !impossible.is_empty() {
+                return (
+                    true,
+                    format!(
+                        "ok - but in Allowed users, nobody on Telegram can be called {}: separate \
+                         several with commas",
+                        impossible.join(", ")
+                    ),
+                );
+            }
+            if !owned && allowed.is_empty() {
+                return (
+                    true,
+                    "ok - nobody may use the bot yet: write to it and follow its answer".into(),
+                );
+            }
             return if bridged > 0 {
                 (true, format!("ok - bridged to {bridged} conversation(s)"))
             } else {

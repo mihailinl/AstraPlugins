@@ -1,0 +1,161 @@
+# astra-plugin init-ci author-owned workflow @@TEMPLATE_VERSION@@
+# This file is yours: edit it freely, `astra-plugin init-ci` will not rewrite it,
+# and nothing else depends on it. Any other CI, or a build by hand, releases
+# just as well. What it does: a version tag builds the plugin and publishes a
+# GitHub release holding the bundles.
+#
+#   astra-plugin version 0.2.0
+#   git commit -am "release 0.2.0" && git tag @@TAG_PREFIX@@0.2.0 && git push --tags
+name: Release
+
+on:
+  push:
+    tags: ["@@TAG_PREFIX@@*"]  # must match TAG_PREFIX below, or a tag starts nothing
+
+permissions:
+  contents: read  # the jobs that run your build get no write token; `release` asks for its own
+
+env:
+  PLUGIN_DIR: "@@PLUGIN_DIR@@"  # where plugin.toml is, from the repository root
+  TAG_PREFIX: "@@TAG_PREFIX@@"  # the release tag is this plus the version in plugin.toml
+  ASTRA_PLUGIN_VERSION: "@@CLI_VERSION@@"  # the released astra-plugin CLI that builds the bundle
+  LINUX_PACKAGES: "@@LINUX_PACKAGES@@"  # extra apt packages for the Linux build, e.g. "libasound2-dev pkg-config"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      id: ${{ steps.plan.outputs.id }}
+      version: ${{ steps.plan.outputs.version }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # Check the tag against plugin.toml, then pick the builds: a Rust plugin gets one per
+      # [platform].os (all three when it names none), any other language one `noarch` build.
+      - id: plan
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, sys, tomllib
+          d = pathlib.Path(os.environ["PLUGIN_DIR"])
+          m = tomllib.loads((d / "plugin.toml").read_text(encoding="utf-8"))
+          pid, ver = m["plugin"]["id"], m["plugin"]["version"]
+          tag, want = os.environ["GITHUB_REF_NAME"], os.environ["TAG_PREFIX"] + ver
+          if tag != want:
+              print(f"::error::tag {tag} does not match plugin.toml: expected {want}")
+              sys.exit(1)
+          OS = {"linux": ("linux-x64", "ubuntu-24.04"), "windows": ("windows-x64", "windows-2022"), "macos": ("macos-arm64", "macos-15")}
+          if (d / "Cargo.toml").is_file():
+              plat = m.get("platform") or {}
+              named = (plat.get("os") if isinstance(plat, dict) else plat) or list(OS)
+              if not (isinstance(named, list) and all(isinstance(o, str) and o in OS for o in named)):
+                  print(f"::error::[platform].os must be a list of {', '.join(OS)}, not {named!r}")
+                  sys.exit(1)
+              lang, legs = "rust", [OS[o] for o in OS if o in named]
+          else:
+              lang, legs = ("typescript" if (d / "package.json").is_file() else "python"), [("noarch", "ubuntu-24.04")]
+          include = [{"target": t, "runner": r, "language": lang, "artifact": f"{pid}-{ver}-{t}.astraplugin"} for t, r in legs]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"id={pid}\nversion={ver}\nmatrix={json.dumps({'include': include})}\n")
+          PY
+
+  build:
+    needs: plan
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false  # one red build does not cancel the others
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false  # your build runs here: leave it no token
+      # protoc compiles the astra-plugin CLI, and any plugin built on an Astra SDK.
+      - uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3
+        with:
+          version: "27.5"
+          repo-token: ${{ github.token }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.3.4"
+      # The extra apt packages from LINUX_PACKAGES, if any.
+      - if: runner.os == 'Linux' && env.LINUX_PACKAGES != ''
+        run: |
+          sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
+          # shellcheck disable=SC2086  # a package list: split on purpose
+          sudo apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends $LINUX_PACKAGES
+      # The astra-plugin CLI, exactly ASTRA_PLUGIN_VERSION from crates.io, built once per OS and cached.
+      - id: cli
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/bin/astra-plugin
+            ~/.cargo/bin/astra-plugin.exe
+          key: astra-plugin-${{ runner.os }}-${{ env.ASTRA_PLUGIN_VERSION }}
+      - if: steps.cli.outputs.cache-hit != 'true'
+        run: cargo install astra-plugin-cli --version "=$ASTRA_PLUGIN_VERSION" --locked
+      # Advice only: warnings print here and never stop a release. A manifest error still stops the build below.
+      - run: astra-plugin check . || echo "::warning::astra-plugin check reported problems, see above"
+        working-directory: ${{ env.PLUGIN_DIR }}
+      # Dependencies exactly as the lockfile says.
+      - if: matrix.language == 'typescript'
+        run: bun install --frozen-lockfile
+        working-directory: ${{ env.PLUGIN_DIR }}
+      - run: |
+          if [ -f frontend/package.json ]; then (cd frontend && bun install --frozen-lockfile); fi
+        working-directory: ${{ env.PLUGIN_DIR }}
+      # --reproducible: the same tree packs to the same bytes. --no-sign: the attestation below vouches for the file, not a key.
+      - run: |
+          astra-plugin build . --target "${{ matrix.target }}" --reproducible --no-sign
+          astra-plugin verify "${{ matrix.artifact }}"
+        working-directory: ${{ env.PLUGIN_DIR }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: astraplugin-${{ matrix.target }}
+          path: ${{ env.PLUGIN_DIR }}/${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write       # create the release and upload the bundles
+      id-token: write       # sign the attestation
+      attestations: write   # store the attestation on GitHub
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      PLUGIN_ID: ${{ needs.plan.outputs.id }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: astraplugin-*
+          merge-multiple: true
+          path: dist
+      # The digests, one line per bundle.
+      - run: cd dist && sha256sum -- *.astraplugin > SHA256SUMS.txt
+      # The build attestation: a badge on the listing, not a condition. It needs a public repository,
+      # so a failure here never stops the release. Delete these two steps to go without.
+      - id: attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: dist/*.astraplugin
+      - if: steps.attest.outputs.bundle-path != ''
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "$BUNDLE" "dist/$PLUGIN_ID-$VERSION.sigstore.jsonl"
+      # A draft first, public only once every file is attached. Re-running a failed release is safe.
+      - run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag \
+            --title "$PLUGIN_ID $VERSION" \
+            --notes "$PLUGIN_ID $VERSION, built by GitHub Actions from $GITHUB_SHA. SHA256SUMS.txt lists each bundle's digest."
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --draft=false

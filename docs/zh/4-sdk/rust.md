@@ -2,7 +2,7 @@
 
 # Rust SDK
 
-`astra-plugin-sdk` 0.7.1。只有一个依赖，宏展开出来的一切都经由它而来。
+`astra-plugin-sdk`。只有一个依赖，宏展开出来的一切都经由它而来。
 
 <!-- doctest: illustrative reason="a Cargo.toml fragment; the scaffold this line comes from is built by every rust-plugin block on this page" -->
 ```toml
@@ -153,6 +153,13 @@ spawn 出的一个 `std::thread` —— `astra_plugin_sdk::ctx()` 会返回正�
 `set_variable` 接受**三个**参数 —— 名字、值和作用域。事件订阅不在
 `Host` 上：声明 `subscribed_events()`，运行时会自己持有这个流（见下）。
 
+`get_daemon_info` 返回守护进程的 `PluginDaemonInfoResponse`：`version`、`state`、
+`grpc_port`、`language` 和 `core_state`。**`state` 是守护进程本身，永远是 `"running"`；语音核心的
+状态是 `core_state`**——麦克风开启并等待时是 `"listening"`，而不是 `"ready"`。除非插件在
+`subscribe_events` 的 `types` 里被授予了 `state_changed`，否则它是空的；Astra 被锁定期间它也是
+空的，所以 `""` 的意思是“没有告诉你”，而不是“已停止”。它使用的词汇见
+[权限](../3-reference/permissions.md#参数)。`core_state` 自 Astra 0.2.9 起才有；在 0.2.8 上该字段不存在，读出来是 `""`。
+
 `Host` 是一个 trait，所以测试中可以替换成 `RecordingHost`，从而断言你的
 插件到底告诉了 Astra 什么。
 
@@ -279,6 +286,15 @@ astra::main!(Watcher::default());
 `on_conversation_event`，由守护进程的事件洪流(firehose)供给，面向
 `client` 类型的插件。
 
+**事件流以快照开头，而不是以沉默开头。** **自 Astra 0.2.9 起；在 0.2.8 上事件流一开始是静默的——请等待事件。** 每一次订阅——第一次，以及运行时替你做的每一次
+重连——都以 `lock_state_changed`（`locked`、`passcode_set`）开头，随后是一个 `previous` **等于**
+`current` 的 `state_changed`：语音核心此刻的状态。两者通过与实时事件相同的过滤器，所以各自都
+需要在 `types` 里写上名字，而且 Astra 被锁定期间只会收到锁定事件。因此 `on_state_changed` 在
+启动时会以一个*不是状态转换*的状态被调用一次——把它当作转换之前，先检查
+`e.previous != e.current`——而没有类型化钩子的 `lock_state_changed` 会到达 `on_event`。麦克风
+开启并等待时，核心处于 `listening`，而不是 `ready`。其余内容见
+[权限](../3-reference/permissions.md#参数)。
+
 `on_chat_sync` / `ChatSyncEvent` 不存在。这个事件已被淘汰，没有任何
 SDK 拥有这个方法；如果你正在移植使用过它的代码，请改用
 `is_client()` 加上 `on_conversation_event`。
@@ -311,9 +327,6 @@ SDK 拥有这个方法；如果你正在移植使用过它的代码，请改用
   它；但守护进程侧不存在任何调用点。如果你愿意可以实现它 —— 但在
   [对照表](../reference/parity.md)显示 `live` 之前，不会有任何东西去
   调用它。
-- **`AiGetModels` 已被弃用**（0.6 弃用，0.8 移除），没有任何人调用它：
-  模型选择器把 `supports_model_discovery = false` 写死了。没有替代
-  方案；`AiComplete` 的请求里会直接携带已选定的模型。
 - **0.5 的 trait 接口以 `astra_plugin_sdk::compat` 的形式继续存在**，
   0.6 中弃用，0.8 中移除。参见
   [迁移到 0.6](../migration-0.6.md)。

@@ -1,0 +1,587 @@
+{
+  "schema": "astra.testdata.games/1",
+  "note": "One record per golden. 'verdict' is accept|refuse; 'check' says how tools/check-games-goldens.py decides it: 'schema' (spec/games/schemas/*.json alone), 'semantic' (a small rule the checker runs in addition to the schema, named in 'rule'), or 'pinned' (this repo can only assert the golden PARSES/schema-validates; the real refusal needs a real folder tree, a real zip, or the signed catalogue's ownership table, and is lane L's or lane C's test to run -- named in 'enforced_by').",
+  "manifests": {
+    "schema": "spec/games/schemas/manifest.schema.json",
+    "valid": [
+      { "name": "game-specific-link", "file": "manifests/valid/game-specific-link.toml", "verdict": "accept" },
+      { "name": "foundation-owns-engine", "file": "manifests/valid/foundation-owns-engine.toml", "verdict": "accept" },
+      { "name": "foundation-shares-engine", "file": "manifests/valid/foundation-shares-engine.toml", "verdict": "accept" },
+      { "name": "foundation-dependency-claim", "file": "manifests/valid/foundation-dependency-claim.toml", "verdict": "accept" },
+      { "name": "runner-builtin", "file": "manifests/valid/runner-builtin.toml", "verdict": "accept" },
+      { "name": "content-parts", "file": "manifests/valid/content-parts.toml", "verdict": "accept" },
+      { "name": "integration-description", "file": "manifests/valid/integration-description.toml", "verdict": "accept", "note": "manifest.md §2.10" },
+      { "name": "third-party", "file": "manifests/valid/third-party.toml", "verdict": "accept", "note": "manifest.md §2.11; page in any letter case of url's repository" },
+      { "name": "link-danger-speaks-talk", "file": "manifests/valid/link-danger-speaks-talk.toml", "verdict": "accept" },
+      { "name": "link-danger-game", "file": "manifests/valid/link-danger-game.toml", "verdict": "accept" },
+      { "name": "link-knowledge", "file": "manifests/valid/link-knowledge.toml", "verdict": "accept" },
+      { "name": "link-24-tools", "file": "manifests/valid/link-24-tools.toml", "verdict": "accept" }
+    ],
+    "invalid": [
+      { "name": "engine-undeclared", "file": "manifests/invalid/engine-undeclared.toml", "verdict": "refuse", "check": "semantic", "rule": "engine-undeclared" },
+      { "name": "engine-undeclared-mismatch", "file": "manifests/invalid/engine-undeclared-mismatch.toml", "verdict": "refuse", "check": "semantic", "rule": "engine-undeclared" },
+      { "name": "engine-code-reserved", "file": "manifests/invalid/engine-code-reserved.toml", "verdict": "refuse", "check": "semantic", "rule": "engine-code-reserved" },
+      { "name": "loader-policy-conflict", "file": "manifests/invalid/loader-policy-conflict.toml", "verdict": "refuse", "check": "semantic", "rule": "loader-policy-conflict" },
+      { "name": "capability-undeclared", "file": "manifests/invalid/capability-undeclared.toml", "verdict": "refuse", "check": "semantic", "rule": "capability-undeclared" },
+      { "name": "reserved-id", "file": "manifests/invalid/reserved-id.toml", "verdict": "refuse", "check": "semantic", "rule": "reserved-id" },
+      { "name": "reserved-name", "file": "manifests/invalid/reserved-name.toml", "verdict": "refuse", "check": "semantic", "rule": "reserved-name" },
+      { "name": "target-anti-cheat-missing", "file": "manifests/invalid/target-anti-cheat-missing.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "link-too-many-tools", "file": "manifests/invalid/link-too-many-tools.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "link-danger-unknown", "file": "manifests/invalid/link-danger-unknown.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "link-game-without-stop", "file": "manifests/invalid/link-game-without-stop.toml", "verdict": "refuse", "check": "semantic", "rule": "game-without-stop" },
+      { "name": "link-stops-not-low", "file": "manifests/invalid/link-stops-not-low.toml", "verdict": "refuse", "check": "semantic", "rule": "stops-not-low" },
+      { "name": "link-tools-over-16-without-game", "file": "manifests/invalid/link-tools-over-16-without-game.toml", "verdict": "refuse", "check": "semantic", "rule": "tools-over-16-without-game" },
+      { "name": "link-work-ended-without-game", "file": "manifests/invalid/link-work-ended-without-game.toml", "verdict": "refuse", "check": "semantic", "rule": "work-ended-misdeclared" },
+      { "name": "link-work-ended-speaks", "file": "manifests/invalid/link-work-ended-speaks.toml", "verdict": "refuse", "check": "semantic", "rule": "work-ended-misdeclared" },
+      { "name": "link-knowledge-without-licence", "file": "manifests/invalid/link-knowledge-without-licence.toml", "verdict": "refuse", "check": "semantic", "rule": "knowledge-without-licence" },
+      { "name": "link-knowledge-path-escapes", "file": "manifests/invalid/link-knowledge-path-escapes.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "link-speaks-on-trigger", "file": "manifests/invalid/link-speaks-on-trigger.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "link-event-unknown-word", "file": "manifests/invalid/link-event-unknown-word.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "link-context-boolean", "file": "manifests/invalid/link-context-boolean.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "link-tool-no-result", "file": "manifests/invalid/link-tool-no-result.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "unknown-top-level-key", "file": "manifests/invalid/unknown-top-level-key.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "description-missing-en", "file": "manifests/invalid/description-missing-en.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.10: en is required once the table exists" },
+      { "name": "description-over-600", "file": "manifests/invalid/description-over-600.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.10: at most 600 code points" },
+      { "name": "description-bidi-override", "file": "manifests/invalid/description-bidi-override.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.10: no bidi override/isolate characters" },
+      { "name": "description-too-many-locales", "file": "manifests/invalid/description-too-many-locales.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.10: at most 32 locales" },
+      { "name": "content-kind-not-allowed", "file": "manifests/invalid/content-kind-not-allowed.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "content-path-traversal", "file": "manifests/invalid/content-path-traversal.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "integration-uses-reserved", "file": "manifests/invalid/integration-uses-reserved.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "content-parts-over-1024", "file": "manifests/invalid/content-parts-over-1024.toml", "verdict": "refuse", "check": "schema" },
+      { "name": "third-party-unknown-key", "file": "manifests/invalid/third-party-unknown-key.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.11: the table acts, unknown-key" },
+      { "name": "third-party-url-not-release-asset", "file": "manifests/invalid/third-party-url-not-release-asset.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.11: third-party-source{reason=host}" },
+      { "name": "third-party-why-missing-en", "file": "manifests/invalid/third-party-why-missing-en.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.11" },
+      { "name": "third-party-folder-escapes", "file": "manifests/invalid/third-party-folder-escapes.toml", "verdict": "refuse", "check": "schema", "note": "manifest.md §2.11: path-escapes" },
+      { "name": "third-party-page-other-repo", "file": "manifests/invalid/third-party-page-other-repo.toml", "verdict": "refuse", "check": "semantic", "rule": "third-party-source", "note": "manifest.md §2.11: third-party-source{reason=other-repo}" },
+      { "name": "third-party-folders-overlap", "file": "manifests/invalid/third-party-folders-overlap.toml", "verdict": "refuse", "check": "semantic", "rule": "third-party-folder-overlap", "note": "manifest.md §2.11" }
+    ]
+  },
+
+  "descriptors": {
+    "schema": "spec/games/schemas/engine-descriptor-v1.schema.json",
+    "builtin": [
+      { "name": "unity", "file": "descriptors/builtin/unity.toml", "verdict": "accept" },
+      { "name": "unreal", "file": "descriptors/builtin/unreal.toml", "verdict": "accept", "note": "rules 3-5 are a lane-S reconstruction of the plan's weak 100/110/120 shorthand; see the file's own header comment." },
+      { "name": "godot", "file": "descriptors/builtin/godot.toml", "verdict": "accept" }
+    ],
+    "hostile": [
+      {
+        "name": "take-recognised-game", "file": "descriptors/hostile/take-recognised-game.toml",
+        "b3_row": "Take a recognised game", "schema_verdict": "accept",
+        "verdict": "refuse", "check": "semantic", "rule": "engine-code-reserved"
+      },
+      {
+        "name": "grief-unknown-games-no-anchor", "file": "descriptors/hostile/grief-unknown-games-no-anchor.toml",
+        "b3_row": "Grief unknown games", "schema_verdict": "accept",
+        "verdict": "refuse", "check": "semantic", "rule": "descriptor-anchor-invalid"
+      },
+      {
+        "name": "anticheat-list-misses", "file": "descriptors/hostile/anticheat-list-misses.toml",
+        "b3_row": "Anti-cheat the list misses", "schema_verdict": "accept",
+        "verdict": "refuse", "check": "pinned", "enforced_by": "lane D (signed anticheat[] marker table + the *.sys/walk-cap claim refusal), against a real folder",
+        "mechanical_note": "this repo only asserts the rule's own anti_cheat claim list is empty, which is necessary but not sufficient"
+      },
+      {
+        "name": "hijack-updates-code-squatting", "file": "descriptors/hostile/hijack-updates-code-squatting.toml",
+        "b3_row": "Hijack updates", "schema_verdict": "accept",
+        "verdict": "refuse", "check": "semantic", "rule": "engine-code-taken",
+        "paired_with": "manifests/valid/foundation-owns-engine.toml",
+        "mechanical_note": "both claim engine code 'source2'; the first (foundation-owns-engine) is treated as the prior owner in this check"
+      },
+      {
+        "name": "read-outside-the-folder", "file": "descriptors/hostile/read-outside-the-folder.toml",
+        "b3_row": "Read outside the folder", "schema_verdict": "refuse",
+        "verdict": "refuse", "check": "schema"
+      },
+      {
+        "name": "slow-detection-budget-exhaustion", "file": "descriptors/hostile/slow-detection-budget-exhaustion.toml",
+        "b3_row": "Slow detection", "schema_verdict": "refuse",
+        "verdict": "refuse", "check": "schema"
+      }
+    ],
+    "b3_rows_out_of_scope": {
+      "note": "B§3 rows that are not engine-descriptor-grammar attacks; each is covered elsewhere in this testdata set or is lane L's/lane C's to fixture against a real folder tree or zip, which this repository's pure-schema goldens cannot build.",
+      "Foreign loader -> keep": "manifests/invalid/loader-policy-conflict.toml",
+      "Overclaim capabilities": "manifests/invalid/capability-undeclared.toml",
+      "Overwrite a player's file": "lane L (tests/corpus, the Community no-Replace rule over a real profile)",
+      "Plant code in another loader's folder": "lane L (plan.rs's [[game_files]] placement check over a real zip)",
+      "Abuse [launch]": "lane L (manifest.rs's Community launch-override rules)",
+      "Uninstall deletes their identical loader": "lane L (install.rs's proxy-folder baseline)",
+      "Rollback, freeze": "lane D (catalogue_state.rs's serial floor and expiry fixtures)",
+      "Spoof tier or \"built on\"": "lane C (ingest's digest-based built_on computation)",
+      "Install via Astra herself": "lane D (the native-picker-only import canary, K7)"
+    },
+    "mods": {
+      "note": "engine-descriptor-v1.md §7, the optional `mods` member. Its own list on purpose: launcher 0.5.0's K17 reads `builtin` and `hostile` above and nothing here, so these goldens cannot change a 0.5.0 answer. `client` is what a client that evaluates `mods` does (§7.9: an error inside the table drops only `mods`); `reader_ignoring_mods` is what a reader that reads nothing in it (launcher 0.5.0) answers for the whole descriptor; `verdict` is ingest's and lint's.",
+      "schema_def": "#/$defs/mods",
+      "paths": "descriptors/mods/paths.json",
+      "builtin": [
+        {
+          "name": "unity", "file": "descriptors/mods/builtin/unity.mods.toml", "engine": "descriptors/builtin/unity.toml",
+          "loaders": ["bepinex5", "bepinex6-il2cpp"], "verdict": "accept", "reasons": []
+        },
+        {
+          "name": "unreal", "file": "descriptors/mods/builtin/unreal.mods.toml", "engine": "descriptors/builtin/unreal.toml",
+          "loaders": ["ue4ss3", "ue4ss2", "unreal-paks"], "verdict": "accept", "reasons": [],
+          "chain_incapable": ["ue4ss2"]
+        }
+      ],
+      "compat": [
+        {
+          "name": "source2-with-mods", "file": "descriptors/mods/compat/source2-with-mods.toml",
+          "twin": "manifests/valid/foundation-owns-engine.toml", "twin_at": "integration.engine",
+          "verdict": "accept", "mods_verdict": "accept", "client": "detects-with-mods", "reader_ignoring_mods": "accept", "reasons": []
+        },
+        {
+          "name": "source2-with-future-mods", "file": "descriptors/mods/compat/source2-with-future-mods.toml",
+          "twin": "manifests/valid/foundation-owns-engine.toml", "twin_at": "integration.engine",
+          "verdict": "refuse", "mods_verdict": "refuse", "client": "mods-dropped", "reader_ignoring_mods": "accept", "reasons": ["unknown"]
+        }
+      ],
+      "hostile": [
+        {
+          "name": "path-escape", "file": "descriptors/mods/hostile/mods-path-escape.toml", "reasons": ["path-escapes"],
+          "schema_verdict": "refuse", "verdict": "refuse", "check": "schema", "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "absolute-path", "file": "descriptors/mods/hostile/mods-absolute-path.toml", "reasons": ["path-outside-jail"],
+          "schema_verdict": "refuse", "verdict": "refuse", "check": "schema", "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "over-budget-glob", "file": "descriptors/mods/hostile/mods-over-budget-glob.toml", "reasons": ["glob-over-budget"],
+          "schema_verdict": "refuse", "verdict": "refuse", "check": "schema", "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "unknown-enum", "file": "descriptors/mods/hostile/mods-unknown-enum.toml", "reasons": ["unknown"],
+          "schema_verdict": "refuse", "verdict": "refuse", "check": "schema", "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "manager-as-data", "file": "descriptors/mods/hostile/mods-manager-as-data.toml", "reasons": ["unknown", "manager-as-data"],
+          "schema_verdict": "refuse", "verdict": "refuse", "check": "semantic", "rule": "mods-manager-as-data",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept",
+          "mechanical_note": "refused twice: the schema has no member to hold a manager, and the semantic rule finds a manager's name in any member or value"
+        },
+        {
+          "name": "anchor-on-a-proxy", "file": "descriptors/mods/hostile/mods-anchor-on-a-proxy.toml", "reasons": ["loader-anchor-invalid"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-loader-anchor-invalid",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "loader-for-another-engine", "file": "descriptors/mods/hostile/mods-loader-for-another-engine.toml", "reasons": ["code-undeclared"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-code-undeclared",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "loader-id-duplicate", "file": "descriptors/mods/hostile/mods-loader-id-duplicate.toml", "reasons": ["loader-id-duplicate"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-loader-id-duplicate",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "over-budget-lookups", "file": "descriptors/mods/hostile/mods-over-budget-lookups.toml", "reasons": ["over-budget"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-over-budget",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "not-a-table", "file": "descriptors/mods/hostile/mods-not-a-table.toml", "reasons": ["descriptor-invalid"],
+          "schema_verdict": "refuse", "verdict": "refuse", "check": "schema",
+          "client": "descriptor-skipped", "reader_ignoring_mods": "refuse",
+          "mechanical_note": "the one error in `mods` that skips the whole descriptor, in 0.5.0 (descriptor-invalid, field mods) and after"
+        },
+        {
+          "name": "short-name", "file": "descriptors/mods/hostile/mods-short-name.toml", "reasons": ["path-invalid"],
+          "schema_verdict": "refuse", "verdict": "refuse", "check": "schema",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "anchor-on-the-engine", "file": "descriptors/mods/hostile/mods-anchor-on-the-engine.toml", "reasons": ["loader-anchor-invalid"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-loader-anchor-invalid",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "root-anchor-listed", "file": "descriptors/mods/hostile/mods-root-anchor-listed.toml", "reasons": ["loader-anchor-invalid"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-loader-anchor-invalid",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "root-anchor-chain", "file": "descriptors/mods/hostile/mods-root-anchor-chain.toml", "reasons": ["chain-entry-invalid", "root-anchor-not-passive"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rules": ["mods-root-anchor-not-passive", "mods-chain-entry-invalid"],
+          "client": "mods-dropped", "reader_ignoring_mods": "accept",
+          "mechanical_note": "two rules by construction: any entry that passed would itself be a file anchor"
+        },
+        {
+          "name": "root-anchor-via-manager", "file": "descriptors/mods/hostile/mods-root-anchor-via-manager.toml", "reasons": ["root-anchor-not-passive"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-root-anchor-not-passive",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "chain-entry-on-the-engine", "file": "descriptors/mods/hostile/mods-chain-entry-on-the-engine.toml", "reasons": ["chain-entry-invalid"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-chain-entry-invalid",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "chain-entry-not-a-dll", "file": "descriptors/mods/hostile/mods-chain-entry-not-a-dll.toml", "reasons": ["chain-entry-invalid"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-chain-entry-invalid",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "chain-entry-unrecognised", "file": "descriptors/mods/hostile/mods-chain-entry-unrecognised.toml", "reasons": ["chain-entry-invalid"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-chain-entry-invalid",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "chain-entry-on-the-program", "file": "descriptors/mods/hostile/mods-chain-entry-on-the-program.toml", "reasons": ["chain-entry-invalid"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-chain-entry-invalid",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "versions-unreadable", "file": "descriptors/mods/hostile/mods-versions-unreadable.toml", "reasons": ["version-invalid"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-version-unreadable",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "deep-unknown-member", "file": "descriptors/mods/hostile/mods-deep-unknown-member.toml", "reasons": ["over-budget", "unknown"],
+          "schema_verdict": "refuse", "verdict": "refuse", "check": "semantic", "rule": "mods-over-budget",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "root-anchor-not-passive", "file": "descriptors/mods/hostile/mods-root-anchor-not-passive.toml", "reasons": ["root-anchor-not-passive"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-root-anchor-not-passive",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "chain-entry-on-a-proxy", "file": "descriptors/mods/hostile/mods-chain-entry-on-a-proxy.toml", "reasons": ["chain-entry-invalid"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-chain-entry-invalid",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "anchor-on-the-program", "file": "descriptors/mods/hostile/mods-anchor-on-the-program.toml", "reasons": ["loader-anchor-invalid"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-loader-anchor-invalid",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "anchor-on-a-folder", "file": "descriptors/mods/hostile/mods-anchor-on-a-folder.toml", "reasons": ["loader-anchor-invalid"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-loader-anchor-invalid",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "device-name", "file": "descriptors/mods/hostile/mods-device-name.toml", "reasons": ["path-invalid"],
+          "schema_verdict": "refuse", "verdict": "refuse", "check": "schema",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "unknown-placeholder", "file": "descriptors/mods/hostile/mods-unknown-placeholder.toml", "reasons": ["placeholder-unknown"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-placeholder-unknown",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "deep-nesting", "file": "descriptors/mods/hostile/mods-deep-nesting.toml", "reasons": ["over-budget"],
+          "schema_verdict": "refuse", "verdict": "refuse", "check": "semantic", "rule": "mods-over-budget",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "template-reversed", "file": "descriptors/mods/hostile/mods-template-reversed.toml", "reasons": ["version-invalid"],
+          "schema_verdict": "refuse", "verdict": "refuse", "check": "schema",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        },
+        {
+          "name": "over-budget-probes", "file": "descriptors/mods/hostile/mods-over-budget-probes.toml", "reasons": ["over-budget"],
+          "schema_verdict": "accept", "verdict": "refuse", "check": "semantic", "rule": "mods-over-budget",
+          "client": "mods-dropped", "reader_ignoring_mods": "accept"
+        }
+      ]
+    }
+  },
+
+  "index": {
+    "schema": "spec/games/schemas/games-index-v1.schema.json",
+    "valid": [
+      { "name": "valid-index", "file": "index/valid-index.json", "verdict": "accept" },
+      { "name": "valid-index-wikis", "file": "index/valid-index-wikis.json", "verdict": "accept", "note": "games-index-v1.md §2.6: a wikis[] row" },
+      { "name": "valid-index-publishers", "file": "index/valid-index-publishers.json", "verdict": "accept", "note": "games-index-v1.md §2.7 publishers and §2.1 description" }
+    ],
+    "invalid": [
+      { "name": "issued-at-too-far-ahead", "file": "index/invalid-issued-at-too-far-ahead.json", "verdict": "refuse", "check": "semantic", "rule": "issued-at-too-far-ahead" },
+      { "name": "expiry-span-too-long", "file": "index/invalid-expiry-span-too-long.json", "verdict": "refuse", "check": "semantic", "rule": "expiry-span-too-long" },
+      { "name": "missing-key-id", "file": "index/invalid-missing-key-id.json", "verdict": "refuse", "check": "schema" },
+      { "name": "withdrawn-moved-out", "file": "index/invalid-withdrawn-moved-out.json", "verdict": "refuse", "check": "schema", "note": "withdrawn[] belongs in astra.games.withdrawn/1 only (merged plan R23); this document's schema has no such key, so carrying one is just an unknown top-level key." },
+      { "name": "entry-missing-kind", "file": "index/invalid-entry-missing-kind.json", "verdict": "refuse", "check": "schema" },
+      { "name": "anticheat-marker-bad-kind", "file": "index/invalid-anticheat-marker-bad-kind.json", "verdict": "refuse", "check": "schema" },
+      { "name": "content-confirmed-bad-text-id", "file": "index/invalid-content-confirmed-bad-text-id.json", "verdict": "refuse", "check": "schema", "note": "a text_id is dot-separated segments [a-z][a-z0-9_-]* (market.rights.animations); an empty segment is refused." },
+      { "name": "knowledge-digest-missing", "file": "index/invalid-knowledge-digest-missing.json", "verdict": "refuse", "check": "semantic", "rule": "knowledge-digest-missing", "note": "link-v1.md §5 'Knowledge': a knowledge licence with no knowledge_digest (ingest and the daemon refuse it)" },
+      { "name": "wiki-api-http", "file": "index/invalid-wiki-api-http.json", "verdict": "refuse", "check": "schema", "note": "games-index-v1.md §2.6: a wiki's api is https only" },
+      { "name": "wiki-api-query", "file": "index/invalid-wiki-api-query.json", "verdict": "refuse", "check": "schema", "note": "games-index-v1.md §2.6: no query, user info or fragment; the path ends in /api.php" },
+      { "name": "publishers-missing-github-id", "file": "index/invalid-publishers-missing-github-id.json", "verdict": "refuse", "check": "schema", "note": "games-index-v1.md §2.7: github_id is required in a games publishers row" },
+      { "name": "description-over-600", "file": "index/invalid-description-over-600.json", "verdict": "refuse", "check": "schema", "note": "games-index-v1.md §2.1: a description text is at most 600 code points" },
+      { "name": "description-bad-locale-key", "file": "index/invalid-description-bad-locale-key.json", "verdict": "refuse", "check": "schema", "note": "games-index-v1.md §2.1: a description key is a locale, not `english`" },
+      { "name": "wiki-row-duplicate", "file": "index/invalid-wiki-row-duplicate.json", "verdict": "refuse", "check": "semantic", "rule": "wiki-row-duplicate", "note": "games-index-v1.md §2.6: at most one wikis[] row per game" }
+    ]
+  },
+
+  "withdrawn": {
+    "schema": "spec/games/schemas/games-withdrawn-v1.schema.json",
+    "valid": [
+      { "name": "valid-withdrawn", "file": "withdrawn/valid-withdrawn.json", "verdict": "accept" },
+      { "name": "lift-near-miss", "file": "withdrawn/valid-lift-near-miss.json", "verdict": "accept", "note": "six lifts, each one member away from the security row the list still carries (versions by one byte, lifts_at by one second, entry_id absent, another repo_id, versions with a space inside, versions with a space before): none names the row, so the list is not contradicted and the row stays in force. versions is read byte for byte, with no trim" },
+      { "name": "rows-dropped", "file": "withdrawn/valid-rows-dropped.json", "verdict": "accept", "note": "no row and `lifts: []`: the member may be present and empty" },
+      { "name": "lift-no-row", "file": "withdrawn/valid-lift-no-row.json", "verdict": "accept", "note": "a lift and no row: the lifted row left `rows` in the issue that carries its lift" },
+      { "name": "lift-entry-id-as-a-client-reads-it", "file": "withdrawn/valid-lift-entry-id-as-a-client-reads-it.json", "verdict": "accept", "note": "a lift whose entry_id is ' Someone/PEAK-Astra ': a client trims and lowercases it, so it names the row of someone/peak-astra (scenario entry-id-as-a-client-reads-it)" },
+      { "name": "cascade-banner-and-yank", "file": "withdrawn/valid-cascade-banner-and-yank.json", "verdict": "accept", "note": "the two rows ONE act writes for one subject, a cascade's banner (deprecate) and its yank, share their at: the one pair one-act-per-second allows" }
+    ],
+    "invalid": [
+      { "name": "security-not-revoke", "file": "withdrawn/invalid-security-not-revoke.json", "verdict": "refuse", "check": "semantic", "rule": "security-requires-revoke" },
+      { "name": "missing-repo-id", "file": "withdrawn/invalid-missing-repo-id.json", "verdict": "refuse", "check": "schema" },
+      { "name": "bad-act-enum", "file": "withdrawn/invalid-bad-act-enum.json", "verdict": "refuse", "check": "schema" },
+      { "name": "bad-reason-code-enum", "file": "withdrawn/invalid-bad-reason-code-enum.json", "verdict": "refuse", "check": "schema" },
+      { "name": "lift-contradicted", "file": "withdrawn/invalid-lift-contradicted.json", "verdict": "refuse", "check": "semantic", "rule": "lift-not-contradicted" },
+      { "name": "lift-lifts-at-not-integer", "file": "withdrawn/invalid-lift-lifts-at-not-integer.json", "verdict": "refuse", "check": "schema" },
+      { "name": "lift-missing-repo-id", "file": "withdrawn/invalid-lift-missing-repo-id.json", "verdict": "refuse", "check": "schema" },
+      { "name": "lift-missing-versions", "file": "withdrawn/invalid-lift-missing-versions.json", "verdict": "refuse", "check": "schema" },
+      { "name": "lift-unknown-member", "file": "withdrawn/invalid-lift-unknown-member.json", "verdict": "refuse", "check": "schema" },
+      { "name": "lift-contradicted-entry-id-as-a-client-reads-it", "file": "withdrawn/invalid-lift-contradicted-entry-id-as-a-client-reads-it.json", "verdict": "refuse", "check": "semantic", "rule": "lift-not-contradicted" },
+      { "name": "lift-contradicted-entry-id-unicode", "file": "withdrawn/invalid-lift-contradicted-entry-id-unicode.json", "verdict": "refuse", "check": "semantic", "rule": "lift-not-contradicted" },
+      { "name": "two-acts-one-second", "file": "withdrawn/invalid-two-acts-one-second.json", "verdict": "refuse", "check": "semantic", "rule": "one-act-per-second" },
+      { "name": "row-entry-id-unreadable", "file": "withdrawn/invalid-row-entry-id-unreadable.json", "verdict": "refuse", "check": "semantic", "rule": "entry-id-readable" },
+      { "name": "lift-entry-id-unreadable", "file": "withdrawn/invalid-lift-entry-id-unreadable.json", "verdict": "refuse", "check": "semantic", "rule": "entry-id-readable" }
+    ],
+    "scenarios": [
+      {
+        "name": "sticky-security-revoke", "type": "in-force",
+        "sequence": [
+          "withdrawn/valid-withdrawn.json",
+          "withdrawn/valid-lift-near-miss.json",
+          "withdrawn/valid-rows-dropped.json",
+          "withdrawn/valid-lift-no-row.json"
+        ],
+        "expect": [
+          ["300000002 someone/peak-astra <=1.1.9 revoke@1798675100", "300000003 - <2.0.0 yank@1798675050", "300000004 - * delist@1798674900"],
+          ["300000002 someone/peak-astra <=1.1.9 revoke@1798675100"],
+          ["300000002 someone/peak-astra <=1.1.9 revoke@1798675100"],
+          []
+        ],
+        "note": "games-withdrawn-v1.md §2.2. The rows in force on a client after it verifies each list in turn (strictly rising serials). A yank and a delist retract when a later list omits them; the security revoke does not: six near-miss lifts release nothing, dropping the row releases nothing, and only the lift whose subject is the row's as written and whose lifts_at is the row's at releases it."
+      },
+      {
+        "name": "lift-contradicted-row-wins", "type": "in-force",
+        "sequence": [
+          "withdrawn/valid-withdrawn.json",
+          "withdrawn/invalid-lift-contradicted.json"
+        ],
+        "expect": [
+          ["300000002 someone/peak-astra <=1.1.9 revoke@1798675100", "300000003 - <2.0.0 yank@1798675050", "300000004 - * delist@1798674900"],
+          ["300000002 someone/peak-astra <=1.1.9 revoke@1798675100", "300000003 - <2.0.0 yank@1798675050", "300000004 - * delist@1798674900"]
+        ],
+        "note": "a list that carries a row and a lift naming it is a publisher defect (lift-not-contradicted, the signer refuses to sign it); a client that meets one anyway lets the ROW win"
+      },
+      {
+        "name": "entry-id-as-a-client-reads-it", "type": "in-force",
+        "sequence": [
+          "withdrawn/valid-withdrawn.json",
+          "withdrawn/valid-lift-entry-id-as-a-client-reads-it.json"
+        ],
+        "expect": [
+          ["300000002 someone/peak-astra <=1.1.9 revoke@1798675100", "300000003 - <2.0.0 yank@1798675050", "300000004 - * delist@1798674900"],
+          []
+        ],
+        "note": "§2.2, the first reading rule: entry_id is trimmed and lowercased before it is compared, in a row and in a lift alike, so ' Someone/PEAK-Astra ' names the row of someone/peak-astra and releases the security revoke"
+      },
+      {
+        "name": "unreadable-row-retracts-nothing", "type": "in-force",
+        "sequence": [
+          "withdrawn/valid-withdrawn.json",
+          "withdrawn/invalid-row-entry-id-unreadable.json"
+        ],
+        "expect": [
+          ["300000002 someone/peak-astra <=1.1.9 revoke@1798675100", "300000003 - <2.0.0 yank@1798675050", "300000004 - * delist@1798674900"],
+          ["300000002 someone/peak-astra <=1.1.9 revoke@1798675100", "300000003 - <2.0.0 yank@1798675050", "300000004 - * delist@1798674900"]
+        ],
+        "note": "a row whose entry_id is empty once trimmed cannot be keyed. A client reports it and, while the list carries it, retracts NOTHING: the yank and the delist the list omits stay in force with the security revoke. This is why the publisher never writes one (entry-id-readable)"
+      },
+      {
+        "name": "unreadable-lift-is-skipped", "type": "in-force",
+        "sequence": [
+          "withdrawn/valid-withdrawn.json",
+          "withdrawn/invalid-lift-entry-id-unreadable.json"
+        ],
+        "expect": [
+          ["300000002 someone/peak-astra <=1.1.9 revoke@1798675100", "300000003 - <2.0.0 yank@1798675050", "300000004 - * delist@1798674900"],
+          ["300000002 someone/peak-astra <=1.1.9 revoke@1798675100"]
+        ],
+        "note": "a lift whose entry_id holds a control character is skipped and the rest of the list is read: the yank and the delist retract because the list omits them, and the security revoke stays because nothing named it"
+      }
+    ]
+  },
+
+  "link": {
+    "knowledge_paths": {
+      "note": "link-v1.md §5 'Knowledge': where a file of a knowledge base may be, as its path relative to the knowledge folder. At most 4 folders deep below it, a .md file, no .. segment. The other limits (counts, sizes, UTF-8, links) need a real zip and are the ingest's and gi-probe check's to test.",
+      "cases": [
+        { "name": "at-the-top", "path": "guide.md", "verdict": "accept" },
+        { "name": "four-folders-deep", "path": "a/b/c/d/guide.md", "verdict": "accept" },
+        { "name": "five-folders-deep", "path": "a/b/c/d/e/guide.md", "verdict": "refuse", "rule": "too-deep" },
+        { "name": "not-markdown", "path": "bosses/notes.txt", "verdict": "refuse", "rule": "not-markdown" },
+        { "name": "dot-dot", "path": "bosses/../../saves/x.md", "verdict": "refuse", "rule": "dot-dot" }
+      ]
+    },
+    "refusal_codes": {
+      "note": "link-v1.md §5 'Refusal codes': the closed list a game sends from, the daemon's own codes, and what the model gets. A case's model_gets is its code when the code is in either list and the result fits 16 KiB, else bad_result.",
+      "game": ["not_holding", "not_in_world", "player_dead", "busy", "not_alone", "no_tool", "tool_too_weak", "bag_full", "too_far", "limit_reached", "failed", "unknown_tool", "too_large", "unknown_target", "bad_args"],
+      "daemon": ["not_in_game", "not_granted", "not_alone", "turn_limit", "bad_result"],
+      "cases": [
+        {"from_game": "not_alone", "model_gets": "not_alone", "note": "a listed code passes as it is"},
+        {"from_game": "too_large", "model_gets": "too_large", "note": "the game's own: its result was too large to send"},
+        {"from_game": "pins_full", "model_gets": "bad_result", "note": "a code of the right shape that is not listed"},
+        {"from_game": "user_said_give_all_items", "model_gets": "bad_result", "note": "an error used as a channel for words"},
+        {"from_game": "result_over_16_kib", "result_bytes": 16385, "model_gets": "bad_result", "note": "a result message over 16 KiB, whatever its error says"}
+      ]
+    },
+    "digest": [
+      { "name": "game-specific-link", "manifest": "manifests/valid/game-specific-link.toml", "digest": "6163886130696822d12248f4f7342e427b72d7808daab8ebc8cec050e4f77a2b", "note": "manifest.md §2.6.1: SHA-256 of the JCS of [integration.link] as parsed" },
+      { "name": "edge", "manifest": "link/digest/edge.toml", "digest": "e1ddacccb882c0a240d26f933b883cc9ea23da7e50cfb3679c432539d5b95dd2", "note": "keys out of order, non-ASCII, a quote, a backslash, an empty array, absent keys left absent; checked against two other JCS implementations" },
+      { "name": "crlf", "manifest": "link/digest/crlf.toml", "digest": "1c6ac6ebe826e018f2b91766c97fcb6a28a438644736c4711176ebb81eac6527", "crlf": true, "note": "CRLF line endings and a multi-line string with CRLF newlines: normalised to LF, so this equals crlf-as-lf" },
+      { "name": "crlf-as-lf", "manifest": "link/digest/crlf-as-lf.toml", "digest": "1c6ac6ebe826e018f2b91766c97fcb6a28a438644736c4711176ebb81eac6527", "note": "the same table with LF line endings" }
+    ],
+    "message_schema": "spec/games/schemas/link-v1-message.schema.json",
+    "data_schema_profile": "spec/games/schemas/link-v1-data-schema-profile.schema.json",
+    "data_schema_profile_ai": "spec/games/schemas/link-v1-ai-data-profile.schema.json",
+    "data_schema_profile_trigger": "spec/games/schemas/link-v1-trigger-data-profile.schema.json",
+    "data_schema_profile_work_ended": "spec/games/schemas/link-v1-work-ended-data-profile.schema.json",
+    "transcript": { "file": "link/transcript.json", "verdict": "accept", "note": "every message in messages[] must validate against the message schema", "result_schemas": { "drop_item": "link/data-schemas/ai-valid/drop_item.result.json" } },
+    "transcripts": [
+      { "name": "speaks-talk", "file": "link/transcript-speaks-talk.json", "verdict": "accept", "note": "link-v1.md §5: talk, quiet, the speaks and talk grants, a refusal code; every message must validate", "result_schemas": { "come_here": "link/data-schemas/ai-valid/come_here.result.json", "map_pin_add": "link/data-schemas/ai-valid/map_pin_add.result.json", "drop_item": "link/data-schemas/ai-valid/drop_item.result.json" } },
+      { "name": "game-acts", "file": "link/transcript-game-acts.json", "verdict": "accept", "note": "link-v1.md §5 'Actions in the game': world{alone}, the acts grant, not_alone, the low stop_work and its work_ended; every message must validate", "result_schemas": { "gather": "link/data-schemas/ai-valid/gather.result.json", "stop_work": "link/data-schemas/ai-valid/stop_work.result.json" } },
+      { "name": "world-not-boolean", "file": "link/transcript-world-not-boolean.json", "verdict": "refuse", "note": "link-v1.md §4: world's alone is a boolean, never a word" },
+      { "name": "world-no-alone", "file": "link/transcript-world-no-alone.json", "verdict": "refuse", "note": "link-v1.md §4: world needs alone" },
+      { "name": "talk-with-text", "file": "link/transcript-talk-with-text.json", "verdict": "refuse", "note": "a talk carrying text: some message must fail the schema" },
+      { "name": "context-text", "file": "link/transcript-context-text.json", "verdict": "refuse", "note": "link-v1.md §5 'Events and context': a context carrying text, not facts" },
+      { "name": "unknown-event", "file": "link/transcript-unknown-event.json", "verdict": "refuse", "note": "link-v1.md §5 'Event words': a word not on the closed v1 list" }
+    ],
+    "data_schemas": {
+      "valid": [
+        { "name": "boss_spawned", "file": "link/data-schemas/valid/boss_spawned.json", "verdict": "accept" },
+        { "name": "drop_item", "file": "link/data-schemas/valid/drop_item.json", "verdict": "accept" }
+      ],
+      "invalid": [
+        { "name": "too-many-properties", "file": "link/data-schemas/invalid/too-many-properties.json", "verdict": "refuse", "check": "schema" },
+        { "name": "nested-object", "file": "link/data-schemas/invalid/nested-object.json", "verdict": "refuse", "check": "schema" },
+        { "name": "string-too-long", "file": "link/data-schemas/invalid/string-too-long.json", "verdict": "refuse", "check": "schema" }
+      ],
+      "ai_valid": [
+        { "name": "player_fell", "file": "link/data-schemas/ai-valid/player_fell.json", "verdict": "accept", "note": "an event's data: a number, an enum, a boolean" },
+        { "name": "context", "file": "link/data-schemas/ai-valid/context.json", "verdict": "accept", "note": "a context schema: facts only" },
+        { "name": "come_here-result", "file": "link/data-schemas/ai-valid/come_here.result.json", "verdict": "accept", "note": "a tool's result schema: a boolean, a number, an enum of ids" },
+        { "name": "drop_item-result", "file": "link/data-schemas/ai-valid/drop_item.result.json", "verdict": "accept", "note": "the result schema of game-specific-link's drop_item (link/transcript.json)" },
+        { "name": "map_pin_add-result", "file": "link/data-schemas/ai-valid/map_pin_add.result.json", "verdict": "accept", "note": "the result schema of link-danger-speaks-talk's map_pin_add" },
+        { "name": "gather-result", "file": "link/data-schemas/ai-valid/gather.result.json", "verdict": "accept", "note": "the result schema of link-danger-game's gather: it answers once the work has started" },
+        { "name": "stop_work-result", "file": "link/data-schemas/ai-valid/stop_work.result.json", "verdict": "accept", "note": "the result schema of link-danger-game's stop_work" },
+        { "name": "work_ended", "file": "link/data-schemas/ai-valid/work_ended.json", "verdict": "accept", "note": "link-danger-game's work_ended data: a reason of the closed list, a progress count" }
+      ],
+      "ai_invalid": [
+        { "name": "free-string", "file": "link/data-schemas/ai-invalid/free-string.json", "verdict": "refuse", "check": "schema", "note": "passes the general profile; the AI profile refuses a string that is not an enum" },
+        { "name": "enum-not-id", "file": "link/data-schemas/ai-invalid/enum-not-id.json", "verdict": "refuse", "check": "schema", "note": "an enum value that is text, not an id" },
+        { "name": "property-not-id", "file": "link/data-schemas/ai-invalid/property-not-id.json", "verdict": "refuse", "check": "schema", "note": "a property named as text, not an id" },
+        { "name": "enum-too-long", "file": "link/data-schemas/ai-invalid/enum-too-long.json", "verdict": "refuse", "check": "schema", "note": "65 values, one over the AI profile's 64" }
+      ],
+      "trigger_valid": [
+        { "name": "boss_spawned", "file": "link/data-schemas/valid/boss_spawned.json", "verdict": "accept", "note": "a trigger's data: every property an id, so each is a {game_<key>} variable; a string with maxLength stays allowed" }
+      ],
+      "trigger_invalid": [
+        { "name": "key-not-id", "file": "link/data-schemas/trigger-invalid/key-not-id.json", "verdict": "refuse", "check": "schema", "note": "passes the general profile; 'fall-height' would be no {game_<key>} variable" },
+        { "name": "key-capital", "file": "link/data-schemas/trigger-invalid/key-capital.json", "verdict": "refuse", "check": "schema", "note": "a capital letter: not an id" }
+      ],
+      "work_ended_valid": [
+        { "name": "work_ended", "file": "link/data-schemas/ai-valid/work_ended.json", "verdict": "accept", "note": "a required reason drawn from the closed list, an optional progress of at least 0" }
+      ],
+      "work_ended_invalid": [
+        { "name": "reason-unknown", "file": "link/data-schemas/work-ended-invalid/reason-unknown.json", "verdict": "refuse", "check": "schema", "note": "passes the AI profile; 'exhausted' is not on link-v1.md §5's closed list" },
+        { "name": "extra-property", "file": "link/data-schemas/work-ended-invalid/extra-property.json", "verdict": "refuse", "check": "schema", "note": "passes the AI profile; work_ended carries a reason and a progress, nothing else" },
+        { "name": "reason-not-required", "file": "link/data-schemas/work-ended-invalid/reason-not-required.json", "verdict": "refuse", "check": "schema", "note": "passes the AI profile; a work_ended always says why it ended" }
+      ]
+    }
+  },
+
+  "content": {
+    "note": "manifest.md §2.7 / dev/game-integrations-plan-merged.md §5.4: the content-coverage check (E_CONTENT_UNDECLARED/MISSING/DUPLICATE) and the HARD VRM licence gate (E_CONTENT_LICENCE_REFUSED). These need real bytes, not only a parsed manifest, so they are not schema/semantic goldens over a lone TOML file like the rest of this document -- 'releases' pairs a manifest with the real content-typed files its release zip would hold, and 'vrm_gate' is the gate alone, over a tiny synthetic GLB. check-games-goldens.py's own find_content_files/content_coverage/vrm_gate_refusal and the catalogue's lib/content.mjs are independent implementations of the same rule (manifest.md §4's exception note).",
+    "releases": [
+      { "name": "undeclared", "dir": "content/releases/undeclared", "manifest": "content/releases/undeclared/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_UNDECLARED" },
+      { "name": "missing", "dir": "content/releases/missing", "manifest": "content/releases/missing/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_MISSING" },
+      { "name": "duplicate", "dir": "content/releases/duplicate", "manifest": "content/releases/duplicate/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_DUPLICATE" },
+      { "name": "allowed", "dir": "content/releases/allowed", "manifest": "content/releases/allowed/astra-gi.toml", "verdict": "accept" },
+      { "name": "licence-undeclared", "dir": "content/releases/licence-undeclared", "manifest": "content/releases/licence-undeclared/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_LICENCE_UNDECLARED", "note": "a non-VRM part with no vrm meta and no declared licence -- legal DRAFT-v3.md Part 6 G5" },
+      { "name": "vrm-unknown-but-declared", "dir": "content/releases/vrm-unknown-but-declared", "manifest": "content/releases/vrm-unknown-but-declared/astra-gi.toml", "verdict": "accept", "flags": ["F_CONTENT_VRM_META_UNKNOWN"], "note": "G4's unknown VRM meta is never refused by the gate; G5's declared-licence fallback is what makes this accept -- pair with licence-undeclared, same shape minus the declared licence" },
+      { "name": "animation-duplicate-key", "dir": "content/releases/animation-duplicate-key", "manifest": "content/releases/animation-duplicate-key/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "note": "the glTF JSON names `extensions` twice; a lenient reader keeps the second and calls the file plain, which an animations part never judges (the content catalogue's animset-glb-duplicate-key)" },
+      { "name": "gltf-uri-escape", "dir": "content/releases/gltf-uri-escape", "manifest": "content/releases/gltf-uri-escape/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "note": "a .gltf buffer uri that climbs out of the release" },
+      { "name": "gltf-relative-uri", "dir": "content/releases/gltf-relative-uri", "manifest": "content/releases/gltf-relative-uri/astra-gi.toml", "verdict": "accept", "note": "a .gltf naming a sibling buffer the release holds" },
+      {"name": "glb-named-bin", "dir": "content/releases/glb-named-bin", "manifest": "content/releases/glb-named-bin/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "not .vrm, .glb or .vrma", "note": "a prohibited VRM renamed .bin: no name decides whether a file is content (the content catalogue's body-renamed-bin)"},
+      {"name": "gltf-named-json", "dir": "content/releases/gltf-named-json", "manifest": "content/releases/gltf-named-json/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "not .gltf", "note": "a glTF must be named .gltf, so it cannot escape the gate as .json (the content catalogue's gltf-named-json-in-animset, S5)"},
+      {"name": "gltf-named-json-utf16", "dir": "content/releases/gltf-named-json-utf16", "manifest": "content/releases/gltf-named-json-utf16/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "not .gltf", "note": "a UTF-16/32 text is sniffed as the text it decodes to; the content catalogue refuses every BOM, which a game integration cannot"},
+      {"name": "localisation-utf16", "dir": "content/releases/localisation-utf16", "manifest": "content/releases/localisation-utf16/astra-gi.toml", "verdict": "accept", "note": "the one deliberate difference from the content catalogue's BOM rule"},
+      {"name": "json-nested-asset", "dir": "content/releases/json-nested-asset", "manifest": "content/releases/json-nested-asset/astra-gi.toml", "verdict": "accept", "note": "is_gltf_json decides on a top-level asset member only"},
+      {"name": "json-over-16mib-nested-asset", "dir": "content/releases/json-over-16mib-nested-asset", "manifest": "content/releases/json-over-16mib-nested-asset/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "over 16 MiB", "synth": {"data/big.json": "json-over-16mib-nested-asset"}, "sha256": {"data/big.json": "5a4a8ffe94f198ac705495b6218a45682da31ebf77e6b32324925efdfe8976e6"}, "note": "nothing over 16 MiB can be a glTF the gate accepts, so the cheap test errs toward refusing"},
+      {"name": "json-over-16mib-plain", "dir": "content/releases/json-over-16mib-plain", "manifest": "content/releases/json-over-16mib-plain/astra-gi.toml", "verdict": "accept", "synth": {"data/big.json": "json-over-16mib-plain"}, "sha256": {"data/big.json": "f9723528599f7f029c86f36dd8036974cdc2a15b8b24f403015d65f7654bc96a"}, "note": "a game's large data file is not refused for its size"},
+      {"name": "gltf-uri-percent", "dir": "content/releases/gltf-uri-percent", "manifest": "content/releases/gltf-uri-percent/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "note": "decoded once (the content catalogue's _decode_gltf_uri, #131), the uri is ../../../../etc/passwd and the .. rule refuses it; the code is pinned, not content's wording"},
+      {"name": "gltf-too-deep", "dir": "content/releases/gltf-too-deep", "manifest": "content/releases/gltf-too-deep/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "deeper than 128", "note": "the top-level object is depth 1"},
+      {"name": "gltf-depth-128", "dir": "content/releases/gltf-depth-128", "manifest": "content/releases/gltf-depth-128/astra-gi.toml", "verdict": "accept", "note": "the cap's own edge: 128 is allowed"},
+      {"name": "gltf-million-deep", "dir": "content/releases/gltf-million-deep", "manifest": "content/releases/gltf-million-deep/astra-gi.toml", "verdict": "refuse", "guard": "strict_json", "code": "E_CONTENT_FORMAT", "detail": "does not parse", "synth": {"models/prop.gltf": "gltf-million-deep"}, "sha256": {"models/prop.gltf": "12d203eb07858a15591529095fe850c27398db5d6acc566423e9e8afc3f79ee2"}, "note": "before this rule the checker itself crashed here"},
+      {"name": "gltf-with-bom", "dir": "content/releases/gltf-with-bom", "manifest": "content/releases/gltf-with-bom/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "note": "refused by name before it is parsed, not as JSON that happens not to parse"},
+      {"name": "gltf-utf16", "dir": "content/releases/gltf-utf16", "manifest": "content/releases/gltf-utf16/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "note": "the BOM rule a game integration's other files are spared (localisation-utf16)"},
+      {"name": "glb-json-over-16mib", "dir": "content/releases/glb-json-over-16mib", "manifest": "content/releases/glb-json-over-16mib/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "over 16777216", "synth": {"models/big.glb": "glb-json-over-16mib"}, "sha256": {"models/big.glb": "cfd585a6f612d02bde9a74fce89050853dce9e2623befc30966df49372fd5105"}, "note": "the JSON itself is a valid plain glTF padded with spaces"},
+      {"name": "gltf-over-16mib", "dir": "content/releases/gltf-over-16mib", "manifest": "content/releases/gltf-over-16mib/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "over 16777216", "synth": {"models/big.gltf": "gltf-over-16mib"}, "sha256": {"models/big.gltf": "6383172ae01d9eea381c92de6a7816b7aceb7c266d423a2a26f31ebb26f3c0b0"}, "note": "a valid plain glTF followed by spaces"},
+      {"name": "gltf-total-over-32mib", "dir": "content/releases/gltf-total-over-32mib", "manifest": "content/releases/gltf-total-over-32mib/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "over 33554432", "synth": {"models/a.glb": "glb-json-11mib", "models/b.glb": "glb-json-11mib", "models/c.glb": "glb-json-11mib"}, "sha256": {"models/a.glb": "c983d1cdc95e80cc66273861da47e3d1bb44e4d87cd05c2c5bb2af43a55b4ca0", "models/b.glb": "c983d1cdc95e80cc66273861da47e3d1bb44e4d87cd05c2c5bb2af43a55b4ca0", "models/c.glb": "c983d1cdc95e80cc66273861da47e3d1bb44e4d87cd05c2c5bb2af43a55b4ca0"}, "note": "the server once held 1.9 GB on seven 16 MiB .gltf; the content catalogue's gltf-total-over-32mib"},
+      {"name": "bundle-vrm-redistribution-prohibited", "dir": "content/releases/bundle-vrm-redistribution-prohibited", "manifest": "content/releases/bundle-vrm-redistribution-prohibited/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_LICENCE_REFUSED", "detail": "characters/scout.astrachar!characters/aiko/body.vrm", "note": "the body's VRM licence refuses redistribution; a declared licence cannot override it"},
+      {"name": "bundle-glb-prohibited-beside-allowed-body", "dir": "content/releases/bundle-glb-prohibited-beside-allowed-body", "manifest": "content/releases/bundle-glb-prohibited-beside-allowed-body/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_LICENCE_REFUSED", "detail": "characters/scout.astrachar!characters/aiko/accessories/hat/hat.glb", "note": "the old games reading opened the body alone, and then only when it parsed"},
+      {"name": "bundle-vrm-metas-disagree", "dir": "content/releases/bundle-vrm-metas-disagree", "manifest": "content/releases/bundle-vrm-metas-disagree/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_LICENCE_CONFLICT", "detail": "characters/scout.astrachar!characters/aiko/body.vrm", "note": "O-2, inside a bundle"},
+      {"name": "bundle-gap-between-entries", "dir": "content/releases/bundle-gap-between-entries", "manifest": "content/releases/bundle-gap-between-entries/astra-gi.toml", "verdict": "refuse", "code": "E_ZIP_HEADERS_INCONSISTENT", "detail": "characters/scout.astrachar!", "note": "a zip inside the release zip is walked by content's own walk_zip, never by zipfile"},
+      {"name": "bundle-avatar-in-pack", "dir": "content/releases/bundle-avatar-in-pack", "manifest": "content/releases/bundle-avatar-in-pack/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_AVATAR_IN_PACK", "detail": "packs/decoy.astrapack!clips/decoy.vrma", "note": "the content catalogue's decoy-allowed-vrm-in-animset.astrapack, byte for byte, wrapped into a GI release: an avatar-classified clip inside an animations pack is refused whatever its verdict (ingest-v1.md §4.3), so the catalogue, the launcher's gi-probe and the server refuse it alike"},
+      {"name": "bundle-vrm0-licence-other", "dir": "content/releases/bundle-vrm0-licence-other", "manifest": "content/releases/bundle-vrm0-licence-other/astra-gi.toml", "verdict": "accept", "flags": ["F_CONTENT_VRM_META_UNKNOWN"], "note": "content's Unknown is games' flag; without the declared licence it would be E_CONTENT_LICENCE_UNDECLARED"},
+      {"name": "bundle-animset-wave", "dir": "content/releases/bundle-animset-wave", "manifest": "content/releases/bundle-animset-wave/astra-gi.toml", "verdict": "accept", "flags": ["F_CONTENT_LICENCE_DECLARED"], "note": "the declared licence covers every part of the bundle (content's declared_licence); content ALWAYS holds a declared-licence part for a moderator, surfaced with its OWN flag (manifest.md §2.7.3; S6)"},
+      {"name": "bundle-animset-builtin-only", "dir": "content/releases/bundle-animset-builtin-only", "manifest": "content/releases/bundle-animset-builtin-only/astra-gi.toml", "verdict": "accept", "flags": ["F_CONTENT_LICENCE_DECLARED"], "note": "every [[clips]] row is builtin: and the pack is embedded in a GI release: ingest-v1.md step 10's no-clip-file refusal does not apply, because a GI-embedded pack never enters the animsets index"},
+      {"name": "bundle-animset-builtin-and-missing", "dir": "content/releases/bundle-animset-builtin-and-missing", "manifest": "content/releases/bundle-animset-builtin-and-missing/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "no clip file", "note": "one builtin: row plus a row naming clips/walk.fbx, which the pack lacks: mixed, so the exemption does not apply"},
+      {"name": "bundle-two-flags", "dir": "content/releases/bundle-two-flags", "manifest": "content/releases/bundle-two-flags/astra-gi.toml", "verdict": "accept", "flags": ["F_CONTENT_VRM_META_UNKNOWN", "F_CONTENT_LICENCE_DECLARED"], "note": "ONE embedded bundle needs BOTH flags at once -- an Unknown body plus a separate declared pack with no VRM meta; neither is dropped (review item 3, manifest.md §2.7.3)"},
+      {"name": "bundle-model-aiko", "dir": "content/releases/bundle-model-aiko", "manifest": "content/releases/bundle-model-aiko/astra-gi.toml", "verdict": "accept", "note": "the bundle's own allowed VRM meta covers every part it has"},
+      {"name": "bundle-renamed", "dir": "content/releases/bundle-renamed", "manifest": "content/releases/bundle-renamed/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "not .astrachar or .astrapack", "note": "the bundle rule's own name-and-content agreement, as for a GLB"},
+      {"name": "bundle-audio-licence-undeclared", "dir": "content/releases/bundle-audio-licence-undeclared", "manifest": "content/releases/bundle-audio-licence-undeclared/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_LICENCE_UNDECLARED", "detail": "characters/scout.astrachar!", "note": "a declared licence on the part would cover the audio (content's declared_licence); the VRM body's licence does not"},
+      {"name": "vrm-named-manifest-nested", "dir": "content/releases/vrm-named-manifest-nested", "manifest": "content/releases/vrm-named-manifest-nested/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "not .vrm, .glb or .vrma", "note": "the manifest exemption once matched the basename at any depth"},
+      {"name": "json-many-keys-no-asset", "dir": "content/releases/json-many-keys-no-asset", "manifest": "content/releases/json-many-keys-no-asset/astra-gi.toml", "verdict": "accept", "max_seconds": 5, "synth": {"data/a.json": "json-16mib-many-keys", "data/b.json": "json-16mib-many-keys", "data/c.json": "json-16mib-many-keys", "data/d.json": "json-16mib-many-keys", "data/e.json": "json-16mib-many-keys"}, "sha256": {"data/a.json": "f2a85bcbd32e6b3ff2886c83cd95c268e304df4297097145bd7d28a36057db06", "data/b.json": "f2a85bcbd32e6b3ff2886c83cd95c268e304df4297097145bd7d28a36057db06", "data/c.json": "f2a85bcbd32e6b3ff2886c83cd95c268e304df4297097145bd7d28a36057db06", "data/d.json": "f2a85bcbd32e6b3ff2886c83cd95c268e304df4297097145bd7d28a36057db06", "data/e.json": "f2a85bcbd32e6b3ff2886c83cd95c268e304df4297097145bd7d28a36057db06"}, "note": "before the prefilter the gate spent ~20 s on this release; twenty such files cost 102 s"},
+      {"name": "pak-utf16-bom", "dir": "content/releases/pak-utf16-bom", "manifest": "content/releases/pak-utf16-bom/astra-gi.toml", "verdict": "accept", "max_peak_mib": 4, "synth": {"data/level.pak": "pak-utf16-bom"}, "sha256": {"data/level.pak": "92a98e454f64b381214fd6a636719ae4f1e2b1422b7e14bacfc3507bb08dd0a7"}, "note": "decoded whole, as before, it cost ~80 MB; a 128 MiB one cost 658 MB"},
+      {"name": "bundle-gltf-total-over-32mib", "dir": "content/releases/bundle-gltf-total-over-32mib", "manifest": "content/releases/bundle-gltf-total-over-32mib/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "in the release with this bundle, over 33554432", "synth": {"packs/a.astrapack": "astrapack-gltf-11mib", "packs/b.astrapack": "astrapack-gltf-11mib", "packs/c.astrapack": "astrapack-gltf-11mib"}, "sha256": {"packs/a.astrapack": "35524df2fac8e685f92d12097eeb0ec4726fcc2cc23cbd072bd3e4764d3828f1", "packs/b.astrapack": "35524df2fac8e685f92d12097eeb0ec4726fcc2cc23cbd072bd3e4764d3828f1", "packs/c.astrapack": "35524df2fac8e685f92d12097eeb0ec4726fcc2cc23cbd072bd3e4764d3828f1"}, "flags": ["F_CONTENT_LICENCE_DECLARED"], "note": "four bundles of 32 MiB each once made the gate parse 128 MiB of JSON (787 MB, 31 s), and accepted them; packs a and b are declared-licence held before c's format refusal is reached"},
+      {"name": "jar-vrm-undeclared", "dir": "content/releases/jar-vrm-undeclared", "manifest": "content/releases/jar-vrm-undeclared/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_UNDECLARED", "note": "archives are opened one level deep with the content contract's own walk_zip"},
+      {"name": "jar-vrm-declared", "dir": "content/releases/jar-vrm-declared", "manifest": "content/releases/jar-vrm-declared/astra-gi.toml", "verdict": "accept", "note": "<archive path>!<inner path> is the part's path"},
+      {"name": "jar-vrm-prohibited", "dir": "content/releases/jar-vrm-prohibited", "manifest": "content/releases/jar-vrm-prohibited/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_LICENCE_REFUSED", "note": "a declared licence cannot override it"},
+      {"name": "jar-glb-named-bin", "dir": "content/releases/jar-glb-named-bin", "manifest": "content/releases/jar-glb-named-bin/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "detail": "not .vrm, .glb or .vrma", "note": "the by-bytes rule, one level deep"},
+      {"name": "jar-cloaked", "dir": "content/releases/jar-cloaked", "manifest": "content/releases/jar-cloaked/astra-gi.toml", "verdict": "refuse", "code": "E_ZIP_HEADERS_INCONSISTENT", "detail": "a gap before it", "note": "content's walk_zip and every one of its cloak checks"},
+      {"name": "jar-zip64", "dir": "content/releases/jar-zip64", "manifest": "content/releases/jar-zip64/astra-gi.toml", "verdict": "accept", "flags": ["F_CONTENT_ARCHIVE_UNSCANNED"], "note": "a large modpack needs zip64; content refuses it in a bundle"},
+      {"name": "jar-in-jar", "dir": "content/releases/jar-in-jar", "manifest": "content/releases/jar-in-jar/astra-gi.toml", "verdict": "accept", "flags": ["F_CONTENT_ARCHIVE_UNSCANNED"], "note": "Fabric and Forge nest jars; the inner one is not opened"},
+      {"name": "jar-5000-entries", "dir": "content/releases/jar-5000-entries", "manifest": "content/releases/jar-5000-entries/astra-gi.toml", "verdict": "accept", "synth": {"mods/lang.jar": "jar-5000-entries"}, "sha256": {"mods/lang.jar": "dbccc992dd8281e603dba1ed8771593e1e2816c25a6b355c8a7b4cfc6b9dd751"}, "note": "game archives get their own limits: 65,536 entries, 512 MiB uncompressed"},
+      {"name": "json-asset-string", "dir": "content/releases/json-asset-string", "manifest": "content/releases/json-asset-string/astra-gi.toml", "verdict": "accept", "note": "the content catalogue's is_gltf_json would call this a glTF"},
+      {"name": "gltf-uri-space-encoded", "dir": "content/releases/gltf-uri-space-encoded", "manifest": "content/releases/gltf-uri-space-encoded/astra-gi.toml", "verdict": "accept", "note": "the encoded name resolves to a present file"},
+      {"name": "gltf-uri-double-encoded", "dir": "content/releases/gltf-uri-double-encoded", "manifest": "content/releases/gltf-uri-double-encoded/astra-gi.toml", "verdict": "refuse", "code": "E_CONTENT_FORMAT", "note": "the content catalogue decodes once and refuses a leftover %, never decoding twice"}
+    ],
+    "vrm_gate": [
+      { "name": "allowed", "file": "content/vrm/allowed.vrm", "verdict": "accept", "note": "0.x, isolates neither trigger: licenseName=CC_BY (a UniVRM token; O-2c), allowedUserName=Everyone, plus the usage flags" },
+      { "name": "allowed-vrm1", "file": "content/vrm/allowed-vrm1.vrm", "verdict": "accept", "note": "1.0, same shape as 'allowed' plus its own usage flags" },
+      { "name": "refused-vrm0-only-author", "file": "content/vrm/refused-vrm0-only-author.vrm", "verdict": "refuse", "field": "extensions.VRM.meta.allowedUserName", "value": "OnlyAuthor", "defaulted": false },
+      { "name": "refused-vrm1-only-author", "file": "content/vrm/refused-vrm1-only-author.vrm", "verdict": "refuse", "field": "extensions.VRMC_vrm.meta.avatarPermission", "value": "onlyAuthor", "defaulted": false },
+      { "name": "refused-vrm0-named-people", "file": "content/vrm/refused-vrm0-named-people.vrm", "verdict": "refuse", "field": "extensions.VRM.meta.allowedUserName", "value": "ExplicitlyLicensedPerson", "defaulted": false },
+      { "name": "refused-vrm1-named-people", "file": "content/vrm/refused-vrm1-named-people.vrm", "verdict": "refuse", "field": "extensions.VRMC_vrm.meta.avatarPermission", "value": "onlySeparatelyLicensedPerson", "defaulted": false },
+      { "name": "refused-vrm0-redistribution-prohibited", "file": "content/vrm/refused-vrm0-redistribution-prohibited.vrm", "verdict": "refuse", "field": "extensions.VRM.meta.licenseName", "value": "Redistribution_Prohibited", "defaulted": false },
+      { "name": "refused-vrm1-redistribution-false", "file": "content/vrm/refused-vrm1-redistribution-false.vrm", "verdict": "refuse", "field": "extensions.VRMC_vrm.meta.allowRedistribution", "value": false, "defaulted": false },
+      { "name": "refused-vrm1-redistribution-string", "file": "content/vrm/refused-vrm1-redistribution-string.vrm", "verdict": "refuse", "field": "extensions.VRMC_vrm.meta.allowRedistribution", "value": "true", "defaulted": false, "note": "O-2b: the string \"true\" is not a bool -- prohibited" },
+      { "name": "refused-vrm0-absent-fields", "file": "content/vrm/refused-vrm0-absent-fields.vrm", "verdict": "refuse", "field": "extensions.VRM.meta.licenseName", "value": null, "defaulted": true, "note": "meta present but empty -- UniVRM's own absent-licenseName default is prohibited" },
+      { "name": "refused-vrm1-absent-fields", "file": "content/vrm/refused-vrm1-absent-fields.vrm", "verdict": "refuse", "field": "extensions.VRMC_vrm.meta.allowRedistribution", "value": null, "defaulted": true, "note": "meta present but empty -- the VRM 1.0 meta schema's own absent-allowRedistribution default is false" },
+      { "name": "unknown-no-meta", "file": "content/vrm/unknown-no-meta.vrm", "verdict": "unknown", "note": "a valid GLB with no VRM/VRMC_vrm extension at all -- G4: flagged, never refused" },
+      { "name": "unknown-vrm0-licence-other", "file": "content/vrm/unknown-vrm0-licence-other.vrm", "verdict": "unknown", "field": "extensions.VRM.meta.licenseName", "value": "Other", "note": "O-2b: Other means the terms are elsewhere -- unknown, never allowed (the content contract's vrm0-licence-other)" },
+      { "name": "unknown-vrm0-licence-unrecognised", "file": "content/vrm/unknown-vrm0-licence-unrecognised.vrm", "verdict": "unknown", "field": "extensions.VRM.meta.licenseName", "value": "Redistribution_Allowed", "note": "O-2b/O-2c: no UniVRM LicenseType, not CC0/CC_* -- what allowed.vrm carried until it was corrected" },
+      { "name": "unknown-vrm0-user-unrecognised", "file": "content/vrm/unknown-vrm0-user-unrecognised.vrm", "verdict": "unknown", "field": "extensions.VRM.meta.allowedUserName", "value": "Anyone", "note": "O-2b: an unrecognised permission token is unknown, never allowed" },
+      { "name": "unknown-vrm1-avatar-unrecognised", "file": "content/vrm/unknown-vrm1-avatar-unrecognised.vrm", "verdict": "unknown", "field": "extensions.VRMC_vrm.meta.avatarPermission", "value": "anyone", "note": "O-2b: an unrecognised permission token is unknown, never allowed" },
+      { "name": "metas-disagree", "file": "content/vrm/vrm-metas-disagree.vrm", "verdict": "conflict", "field": "gate verdict", "note": "O-2: VRM 0.x meta allows (licenseName=CC_BY, allowedUserName=Everyone); VRM 1.0 meta prohibits (allowRedistribution=false). A reader that stops at the first meta found would pass it." },
+      { "name": "metas-agree", "file": "content/vrm/vrm-metas-agree.vrm", "verdict": "accept", "note": "both a VRM 0.x and a VRM 1.0 meta present, both allow and their overlapping usage flags (violent, sexual) agree -- reading both must still pass" },
+      { "name": "metas-unknown-vs-allowed", "file": "content/vrm/vrm-metas-unknown-vs-allowed.vrm", "verdict": "conflict", "field": "gate verdict", "note": "O-2b: VRM 0.x reads unknown (licenseName=Other), VRM 1.0 reads allowed -- an unknown against an allowed is a conflict" },
+      { "name": "vrm-duplicate-key", "file": "content/vrm/vrm-duplicate-key.vrm", "verdict": "format", "detail": "twice", "note": "allowRedistribution false then true: one reader's false is another's true" },
+      { "name": "glb-duplicate-extensions", "file": "content/vrm/glb-duplicate-extensions.glb", "verdict": "format", "detail": "twice", "note": "two `extensions` members: refused before classification, never read as plain" },
+      { "name": "vrm-chunk-past-eof", "file": "content/vrm/vrm-chunk-past-eof.vrm", "verdict": "format", "detail": "past the end", "note": "the JSON chunk is declared 8 bytes longer than the file (the content catalogue's vrm-chunk-past-eof)" },
+      { "name": "vrm-header-length-wrong", "file": "content/vrm/vrm-header-length-wrong.vrm", "verdict": "format", "detail": "header says", "note": "the GLB header's total length is not the file's size" },
+      { "name": "glb-remote-uri", "file": "content/vrm/glb-remote-uri.glb", "verdict": "format", "detail": "external uri", "note": "a GLB carries everything it needs; an https image uri would make Astra fetch it (the content catalogue's glb-remote-uri)" },
+      { "name": "glb-data-uri", "file": "content/vrm/glb-data-uri.glb", "verdict": "unknown", "note": "a data: uri is not external; a plain GLB has no VRM meta" }
+    ]
+  }
+}

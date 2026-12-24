@@ -1,0 +1,50 @@
+# Invalid: description-too-many-locales. 33 locales, over the 32 cap (manifest.md §2.10).
+schema = 1
+
+[integration]
+id = "someone.peak-astra"
+name = "Astra in PEAK"
+version = "1.2.0"
+license = "MIT"
+
+[integration.description]
+en = "Climb together."
+aa = "x"
+ab = "x"
+ac = "x"
+ad = "x"
+ae = "x"
+af = "x"
+ag = "x"
+ah = "x"
+ai = "x"
+aj = "x"
+ba = "x"
+bb = "x"
+bc = "x"
+bd = "x"
+be = "x"
+bf = "x"
+bg = "x"
+bh = "x"
+bi = "x"
+bj = "x"
+ca = "x"
+cb = "x"
+cc = "x"
+cd = "x"
+ce = "x"
+cf = "x"
+cg = "x"
+ch = "x"
+ci = "x"
+cj = "x"
+da = "x"
+db = "x"
+dc = "x"
+
+[target]
+steam_appid = 1966720
+exe = "Lethal Company.exe"
+platforms = ["windows-x64"]
+anti_cheat = "none"

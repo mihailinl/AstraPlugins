@@ -21,14 +21,14 @@ gRPC on loopback. Two services run in opposite directions:
 - `PluginHostService` — **plugin → daemon**. Astra serves it; your plugin calls
   out to log, fire a trigger, set a variable, push to the UI.
 
-35 hooks across the two, protocol version 1, one source of truth in
-[`spec/hooks.yaml`](spec/hooks.yaml). All three SDKs implement all 35 — see
+51 hooks across the two, protocol version 1, one source of truth in
+[`spec/hooks.yaml`](spec/hooks.yaml). All three SDKs implement all 51 — see
 the generated hook-parity page under [`docs/en/`](docs/en/README.md), which
 `tools/parity` renders from that file and CI drift-checks.
 
 ### What a plugin can do
 
-Ten capabilities. A plugin declares the ones it implements in `[capabilities]`
+Fifteen capabilities. A plugin declares the ones it implements in `[capabilities]`
 in its `plugin.toml`; the list is closed, and an unknown key is a hard parse
 error rather than a silently-dropped line
 (`astra-plugin-cli/vendor/astra-plugin-manifest/src/capabilities.rs`).
@@ -40,7 +40,12 @@ error rather than a silently-dropped line
 | `triggers` | Define trigger types a user's command can start from |
 | `tts` | Be a text-to-speech provider |
 | `stt` | Be a speech-to-text provider, one-shot or streaming |
+| `wakeword` | Be the wake-word detector Astra listens with ([docs/en/wakeword-plugins.md](docs/en/wakeword-plugins.md)) |
 | `ai_provider` | Be a completion backend |
+| `web_search` | Be a web search provider the user can pick for the assistant's searches ([docs/en/web-search-plugins.md](docs/en/web-search-plugins.md)) |
+| `image_provider` | Draw the pictures the assistant's `generate_image` tool makes, in an Astra built with `plugin-provider-slots` — no release yet ([docs/en/image-provider-plugins.md](docs/en/image-provider-plugins.md)) |
+| `music_provider` | Connect music services Astra's player and the assistant can drive: like, queue, search and play ([docs/en/music-provider-plugins.md](docs/en/music-provider-plugins.md)) |
+| `native_widgets` | Draw widgets on Astra's taskbar and island from trees of GPUI's building blocks, with clicks and wheel turns coming back — in no Astra release yet ([docs/en/native-widget-plugins.md](docs/en/native-widget-plugins.md)) |
 | `client` | Be a chat front-end of your own, with its own session |
 | `ui_contributions` | Add pages, panels and overlays to the Astra window |
 | `event_handlers` | Subscribe to daemon events |
@@ -50,17 +55,19 @@ error rather than a silently-dropped line
 
 Capabilities are the inbound direction only. The outbound direction —
 which host RPCs your plugin is allowed to call — is `[permissions]`, and it is
-**default-deny**. Of the ten host RPCs, four are always allowed (`Register`,
-`GetPluginSelfConfig`, `PluginLog`, `GetDaemonInfo`) and six are gated on a
+**default-deny**. Of the sixteen host RPCs, four are always allowed (`Register`,
+`GetPluginSelfConfig`, `PluginLog`, `GetDaemonInfo`) and twelve are gated on a
 consented permission; two more permissions (`dom_access`, `client`) gate a
-surface rather than a call. The table lives in the daemon at
+surface rather than a call, and one (`receive_attachments`) gates what the
+daemon sends a tool. The table lives in the daemon at
 `astra-daemon/src/plugins/host_service.rs` (`HOST_RPC_PERMISSIONS`) and a test
 there fails if a new host RPC ships ungated.
 
-Eight permission ids, each with a `reason` you write and the user reads on the
+Fourteen permission ids, each with a `reason` you write and the user reads on the
 install consent sheet: `fire_trigger`, `subscribe_events`, `set_variable`,
 `send_chat_message`, `push_to_ui`, `set_theme_contribution`, `dom_access`,
-`client`.
+`client`, `read_ai_settings`, `speak`, `read_user_identity`,
+`receive_attachments`, `request_settings_change`, `propose_commands`.
 
 ### What a plugin is **not**
 
@@ -78,37 +85,45 @@ someone you are willing to run code from.
 
 ### 1. Get the CLI
 
-**Download a binary.** Release [`cli-v0.2.1`][rel] carries
-`astra-plugin-0.2.1-linux-x64-musl.tar.gz`,
-`astra-plugin-0.2.1-linux-x64-gnu.tar.gz`,
-`astra-plugin-0.2.1-windows-x64.zip`, `SHA256SUMS.txt` and
-`astra-plugin-0.2.1.sigstore.jsonl`. No toolchain:
+**One line.** `curl -fsSL https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.sh | sh`
+on Linux x64 or macOS arm64, `irm https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.ps1 | iex`
+on Windows.
+
+**Or download by hand.** Release [`cli-v0.6.0`][rel] carries
+`astra-plugin-0.6.0-linux-x64-musl.tar.gz`,
+`astra-plugin-0.6.0-linux-x64-gnu.tar.gz`,
+`astra-plugin-0.6.0-macos-arm64.tar.gz`,
+`astra-plugin-0.6.0-windows-x64.zip`, `SHA256SUMS.txt` and
+`astra-plugin-0.6.0.sigstore.jsonl`. No toolchain:
 
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt    # …-musl.tar.gz: OK
-tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
 ```
 
 Take **musl** on any Linux: the gnu build needs glibc 2.39 or newer, which
 Ubuntu 22.04, Debian 12 and RHEL 9 do not have, while the musl build is
 `static-pie` and needs no libc. `--ignore-missing` is not optional —
-`SHA256SUMS.txt` lists all three archives, so without it `sha256sum` exits 1
-over the two you did not download. To check who built it rather than only that
+`SHA256SUMS.txt` lists all four archives, so without it `sha256sum` exits 1
+over the three you did not download. To check who built it rather than only that
 the bytes match, `gh attestation verify <archive> --bundle
-astra-plugin-0.2.1.sigstore.jsonl --repo mihailinl/AstraPlugins`; it is silent
-and exits `0` on success.
+astra-plugin-0.6.0.sigstore.jsonl --repo mihailinl/AstraPlugins --signer-workflow
+mihailinl/AstraPlugins/.github/workflows/release-cli.yml`; it is silent and
+exits `0` on success.
 
-There is no macOS or ARM archive yet — build from source there.
+There is no ARM Linux or Intel Mac archive — install from crates.io or build from
+source there.
 
-**`cargo install astra-plugin-cli` does not work**, and will not until a
-separate crate ships: the CLI depends on a vendored `astra-plugin-manifest` by
-path, cargo never packages a path dependency's source, so the crate cannot be
-published (`https://index.crates.io/as/tr/astra-plugin-cli` answers `404` where
-`astra-plugin-sdk` answers `200`). No date is promised.
+**Or from crates.io**, from 0.5.0 on: `cargo install astra-plugin-cli --locked`.
+Through 0.4.0 it did not work: the CLI depended on its vendored
+`astra-plugin-manifest` by path alone, which `cargo publish` refuses, so
+`cli-v0.2.1`, `cli-v0.3.0` and `cli-v0.4.0` shipped binaries and nothing on
+crates.io. `cli-v0.5.0` uploaded `astra-plugin-manifest` 0.1.0 first and the
+CLI after it.
 
-[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.3.0
+[rel]: https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.6.0
 
 **Or build from source** — one line, no clone:
 
@@ -123,7 +138,7 @@ astra-plugin --version          # astra-plugin <version>
 chose.
 
 **On a source build, do not read the build's health off that number.** A
-downloaded `0.2.1` binary is built from the `cli-v0.2.1` tag and has the fix
+downloaded `0.6.0` binary is built from the `cli-v0.6.0` tag and has the fix
 below. `init-ci` used to pin an
 annotated tag's object SHA instead of the commit it names, so every first
 release died with `invalid value workflow reference` before a job started
@@ -152,15 +167,13 @@ cargo install --path AstraPlugins/astra-plugin-cli --locked
 A bare `git clone` checks out `master`, and `master` carries the current CLI —
 there is no branch you need to know about.
 
-Building from source needs Rust 1.85+ **and `protoc` on PATH** — the CLI depends on
+Building from source needs Rust 1.88+ **and `protoc` on PATH** — the CLI depends on
 `astra-plugin-sdk`, whose `build.rs` compiles `proto/plugin.proto` with
 tonic-build, which calls an external `protoc`. `apt install protobuf-compiler` /
 `pacman -S protobuf` / `brew install protobuf` / `winget install
 Google.Protobuf`.
 
-Every crate here is `edition = "2024"`, so the floor is whatever Rust first
-supported that edition — 1.85. No crate declares a `rust-version`, and CI builds
-on `stable`, so that is the only bound that is actually enforced. The installed
+The CLI declares `rust-version = "1.88"`, which its dependencies set. The installed
 binary is called `astra-plugin`, not `astra-plugin-cli`.
 
 Longer version, including what to do when it does not work:
@@ -202,10 +215,11 @@ passes on a fresh scaffold.
 
 **Before you `cargo add` / `pip install` / `npm install` anything by hand, read
 [Publication state](#publication-state) below.** The scaffolds' pins resolve to
-versions that are on the public registries — Rust 0.7.1, Python 0.6.1,
-TypeScript 0.7.0, verified against `index.crates.io`, PyPI and the npm registry
-on 2026-09-24 — but every *older* version there fails every host call, which is
-why those pins have lower bounds and are not worth relaxing.
+the versions in its "Published" column, which CI holds to crates.io, PyPI and
+the npm registry on every run. Those registries also still serve versions older
+than Rust 0.6.0, Python 0.5.0 and TypeScript 0.5.0, and every one of those fails
+every host call, which is why the pins have lower bounds and are not worth
+relaxing.
 
 ### 3. Iterate
 
@@ -220,87 +234,17 @@ astra-plugin doctor       # why won't it start: toolchains, daemon, entry point,
 `dev` talks to the daemon on the port it wrote to `<config>/daemon.port`,
 defaulting to `127.0.0.1:32000`.
 
-### 4. Release
-
-**Publishing a plugin means one specific thing: a tagged release that GitHub's
-CI builds and attests, plus one listing request, ever.** Pushing your source to
-GitHub is not publishing. Sending someone a zip is not publishing. Asking a
-maintainer to build your plugin is not publishing. The registry pins your plugin
-by the digest of the exact file a user downloads and reads GitHub's build
-attestation to learn which workflow, at which commit, in which repository
-produced those bytes — and a file you built on your laptop carries neither.
-
-You write no YAML.
+### 4. Publish
 
 ```bash
-astra-plugin init-ci      # writes .github/workflows/release.yml, pinned by commit SHA
-astra-plugin version 0.2.0
-git commit -am "release 0.2.0"
-git tag v0.2.0 && git push --tags
+astra-plugin init-ci                     # once: a release workflow you own
+astra-plugin init-ci --binding <token>   # once: ties the repository to your Minice account
+astra-plugin publish                     # tags, waits for the release, opens the submission page
 ```
 
-The tag starts your `release.yml`, which calls the reusable
-[`plugin-release.yml`](.github/workflows/plugin-release.yml) in this repository —
-on `master`, released as the tag `plugin-release/v1`, which `init-ci` resolves
-and pins by commit SHA. That workflow builds one `.astraplugin` per platform,
-creates the GitHub Release and has GitHub **attest** each asset, so anyone can
-run
-
-```bash
-gh attestation verify <file>.astraplugin --repo <owner>/<repo>
-```
-
-and learn which repository, workflow and commit produced that exact file. It
-does not prove the code is safe.
-
-### 5. Get listed — once, ever
-
-**First, prove you control the repository.** Commit your GitHub login to
-`.well-known/astra-plugin-owner` on the default branch:
-
-```bash
-mkdir -p .well-known
-echo 'your-github-login' > .well-known/astra-plugin-owner
-git add .well-known/astra-plugin-owner && git commit -m "Astra registry owner" && git push
-```
-
-The attestation proves which repository built the bundle; this proves that the
-person requesting the listing controls that repository, so a stranger cannot
-list someone else's plugin and own its updates. Skip it and the first answer you
-get is `E_OWNERSHIP_UNPROVEN` — the automatic checks cannot cover for you,
-because GitHub answers `403` when the registry asks who has `admin` on a
-repository it cannot see into, and the release author is `github-actions[bot]`
-rather than you whenever CI publishes the release. Full explanation:
-[Get listed §2](docs/en/5-publish/get-listed.md#2--prove-you-control-the-repository).
-
-Then:
-
-```bash
-astra-plugin publish --dry-run   # every registry check that can run locally
-astra-plugin publish             # opens a prefilled listing request
-```
-
-`publish` uploads nothing and holds no credential: the submission carries only
-`owner/repo` and a tag. The registry reads your GitHub Release, verifies every
-asset from scratch, and lists it. After that, a new tag is the whole release —
-the registry notices it (`astra-plugin publish --notify` is the manual nudge if
-it does not). Astra then installs from **your** GitHub Release, with the digest
-pinned by the index.
-
-**Use the URL `publish` gives you.** It targets the registry's issue template,
-which applies the `listing` label, and the registry's bot only starts an ingest
-for an issue carrying that label. Two real listing requests once arrived
-unlabelled and got no answer at all, not even a refusal. Both halves of that are
-closed now: the registry has turned blank issues off, so the form is the only
-door, and a request that still reaches the bot unlabelled gets a comment naming
-the label instead of silence. The template link is the one that starts
-verification with nobody having to intervene.
-
-There is no `astra-plugin login`. Nothing in this toolchain asks you for a
-credential.
-
-**→ [The whole journey in one page](docs/en/publishing.md)**, from an empty
-directory to a listed plugin, with every command and its output.
+**→ [Publishing a plugin](docs/en/publishing.md)** is the whole path on one page:
+the install line, what `publish` does, what the registry refuses and how to fix
+it, and how to let an agent do it.
 
 ---
 
@@ -308,11 +252,11 @@ directory to a listed plugin, with every command and its output.
 
 | Package | In this tree | Published | Install |
 |---|---|---|---|
-| `astra-plugin-sdk` (crates.io) | 0.7.2 | 0.7.1 | `astra-plugin-sdk = "0.7"` |
-| `astra-plugin-sdk` (PyPI) | 0.6.2 | 0.6.1 | `pip install "astra-plugin-sdk>=0.6,<0.7"` |
-| `astra-plugin-sdk` (npm) | 0.7.1 | 0.7.0 | `npm install astra-plugin-sdk` |
-| `astra-plugin-macros` (crates.io) | 0.7.2 | 0.7.1 | arrives with the SDK |
-| `astra-plugin-cli` (crates.io) | 0.4.0 | **not on crates.io**; binaries released as [`cli-v0.3.0`][rel] (linux-x64 musl + gnu, windows-x64) | download an archive, or `cargo install --git https://github.com/mihailinl/AstraPlugins astra-plugin-cli --locked` |
+| `astra-plugin-sdk` (crates.io) | 0.7.8 | 0.7.7 | `astra-plugin-sdk = "0.7"` |
+| `astra-plugin-sdk` (PyPI) | 0.6.7 | 0.6.6 | `pip install "astra-plugin-sdk>=0.6,<0.7"` |
+| `astra-plugin-sdk` (npm) | 0.7.6 | 0.7.5 | `npm install astra-plugin-sdk` |
+| `astra-plugin-macros` (crates.io) | 0.7.8 | 0.7.7 | arrives with the SDK |
+| `astra-plugin-cli` (crates.io) | 0.6.0 | 0.6.0; binaries released as [`cli-v0.6.0`](https://github.com/mihailinl/AstraPlugins/releases/tag/cli-v0.6.0) (linux-x64 musl + gnu, macos-arm64, windows-x64) | `cargo install astra-plugin-cli --locked`, or download an archive |
 
 **This column said npm was one publish behind for a month after it was not.**
 `sdk-v0.7.1` published `astra-plugin-macros` and `astra-plugin-sdk` to crates.io
@@ -325,19 +269,24 @@ the 0.7.0 publish failed", the TypeScript CHANGELOG went on saying
 `[0.7.0] — unreleased`, and the scaffold stayed pinned to `^0.6.0`. Ten
 TypeScript commits then landed under a version npm already had, and
 `release-sdks.yml` gate 1 would have refused the next train. The tree's
-TypeScript package is 0.7.1 now, and coupling **C23b**, in the job that already
+TypeScript package moved on to 0.7.1, which the `sdk-v0.7.2` train put on npm on
+2026-10-04, and coupling **C23b**, in the job that already
 asks the registries, fails when this column or a CHANGELOG heading marked
 `unreleased` disagrees with what the registries hold.
 
-**"In this tree" is ahead of "Published" on purpose.** A version bump lands
+**"In this tree" runs ahead of "Published" on purpose, between a version bump
+and its publish.** A version bump lands
 before its publish, so that a git-built SDK reports a number distinguishable
 from the released one; the scaffolds go on pinning the released version until
 the publish happens, or `astra-plugin new` would produce a project that cannot
 resolve its own SDK. Coupling **C11** in CI is what holds that window open only
 while each CHANGELOG's newest entry is still marked `unreleased`, and closes it
-the moment that heading gets a date. The "Published" column was verified against
-`index.crates.io`, PyPI and the npm registry on 2026-09-24, and C23b re-asks them
-on every CI run.
+the moment that heading gets a date. On 2026-10-04 no SDK row was in that
+window: the `sdk-v0.7.2` train (Release SDKs run 37236965595, at `daded81`)
+had published every version the tree carried, and each of those CHANGELOG
+headings was dated. The
+"Published" column was verified against crates.io, PyPI and the npm registry on
+2026-10-04, after that train, and C23b re-asks them on every CI run.
 
 **Take those versions or newer.** The daemon requires an `x-session-token` on
 every host RPC but `Register`, and the first SDK release that attaches one is
@@ -349,8 +298,8 @@ why the scaffold's pins have lower bounds and why they are not worth relaxing.
 Two other things, stated exactly, so that no document here implies more than is
 true:
 
-- **`trust.json` and the served catalogue are signed; the withdrawal list on
-  Pages is not yet.** The root ceremony ran on
+- **`trust.json`, the served catalogue and the withdrawal list on Pages are
+  signed.** The root ceremony ran on
   2026-08-11: `astra-registry/registry/v1/root.json` publishes two Ed25519 keys
   and `astra-daemon/src/plugins/trust.rs` (`PRODUCTION_ROOT_KEYS`) compiles in
   the same two. `registry/v1/trust.json` is now signed by `astra-root-2026a`,
@@ -360,8 +309,9 @@ true:
   what it pointed at before). Since 2026-09-20 the registry's signer signs the
   catalogue clients are served with `astra-index-2026a`. The copies committed
   on `main`, `registry/v1/index.json` and `revocations.json`, carry
-  `"signatures": []` by design, and no client reads them. **But Pages still
-  serves the unsigned withdrawal list**, so revocation is not enforced yet.
+  `"signatures": []` by design, and no client reads them. The withdrawal list
+  Pages serves is signed too, since astra-registry commit `654b942`, so
+  revocation is enforced.
 - **Prebuilt CLI binaries do not exist.** Installing the CLI requires Rust and
   `protoc`. See §1.
 
@@ -400,13 +350,13 @@ marker it did not record itself.
 | [`astra-plugin-sdk-ts/`](astra-plugin-sdk-ts/README.md) | TypeScript SDK |
 | [`astra-plugin-cli/`](astra-plugin-cli/README.md) | The `astra-plugin` command |
 | [`astra-plugin-macros/`](astra-plugin-macros/README.md) | `#[astra::plugin]` and friends — an implementation detail of the Rust SDK |
-| [`examples/`](examples/README.md) | Eleven plugins, from 15 lines to a WebAssembly Doom |
+| [`examples/`](examples/README.md) | Fourteen plugins, from 15 lines to a WebAssembly Doom |
 | [`proto/plugin.proto`](proto/plugin.proto) | The protocol, single source; each SDK vendors a checked copy |
 | [`spec/hooks.yaml`](spec/hooks.yaml) | The hook table every parity check reads |
 | [`docs/en/`](docs/en/README.md) | The documentation |
 | [`PRODUCTION_PLAN.md`](PRODUCTION_PLAN.md) | Architecture, security model, and what is not built yet |
 
-Platforms: **linux-x64** and **windows-x64** for native plugins; **noarch** for
+Platforms: **linux-x64**, **windows-x64** and **macos-arm64** for native plugins; **noarch** for
 Python and TypeScript. `astra-plugin build --all-targets` produces every bundle
 a plugin needs to be installable everywhere Astra runs.
 

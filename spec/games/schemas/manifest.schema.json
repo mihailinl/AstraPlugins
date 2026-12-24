@@ -1,0 +1,313 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://astraplugins.minice.ai/spec/games/schemas/manifest.schema.json",
+  "title": "astra-gi.toml, schema 1 (JSON projection)",
+  "description": "A manifest as JSON, isomorphic to the TOML astra-game-launcher reads. Covers both the base sections GAME-INTEGRATION-MANIFEST.md already defines and the [integration.*] additions in manifest.md. additionalProperties:false mirrors exactly the sections astra-game-launcher's src/manifest.rs refuses an unknown key in (TOP_KEYS, TARGET_KEYS, FILES_KEYS, GAME_FILES_KEYS, LAUNCH_KEYS, CONFIG_WRITES_KEYS); [integration] itself stays open, because v0.3.1 reads it with no key check at all.",
+  "type": "object",
+  "required": ["schema", "integration", "target"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": 1 },
+    "integration": { "$ref": "#/$defs/integration" },
+    "target": { "$ref": "#/$defs/target" },
+    "files": { "type": "array", "items": { "$ref": "#/$defs/fileRule" } },
+    "game_files": { "type": "array", "items": { "$ref": "#/$defs/gameFileRule" } },
+    "launch": { "$ref": "#/$defs/launch" },
+    "config_writes": { "type": "array", "items": { "$ref": "#/$defs/configWrite" } }
+  },
+  "$defs": {
+    "engineCode": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,31}$",
+      "description": "spec/games/reserved.yaml engine_code_pattern. Reservation (the four built-ins, 'unknown', or a code already owned by another publisher) is an ingest-time fact, not a structural one, so it is not re-expressed as a schema enum."
+    },
+
+    "integration": {
+      "type": "object",
+      "description": "Metadata. v0.3.1 reads this table with no key check (src/manifest.rs:27-38), so additionalProperties stays true — a future [integration.*] table must be readable by today's client without a schema bump.",
+      "required": ["id", "name", "version"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[A-Za-z0-9._-]+$" },
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "authors": { "type": "array", "items": { "type": "string" } },
+        "license": { "type": "string" },
+        "repo": { "type": "string" },
+        "sdk": {
+          "type": "string",
+          "description": "manifest.md §2.5. Metadata only; shown in Settings -> Developer, never on the install sheet."
+        },
+        "engine": { "$ref": "#/$defs/integrationEngine" },
+        "loader": { "$ref": "#/$defs/integrationLoader" },
+        "capabilities": { "$ref": "#/$defs/integrationCapabilities" },
+        "foundation": { "$ref": "#/$defs/integrationFoundation" },
+        "link": { "$ref": "#/$defs/integrationLink" },
+        "content": { "$ref": "#/$defs/integrationContent" },
+        "third_party": { "$ref": "#/$defs/integrationThirdParty" },
+        "description": {
+          "type": "object",
+          "description": "manifest.md §2.10: locale -> plain text of what the integration gives the player in this game. en is required once the table exists. maxLength counts code points. Old clients ignore it (this table has no key check).",
+          "required": ["en"],
+          "propertyNames": { "pattern": "^[a-z]{2}(-[A-Z]{2})?$" },
+          "maxProperties": 32,
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 600, "pattern": "^[^\\u0000-\\u0009\\u000B-\\u001F\\u007F\\u202A-\\u202E\\u2066-\\u2069]*$" }
+        },
+        "uses": false
+      }
+    },
+
+    "integrationEngine": {
+      "type": "object",
+      "description": "manifest.md §2.1. Present only on the foundation that owns this engine code. Its full astra.engine/1 grammar is normative in engine-descriptor-v1.md and validated by engine-descriptor-v1.schema.json; this is a structural placeholder so manifest.schema.json alone can confirm the table's presence and its schema tag.",
+      "required": ["schema"],
+      "properties": {
+        "schema": { "const": "astra.engine/1" }
+      }
+    },
+
+    "integrationLoader": {
+      "type": "object",
+      "description": "manifest.md §2.2. proxies and keep_if_present must be disjoint (loader-policy-conflict); that is a cross-field rule gi-probe enforces, not expressible as a plain JSON Schema constraint here.",
+      "additionalProperties": false,
+      "properties": {
+        "proxies": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$" }
+        },
+        "keep_if_present": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$" }
+        }
+      }
+    },
+
+    "integrationCapabilities": {
+      "type": "object",
+      "description": "manifest.md §2.3. v1's only companion id is 'presentation'.",
+      "additionalProperties": false,
+      "properties": {
+        "companion": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+
+    "integrationFoundation": {
+      "type": "object",
+      "description": "manifest.md §2.4. A claim only; ingest computes built_on{entry,version,verified} from digests.",
+      "required": ["id", "version", "engine"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "engine": { "$ref": "#/$defs/engineCode" }
+      }
+    },
+
+    "integrationLink": {
+      "type": "object",
+      "description": "manifest.md §2.6. Structural shape only; the message protocol and the restricted data-schema profile are normative in link-v1.md and its own schemas/ files.",
+      "additionalProperties": false,
+      "properties": {
+        "context": { "type": "string", "description": "manifest.md §2.6: the path of the context schema, held to link-v1.md §6's AI profile. Absent = the GI sends no context." },
+        "shares_other_players": { "type": "boolean" },
+        "skill": { "type": "string" },
+        "knowledge": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*){0,3}$", "description": "manifest.md §2.6, link-v1.md §5 'Knowledge': the path of the knowledge folder in the zip. Requires knowledge_licence (semantic rule knowledge-without-licence)." },
+        "knowledge_licence": { "type": "string", "minLength": 1, "maxLength": 128, "description": "manifest.md §2.6: the knowledge base's licence, an SPDX id or text; shown on the consent sheet." },
+        "talk": { "type": "boolean", "description": "manifest.md §2.6, link-v1.md §5 'Voice key'. Absent = false." },
+        "tools": {
+          "type": "array",
+          "maxItems": 24,
+          "description": "manifest.md §2.6: at most 16 tools, or 24 for a GI with a danger = \"game\" tool (semantic rule tools-over-16-without-game).",
+          "items": {
+            "type": "object",
+            "required": ["name", "description", "params", "result"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "At most 32 characters, so game_<entryhash8>_<name> stays within 46 (link-v1.md §5 'Tools')." },
+              "description": { "type": "string", "maxLength": 200 },
+              "params": { "type": "string" },
+              "result": { "type": "string", "description": "link-v1.md §5 'A tool's result': the path of the result schema, held to §6's AI profile. Required." },
+              "danger": { "enum": ["low", "game", "high"], "description": "link-v1.md §5 'Tool danger'. Absent = high; low and game are honoured only from a signed catalogue entry. game: an action in the player's own game, when they ask, in a world where they are alone (§5 'Actions in the game')." },
+              "companion": { "type": "boolean", "description": "link-v1.md §5 'Tools that act on her'. Absent = false." },
+              "stops": { "type": "boolean", "description": "link-v1.md §5 'Actions in the game': the tool ends all of her game work. A GI with a game tool needs one, and it is low (semantic rules game-without-stop, stops-not-low). Absent = false." }
+            }
+          }
+        },
+        "triggers": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["name", "label", "data"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "label": { "type": "string" },
+              "data": { "type": "string" }
+            }
+          }
+        },
+        "events": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "required": ["name", "data"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "enum": ["session_started", "session_ended", "player_hurt", "player_fell", "player_died", "player_revived", "goal_reached", "work_ended"], "description": "link-v1.md §5 'Event words': the closed v1 list. work_ended only with a game tool and never speaks (semantic rule work-ended-misdeclared)." },
+              "data": { "type": "string" },
+              "speaks": { "type": "boolean", "description": "link-v1.md §5 'Speaking on her own'. Absent = false." }
+            }
+          }
+        }
+      }
+    },
+
+    "integrationContent": {
+      "type": "array",
+      "description": "manifest.md §2.7. One entry per non-built-in asset this GI ships (its own animations, models, art or audio). Cross-entry rules a JSON Schema cannot express -- a path declared more than once, a content-typed file with no entry or an entry with no file, the HARD VRM licence gate -- are gi-probe check's and the catalogue ingest's job, not this schema's. maxItems 1024 is contract 6.13.0 §4.6's candidate bound (at most 1024 parts[]), enforced here so a manifest past it is refused before it ever reaches ingest.",
+      "maxItems": 1024,
+      "items": { "$ref": "#/$defs/integrationContentEntry" }
+    },
+
+    "integrationContentEntry": {
+      "type": "object",
+      "description": "manifest.md §2.7. kind is restricted to the four GI content kinds. 'command' exists in the shared asset-rights rule (astra-ce's character-asset confirmation) but is never valid for a GI, so it is simply absent from this enum. licence is OPTIONAL (legal DRAFT-v3.md Part 6 G5): a .vrm part's real licence is read from the file itself, and the content check refuses E_CONTENT_LICENCE_UNDECLARED only when BOTH that reading fails or does not apply AND this key is absent -- see manifest.md §2.7.3.",
+      "required": ["path", "kind", "title", "credit"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*\\.\\.)[^:\\0]+$",
+          "description": "relative, no '..' segment, no ':' (so a 'builtin:' reference can never read as a declared part). This is the part's id; uniqueness across entries is a semantic rule (gi-probe check / ingest), not expressible here."
+        },
+        "kind": { "enum": ["animations", "character", "art", "audio"] },
+        "title": { "type": "string", "minLength": 1 },
+        "credit": { "type": "string", "minLength": 1 },
+        "licence": { "type": "string", "minLength": 1 }
+      }
+    },
+
+    "integrationThirdParty": {
+      "type": "array",
+      "description": "manifest.md §2.11. A free mod by someone else that one feature of the integration needs, downloaded by the launcher from its author's own GitHub release asset; never in the release zip. Cross-entry and cross-field rules a JSON Schema cannot express -- an id named twice, page in another repository than url (third-party-source), two folders one inside the other, a [[game_files]] destination inside a folder, a community release carrying the table (community-limit{rule=third-party}) -- are the launcher's and gi-probe check's.",
+      "items": { "$ref": "#/$defs/integrationThirdPartyEntry" }
+    },
+
+    "integrationThirdPartyEntry": {
+      "type": "object",
+      "description": "manifest.md §2.11. Every key is required; the table acts, so an unknown key is unknown-key.",
+      "required": ["id", "name", "author", "license", "page", "url", "version", "sha256", "size", "folder", "keep_if_others_in", "why"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^(?!\\.)[a-z0-9._-]{1,64}$" },
+        "name": { "type": "string", "pattern": "\\S" },
+        "author": { "type": "string", "pattern": "\\S" },
+        "license": { "type": "string", "pattern": "\\S", "description": "the mod's licence, shown on the consent sheet; not allowlist-checked" },
+        "version": { "type": "string", "pattern": "\\S" },
+        "url": {
+          "type": "string",
+          "pattern": "^https://github\\.com/(?!(.*/)?\\.{1,2}(/|$))[A-Za-z0-9._+-]{1,255}/[A-Za-z0-9._+-]{1,255}/releases/download/[A-Za-z0-9._+-]{1,255}/[A-Za-z0-9._+-]{1,255}$",
+          "description": "the author's release asset; no %, ?, #, @ or : anywhere after the host, no . or .. segment (third-party-source{reason=not-https|host|path})"
+        },
+        "page": {
+          "type": "string",
+          "pattern": "^https://github\\.com/(?!(.*/)?\\.{1,2}(/|$))[A-Za-z0-9._+-]{1,255}/[A-Za-z0-9._+-]{1,255}(/[A-Za-z0-9._+-]{1,255})*$",
+          "description": "a page of the same repository as url, owner and repo in any letter case (a cross-field rule: third-party-source{reason=other-repo})"
+        },
+        "sha256": { "type": "string", "pattern": "^[0-9A-Fa-f]{64}$" },
+        "size": { "type": "integer", "minimum": 1, "maximum": 268435456 },
+        "folder": { "$ref": "#/$defs/gameRootFolder" },
+        "keep_if_others_in": { "type": "array", "items": { "$ref": "#/$defs/gameRootFolder" } },
+        "why": {
+          "type": "object",
+          "required": ["en"],
+          "propertyNames": { "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$" },
+          "additionalProperties": { "type": "string", "pattern": "\\S" }
+        }
+      }
+    },
+
+    "gameRootFolder": {
+      "type": "string",
+      "description": "manifest.md §2.11: a folder relative to ${game_root}, written without the placeholder. No root, drive, backslash, '..' or '.' segment, empty segment or placeholder (path-escapes).",
+      "pattern": "^(?!/)(?!.*//)(?!.*/$)(?!(.*/)?\\.{1,2}(/|$))(?!.*\\$\\{)[^\\\\:\\u0000-\\u001F\\u007F]+$"
+    },
+
+    "target": {
+      "type": "object",
+      "required": ["exe", "platforms", "anti_cheat"],
+      "additionalProperties": false,
+      "properties": {
+        "steam_appid": { "type": "integer", "minimum": 1 },
+        "exe": { "type": "string", "minLength": 1 },
+        "engine": { "$ref": "#/$defs/engineCode" },
+        "platforms": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "enum": ["windows-x64", "linux-proton"] }
+        },
+        "anti_cheat": { "type": "string", "minLength": 1 }
+      }
+    },
+
+    "fileRule": {
+      "type": "object",
+      "required": ["from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "from": { "type": "string", "minLength": 1 },
+        "to": { "type": "string", "minLength": 1 }
+      }
+    },
+
+    "gameFileRule": {
+      "type": "object",
+      "required": ["from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "from": { "type": "string", "minLength": 1 },
+        "to": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+
+    "launch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "args": { "type": "array", "items": { "type": "string" } },
+        "proton_dll_overrides": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "enum": ["native", "builtin", "native,builtin", "builtin,native", "n", "b", "n,b", "b,n", ""]
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+
+    "configWrite": {
+      "type": "object",
+      "required": ["file", "section", "set"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string", "minLength": 1 },
+        "section": { "type": "string", "minLength": 1 },
+        "set": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    }
+  }
+}

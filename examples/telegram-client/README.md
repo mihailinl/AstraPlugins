@@ -15,6 +15,12 @@ command; `/clear` starts over where you already are. **However it was opened,
 the first message written in it becomes its name** — the same name the
 conversation gets in Astra.
 
+## Two things to check after updating
+
+- **English.** *The owner:* an update to 0.6.3 or earlier could make the bot forget its owner. This concerns you if "Allowed users" is empty in the plugin's settings. Write to your bot; if it does not answer as usual, do what its answer says. If it does not answer you at all, write your Telegram username or number into that field and save: from then on it listens only to you and to the people you let in. *The log:* after a network error, versions 0.2.0 to 0.6.1 could write the bot's token into the plugin's log, and since 0.6.0 a proxy password typed into the address field. If you gave such a log to somebody, make a new token with [@BotFather](https://t.me/BotFather) and change that password.
+- **Русский.** *Владелец:* обновление до 0.6.3 или более ранней версии могло стереть у бота память о владельце. Это касается вас, если в настройках плагина поле «Разрешённые пользователи» пустое. Напишите своему боту; если он отвечает не как обычно, сделайте, что сказано в его ответе. Если он не отвечает вам совсем, впишите в это поле своё имя пользователя Telegram или номер и сохраните: после этого он слушает только вас и тех, кого добавите вы. *Журнал:* после сбоя сети версии с 0.2.0 по 0.6.1 могли записать в журнал плагина ключ бота, а с версии 0.6.0 и пароль прокси, вписанный в поле адреса. Если вы кому-то передавали такой журнал, получите новый ключ у [@BotFather](https://t.me/BotFather) и смените этот пароль.
+- **Українська.** *Власник:* оновлення до 0.6.3 або ранішої версії могло стерти в бота пам'ять про власника. Це стосується вас, якщо в налаштуваннях плагіна поле «Allowed users» порожнє. Напишіть своєму боту; якщо він відповідає не так, як завжди, зробіть те, що сказано в його відповіді. Якщо він не відповідає вам зовсім, впишіть у це поле своє ім'я користувача Telegram або номер і збережіть: після цього він слухає лише вас і тих, кого додасте ви. *Журнал:* після збою мережі версії з 0.2.0 до 0.6.1 могли записати в журнал плагіна ключ бота, а з версії 0.6.0 і пароль проксі, вписаний у поле адреси. Якщо ви комусь передавали такий журнал, отримайте новий ключ у [@BotFather](https://t.me/BotFather) і змініть цей пароль.
+
 ## What it does
 
 - **Any message** you send the bot goes to Astra, and the answer streams back
@@ -35,13 +41,8 @@ conversation gets in Astra.
   Telegram the way they do in Astra's sidebar. The chat the command was typed in
   is left exactly as it was.
 
-  **Where that is possible is Telegram's answer, not a guess.** `createForumTopic`
-  is no longer only a group method: a bot with **topic mode** on has topics in its
-  *private* chats too, and each is a chat of its own in the Telegram client. So
-  `/new` asks, and uses what comes back — a topic in your private chat with the
-  bot, a topic in a forum group, or a plain refusal. Reading `chat.is_forum`
-  first would have been wrong in exactly the case this is for: `getChat` on a
-  private chat with topic mode answers **no** `is_forum` at all.
+  It works where Telegram allows it: in your private chat when the bot has
+  **topic mode** on, and in a group with Topics.
 
   The new topic is born named "New chat", because Telegram wants a name before
   there is a message to take one from, and **the first message written in it
@@ -55,15 +56,10 @@ conversation gets in Astra.
   owner can change, so that is reported rather than quietly turned into a
   `/clear`.
 
-  **`/new` cannot take you to the chat it opened, and nothing can.** The Bot API
-  has no method that moves a client's view, and there is no `t.me` link form for a
-  topic of a private chat — Telegram's deep-link reference has one for a group's
-  topics and none for a bot's. So the reply says where the new chat is (with a
-  link, where a link exists) and you open it. Telegram's own **New chat** button
-  is the one path that opens a chat *and* takes you there, which is why it is not
-  a worse way to do this: a chat opened that way gets its name from its first
-  message exactly as `/new`'s does, because Telegram marks the name it gave as a
-  placeholder and the bridge reads that mark.
+  **`/new` cannot take you to the chat it opened:** Telegram has no way for a bot
+  to do that. The reply says where the new chat is and you open it. Telegram's own
+  **New chat** button opens a chat *and* takes you there, and that chat is named
+  by its first message in the same way.
 - **`/clear`** starts **this** chat's conversation over, where it is: its next
   message begins with no memory of what came before, and **every other chat is
   left exactly where it was**. In a topic, that message renames the topic too —
@@ -94,62 +90,16 @@ conversation gets in Astra.
 The interface is translated — English and Russian ship with it, following
 Astra's language setting.
 
-## A conversation per chat, and where the line is
+## Good to know
 
-Each Telegram chat asks Astra to open a conversation the first time it is
-written in, remembers the id the reply comes back on, and uses it from then on
-until `/new`. The conversation Astra opens is a normal one: it is in the
-sidebar, you can open it, read it, and carry on typing in it from the desktop.
+- **It works one way.** What you type in Astra does not appear in Telegram; what
+  you send in Telegram is in Astra's sidebar like any other conversation.
+- **If you delete a conversation in Astra**, the chat that used it opens a new
+  one on its next message.
+- **Tool calls are not shown** in Telegram, only that something is happening.
 
-What that costs and what it does not:
-
-- **The plugin still cannot list or pick conversations.**
-  `PluginHostService.SendChatMessage` is the only way a plugin reaches one. The
-  daemon registers every plugin as `ClientType::PluginClient` and its auth
-  interceptor refuses that identity on any gRPC path outside
-  `/astra.PluginHostService/`, so `ChatService.ListConversations` answers
-  `permission_denied` whatever the manifest says. Version 0.1 of this plugin was
-  built on those calls and could not send a single message. What makes a
-  conversation per chat possible is not a new call: it is that `SendChatMessage`
-  reads the nil UUID as *open a fresh conversation* and then names the one it
-  opened on every chunk of the reply, so the bridge can mint one per chat and
-  remember which is which.
-- **What you type in Astra does not appear in Telegram.** A plugin cannot
-  subscribe to conversation events either, so the bridge is one-way in that
-  sense: Telegram in, replies back.
-- **There is no "current conversation".** Astra has no notion of which chat you
-  are looking at and no way to ask, which is why each Telegram chat keeps its
-  own id rather than following you around the app.
-- **Tool calls are invisible here.** `PluginChatChunk`, the only thing
-  `SendChatMessage` streams back, carries text, `done` or an error and nothing
-  else; the events that name a tool — `ToolCallStartEvt`, `ToolCallResultEvt` —
-  are `ConversationEventMsg` variants on `ChatService`'s firehose, and
-  `PluginHostService.SubscribeEvents` says so in the proto: *chat-log events
-  travel through `ChatService.SubscribeEvents`, NOT through this stream*. So
-  while Astra runs a tool the bridge can say that something is happening, and
-  cannot say what: the streaming draft is held open through the silence rather
-  than left to expire.
-- **A chat is named by whoever did not choose its name.** A topic a person
-  created and titled keeps that title, in a group or anywhere else: Telegram says
-  which names were its own (`is_name_implicit` on the topic-created service
-  message) and only those are replaced. The threads Telegram's client opens for a
-  bot with topic mode are all of them, which is why the name it gives is worth
-  replacing and a human's is not.
-- **Astra names each conversation from the first message in it**, and so does
-  this bridge name the topic: the daemon keeps the first 40 characters of that
-  message (`conversation_cache::derive_conversation_title`) and the plugin
-  applies the same rule to the topic name, so one conversation has one name in
-  both lists. A plugin still cannot *title* an Astra conversation — there is no
-  call for it — which is why the two agree by deriving the same thing rather than
-  by one copying the other.
-- **If you delete a conversation in Astra**, the chat that was using it opens a
-  new one on its next message. The daemon refuses a deleted id rather than
-  redirecting the message somewhere nobody asked for, and that refusal is what
-  the bridge reads.
-
-The bridge serves up to 256 chats at once, and holds up to 16 messages per chat
-while a reply is being written. Both are ceilings rather than policies: reaching
-either is logged.
+Why that is so, how the reply is streamed, and how to build the plugin yourself:
+[the details](https://github.com/mihailinl/AstraPlugins/blob/master/examples/telegram-client/DETAILS.md).
 
 ## What it needs
 
@@ -174,22 +124,56 @@ either is logged.
 The bot answers in as many chats as it is written in, so *which chat* can no
 longer be what keeps strangers out. Exactly one of two gates is in force:
 
-- **Allowed Usernames, when you set it.** A comma-separated list of Telegram
-  usernames. Anybody on it can use the bot, in any chat, including a group they
-  add it to. This is the setting to use if more than one person should reach
+- **Allowed users, when you set it.** A comma-separated list of Telegram
+  usernames and numeric Telegram user ids, mixed as you like — an entry that is
+  all digits is an id, because a username has to start with a letter. Anybody on
+  it can use the bot, in any chat, including a group they add it to. An id is
+  the steadier choice: it stays with the account when the username changes or is
+  dropped (and then taken by somebody else); bots like @userinfobot show yours. A
+  group's id (negative, `-100…`) is not a user and matches nobody. This is the setting to use if more than one person should reach
   your Astra, or if you want to be explicit about who does.
-- **The person who first talked to the bot, when you leave it empty.** One
-  Telegram account, learned from the first message and remembered in
-  `state.json`; every other account is ignored wherever it writes. Version 0.2
-  bound itself to the first *chat* for the same reason — this keeps that
-  protection while letting you have as many chats as you like.
+- **The bot's owner, if you never filled it in.** A bot that already answers you
+  goes on answering you alone: the owner is remembered in `state.json`, and an
+  update takes that file along, unless the plugin was switched off at the time.
+  Once you fill the field in, only the field counts: empty it, and the bot
+  answers nobody.
 
-So installing this version cannot widen who can reach your Astra, and updating
-from 0.2 does not either: an install that was bound to one chat keeps that chat
-as the gate until it has learned whose it is.
+**A new bot answers nobody until you say who you are.** Write to it in a private
+chat: it answers with a number. Put that number into *Allowed users* in the plugin's
+settings and save; from then on it is yours. Only somebody at your computer can
+do that, so finding the bot in Telegram gives a stranger nothing.
 
-A message with no sender — a service message, an anonymous group admin, a
-channel post — names no account to compare, and is ignored.
+**Letting people in from Telegram.** Whoever manages the bot — the owner it bound
+itself to, or, when *Allowed users* is set, the people it names — can change who
+else may talk to it without opening Astra:
+
+- `/allow 12345`, `/allow @name`, or `/allow` sent as a reply to somebody's
+  message in a group (which takes their id, so nobody has to look it up);
+- `/deny` the same way, to take it back;
+- `/who` — the owner, the people from the settings, and everyone let in here.
+
+The people let in this way are **guests**. A guest's messages reach Astra the way
+yours do — with your Astra's tools and your approval settings — so whatever Astra
+may do for you without asking (read files, run commands, look at the screen), it
+may do for them; let in only people you would hand your keyboard to. What a guest
+cannot do is manage: `/allow`, `/deny`, `/who` and the direct `/screenshot`
+answer them "only the bot's owner can do that". A guest counts only while whoever
+let them in can still manage, so taking somebody out of *Allowed users* takes
+their guests out too. Guests are kept in the plugin's `state.json` beside the
+owner (a plugin cannot write its own settings), so the settings page does not
+list them; `/who` does, in a private chat with the bot (it names people by id).
+Somebody in *Allowed users* is changed only there, and `/deny` says so. On an
+Astra too old to open a conversation for the plugin, guests are refused rather
+than put into the plugin's one shared thread, which is the owner's.
+
+If `state.json` ever cannot be read, it is kept as `state.json.broken` and the bot
+answers only *Allowed users* until you set it.
+
+A message with no sender (a service message) names no account to compare, and
+is ignored. Without an allowlist, a message Telegram sends in somebody's stead —
+an anonymous group admin, a post on behalf of a channel, any bot — is ignored
+too: it names a shared service account, not a person, so the bot never takes
+one as its owner.
 
 ## What it asks for, and why
 
@@ -213,90 +197,30 @@ beside the plugin binary in Astra's plugin directory.
 | Setting | Required | Meaning |
 |---|---|---|
 | Bot Token | yes | The token from @BotFather |
-| Allowed Usernames | no — read *Who can talk to it* above | Comma-separated Telegram usernames permitted to use the bot, in any chat. Empty means the one account that first talked to it |
+| Allowed users | no — read *Who can talk to it* above | Comma-separated Telegram usernames and/or numeric user ids permitted to use the bot, in any chat. Empty means its owner alone, and a new bot has none yet: write to it and it tells you what to put here |
 | Allow `/screenshot` | no, **off by default** | Whether `/screenshot` works at all. Windows only. Read the section below before turning it on |
+| Proxy | no (under *Advanced*) | Reach Telegram through a proxy where it is blocked or slow: `socks5h://host:port` (the proxy also resolves `api.telegram.org`), `socks5://`, `http://` or `https://`. Empty = direct |
+| Proxy username / password | no | Only when the proxy asks for a login. They sit beside the address, never inside it, so the password is masked like the token |
 
-## Streaming, and when it stops streaming
-
-Two things decide whether a reply animates as it is written, and they are kept
-apart on purpose, per chat:
-
-- **What kind of chat it is.** `sendMessageDraft` takes "the target private
-  chat", so a group, supergroup or channel is answered by posting a message and
-  rewriting it instead. The bridge reads the chat's own type off the message
-  rather than finding out by being refused.
-- **What Telegram says when it refuses a draft.** A `400` about the chat is a
-  settled answer and drafts stop being tried there; a `429` is a pace limit and
-  pauses them for as long as Telegram asked; anything else — a dropped
-  connection, a `502`, a body that did not parse — costs one frame of an
-  animation and nothing more.
-
-That split is what version 0.2 did not have: one flag for the whole bot, turned
-off by the first refusal of any kind, which made a single timed-out request drop
-a whole reply back to a rewritten message with no Stop button on it. From the
-outside that was "sometimes the answer arrives in one piece and there is nothing
-to press", intermittently.
-
-Whether a reply animated or not, the finished answer is delivered the same way:
-as ordinary messages. That delivery is the one call worth retrying, because what
-the model wrote is in hand and nowhere else that lasts — so a refusal that
-waiting could change is tried once more, after the delay Telegram asked for.
+**Every request goes through the proxy** — the long poll, every message, the screenshot upload: one HTTP client serves them all. **A proxy that cannot be read stops the bot** instead of connecting directly, and the plugin's log says why. **MTProto proxies cannot be used** (`mtproto://`, `tg://proxy`): they work for the Telegram apps, not for bots.
 
 ## `/screenshot`, why it is off, and why it is Windows only
 
 Everything else this bridge does is a conversation with an AI. This is a live
 picture of the desktop — whatever is on screen at the moment the command
 arrives, sent to Telegram's servers and to everyone who can see that chat.
-Anyone who may talk to the bot may run it, so fill in **Allowed Usernames**
+Anyone who may talk to the bot may run it, except guests let in with `/allow`, so fill in **Allowed users**
 first, or know that the one account the bot bound itself to is the whole of the
 protection; the two settings are meant to be read together.
 
-The picture is taken by the plugin itself, not by Astra. Astra can do it —
-`MediaService` carries *"Capture a PNG screenshot of the requested monitor"* —
-but that is a daemon service, and a plugin's session token is refused outside
-`PluginHostService`, the same wall as the chat firehose. What lets the plugin
-do it anyway is that a sideloaded plugin is a native process running as you,
-with no sandbox; Astra's [security page](../../docs/en/1-orientation/security.md)
-says so in as many words, under *what is not defended against*. So the switch
-here is the whole of the protection, which is why it defaults to off.
+The plugin is a native process running as you, with no sandbox (Astra's
+[security page](../../docs/en/1-orientation/security.md) says so under *what is
+not defended against*), so the switch here is the whole of the protection. That
+is why it defaults to off.
 
 Only the primary monitor is captured. The file is written to the system
 temporary directory and deleted once Telegram has it, whether the upload
 succeeded or not.
 
-**Windows only, for now.** The capture library needs PipeWire and libxcb on
-Linux, both as `-sys` crates, and a binary that links them does not start at
-all where those shared objects are missing — so the Linux build would trade a
-bridge that needs no display, and no system package, for one that cannot load
-on a headless machine, in exchange for a command that ships switched off. On
-Linux the command answers that it is unavailable and nothing else about the
-bridge changes. Lifting this means capturing through X11 directly rather than
-installing the packages, and that is a later version.
-
-## Build it yourself
-
-```bash
-cd examples/telegram-client
-cargo build --release
-astra-plugin build
-```
-
-## Files
-
-- `src/main.rs` — lifecycle, config, and starting/stopping the poll loop.
-- `src/telegram.rs` — the Bot API client: send, draft, edit, long-poll, and what
-  a refusal from Telegram means.
-- `src/bot.rs` — routing each update to the chat it belongs to, a task per chat,
-  the commands, naming a topic, and the reply stream.
-- `src/screen.rs` — capturing the screen for `/screenshot`, and the platform line.
-- `src/state.rs` — the account the bot answers, a conversation per chat, and
-  which chats are waiting to be named, persisted.
-- `src/types.rs` — config, what a chat is addressed by, and what the three
-  shapes of `conversation_id` mean.
-- `locales/` — English and Russian, and both planes in one plugin: the
-  `$config.*` keys `plugin.toml` references, which the daemon resolves for
-  the settings form, and the `bot.*` keys this process resolves itself with
-  `I18n`. See [the localisation page](../../docs/en/3-reference/localisation.md).
-- `icon.svg` — the store icon, hand-drawn SVG.
-
-MIT licensed.
+**Windows only, for now.** On Linux the command answers that it is unavailable
+and nothing else about the bridge changes.

@@ -25,7 +25,7 @@ plugin se concedía a sí mismo con solo declararla.
 
 ## 1. El vocabulario
 
-Ocho ids, un conjunto cerrado (`astra-plugin-manifest/src/permissions.rs`,
+Catorce ids, un conjunto cerrado (`astra-plugin-manifest/src/permissions.rs`,
 `PERMISSION_NAMES`, anclado al enum mediante una prueba). El registro
 valida los ids de un listado contra esta lista, y la tabla de etiquetas
 localizadas de Astra está indexada por ella, así que un id añadido en
@@ -41,17 +41,56 @@ un sitio y no en los otros se renderiza como una fila en blanco.
 | `set_theme_contribution` | `SetThemeContribution` | cambiar el estilo de toda la app | ● |
 | `dom_access` | *sin RPC* — una **superficie** | ejecutar el propio script del plugin dentro de la ventana de Astra, con acceso a las conversaciones del usuario y a la interfaz de cualquier otro plugin | ● |
 | `client` | *sin RPC* — una **superficie** | actuar como frontend cliente: su propia superficie de chat, su propia sesión | ● |
+| `read_ai_settings` | `GetAiSettings` | leer el proveedor, el modelo y el endpoint del chat — nunca una clave, nunca otro rol, nunca los endpoints guardados del usuario | |
+| `speak` | `Speak`, `StopSpeaking` | decir en voz alta las propias palabras del plugin con la voz de Astra, y detenerlas; `Speak` además necesita una cuenta que dé acceso a Astra | ● |
+| `read_user_identity` | `GetUserIdentity` | leer seudónimos de esta instalación y de la cuenta con sesión iniciada, creados solo para el plugin que llama — nunca el id propio de la cuenta, un nombre, un correo electrónico ni un número de serie del hardware | |
+| `receive_attachments` | *ningún RPC* — una **entrega** | recibir, en una herramienta que declaró `wants_attachments`, las imágenes que la persona adjuntó al mensaje que responde una llamada (`PluginCallToolRequest.attachments`) | ● |
+| `request_settings_change` | `RequestSettingsChange` | pedir a la persona, en una tarjeta que ella responde, que cambie algunos ajustes de Astra — solo los que el propio asistente puede cambiar; nada cambia sin su Permitir. Además necesita una cuenta que dé acceso a Astra | |
+| `propose_commands` | `ProposeCommand` | ofrecer a la persona un comando portable para conservar, leído como un comando del Workshop y usando las acciones y disparadores integrados de Astra y los propios del plugin que llama — nunca los de otro plugin (`foreign_plugin`); solo se conserva desde la hoja del Workshop, que muestra cada disparador y cada paso. También necesita una cuenta que dé acceso a Astra | ● |
 
-**Los cinco marcados con ● son de alto riesgo** (`HIGH_RISK_PERMISSIONS`)
+**Los ocho marcados con ● son de alto riesgo** (`HIGH_RISK_PERMISSIONS`)
 y cada uno recibe su propia casilla de consentimiento. El §4.3 del plan
 detalla cuatro casillas y omite `push_to_ui`; el §5.6 lista cinco. La
 implementación toma la **unión**, porque el desacuerdo es entre un
 párrafo de UI y la sección de seguridad, y una casilla de más cuesta un
 clic mientras que una de menos cuesta la propiedad.
+`speak` se unió a ellos el 2026-11-12: las palabras del plugin se oyen como
+si fueran de Astra. No se rechaza a una importación de nivel 2 (§5) — un
+aviso es algo corriente que un plugin puede querer, y la casilla es la
+decisión. `receive_attachments` se unió el mismo día, en los mismos términos:
+las fotos de una persona llegan a código de terceros.
+`propose_commands` se unió el 2026-11-13: un comando que la persona conserva
+se ejecuta más tarde, con sus propios disparadores, pero nunca con la plena confianza de un comando propio de la persona, mucho después de la oferta que lo trajo: Astra pregunta a la persona antes de cada acción peligrosa (un comando de shell, por ejemplo), y sus pasos de IA no son automatización de confianza. Tampoco se rechaza a una
+importación de nivel 2 — cada oferta es una tarjeta, y el comando solo se
+conserva desde la hoja del Workshop, que muestra cada disparador con su
+valor completo y cada paso con lo que puede hacer; la hoja es la decisión,
+cada vez. El daemon solo lo atiende cuando está compilado con la
+característica de compilación `plugin-requests` (aún en ninguna versión), y
+si no lo rechaza como `not_compiled`.
+
+`speak` es el único id que bloquea dos RPC: detener tu propia voz forma
+parte de hablar. `read_ai_settings` y `read_user_identity` no son, a
+propósito, ni de alto riesgo ni rechazados en el nivel 2 — cada uno es el
+camino honesto a una información que un plugin, si no, tomaría de los
+archivos de Astra o de la propia máquina, y poner el camino honesto más caro
+que el deshonesto empuja a los plugins en la dirección equivocada.
+
+`request_settings_change` tampoco es ninguna de las dos cosas, por otra razón: cada solicitud es una tarjeta que la persona responde, con el nombre del plugin, cada ajuste tal como está y como quedaría, y el motivo del plugin — el consentimiento se pide cada vez, y una casilla al instalar no le añadiría nada. El plugin que lo motivó escribía `settings.json` por su cuenta y no preguntaba a nadie. El daemon solo lo atiende cuando está compilado con la característica de compilación `plugin-requests` (aún en ninguna versión publicada), y si no lo rechaza como `not_compiled`.
 
 **`dom_access` y `client` no bloquean ningún RPC**, precisamente por
 eso necesitan un segundo punto de aplicación: se aplican donde se
 entrega la *superficie* (§4.2), no donde se responde una llamada.
+
+**`receive_attachments` tampoco bloquea ningún RPC**, en la otra dirección:
+no es algo que un plugin llame sino algo que el daemon *envía*. Se aplica
+donde se construye `CallTool`, y solo un daemon compilado con la build feature
+`plugin-provider-slots` envía algo — ninguna versión publicada todavía. Las
+imágenes van solo a una herramienta cuyo `PluginToolDef.wants_attachments`
+está activo, solo en una llamada hecha al responder un mensaje que la persona
+envió en una conversación, y solo las de ese mensaje: como máximo 4
+(`image_input_max_images`, `spec/limits.yaml`) y 20 MiB, se conservan las más
+recientes. Cuando algunas no se enviaron, se le dice al modelo después del
+resultado de la herramienta; al plugin no se le dice nada.
 
 ### 1.1 Argumentos de permiso
 
@@ -84,6 +123,14 @@ todo el propósito:
 La lectura intuitiva — "sin filtro significa todo" — es exactamente el
 agujero que este permiso existe para cerrar: un suscriptor sin filtro
 recibe `speech_recognized`, que es cada palabra que dice el usuario.
+
+**La lista de permitidos se aplica a la apertura de un stream igual que a lo que
+sigue.** Una suscripción empieza con una instantánea de lo que es cierto ahora:
+`lock_state_changed` (`locked`, `passcode_set`), luego `state_changed` con `previous`
+igual a `current`. Cada uno pasa las mismas comprobaciones que un evento en vivo — los
+`types` concedidos, el filtro propio del plugin y el filtro de bloqueo, que retiene
+`state_changed` mientras Astra está bloqueado. Un `state_changed` con dos estados
+iguales dice cómo están las cosas; nunca es una transición. La instantánea existe desde Astra 0.2.9; en 0.2.8 un stream empieza en silencio.
 
 ### 1.2 Los ids desconocidos se conservan, no se rechazan
 
@@ -133,6 +180,12 @@ condicionar es un fallo de prueba en lugar de una omisión silenciosa:
 | `SetVariable` | `set_variable` |
 | `SetThemeContribution` | `set_theme_contribution` |
 | `PushToUi` | `push_to_ui` |
+| `GetAiSettings` | `read_ai_settings` |
+| `Speak` | `speak` |
+| `StopSpeaking` | `speak` |
+| `GetUserIdentity` | `read_user_identity` |
+| `RequestSettingsChange` | `request_settings_change` |
+| `ProposeCommand` | `propose_commands` |
 
 `GetDaemonInfo` es la única adición a la lista de tres del plan, y es
 una decisión y no una omisión: devuelve `version`, `state`,
@@ -141,6 +194,12 @@ había entregado al llamador, así que no revela nada nuevo. Inventar un
 id de permiso para ella pondría delante del usuario una casilla que no
 protege nada, y las casillas que no protegen nada son cómo los usuarios
 aprenden a marcar casillas.
+
+Su quinto campo, `core_state`, sí revela algo que la respuesta de registro no traía —
+el estado del núcleo de voz—, así que no es libre: se rellena solo para un plugin que
+podría leer lo mismo de su stream `SubscribeEvents` (§1.1), es decir, uno con
+`state_changed` concedido mientras Astra no está bloqueado, y es la cadena vacía para
+cualquier otro. `state` es el proceso del daemon y es siempre `running`. `core_state` existe desde Astra 0.2.9; en 0.2.8 el campo no existe y se lee como la cadena vacía.
 
 **`client_session_token` se emite a cada plugin.** El token es
 *autenticación* (quién llama), no *autorización* (qué puede hacer).
@@ -255,9 +314,12 @@ Un permiso se honra solo cuando se cumplen **ambas**:
 2. el **techo** — una regla por procedencia que ningún registro puede
    comprar de más.
 
-`require_permission` pregunta la primera para las seis RPC del host
+`require_permission` pregunta la primera para las doce RPC del host
 que bloquea un permiso — `SubscribeEvents`, `SendChatMessage`,
-`FireTrigger`, `SetVariable`, `SetThemeContribution`, `PushToUi`. Las
+`FireTrigger`, `SetVariable`, `SetThemeContribution`, `PushToUi`, `GetAiSettings`,
+`Speak`, `StopSpeaking`, `GetUserIdentity`, `RequestSettingsChange`,
+`ProposeCommand` (`SendChatMessage`, `FireTrigger`, `Speak`,
+`RequestSettingsChange` y `ProposeCommand` además necesitan una cuenta que dé acceso a Astra, `require_authorized_plugin`). Las
 cuatro restantes (`Register`, `GetPluginSelfConfig`, `PluginLog`,
 `GetDaemonInfo`) llevan `None` en `HOST_RPC_PERMISSIONS` y siempre
 están permitidas; el §2 tiene la tabla y el razonamiento.
@@ -275,7 +337,7 @@ sistema.
 |---|---|---|
 | **1 · Registro** | verificado según el algoritmo de instalación | **todo**, sujeto a consentimiento. Sin anulación ante un fallo |
 | **2 · Archivo local** (`ImportPluginFile`) | un `.astraplugin` recibido fuera del registro | `send_chat_message`, `set_theme_contribution`, `dom_access` y `client` se **rechazan de plano, no solo se advierten** |
-| **3 · Sideload** | un directorio fuente al que el usuario apuntó un diálogo de archivos, modo desarrollador activado | **ninguno** — y **nunca arranca automáticamente**: el modo desarrollador es obligatorio al cargar y un reinicio lo deja detenido hasta que el usuario lo arranca de nuevo |
+| **3 · Sideload** | un directorio fuente al que el usuario apuntó un diálogo de archivos, modo desarrollador activado | **sin límite** — Restaura la activación guardada si el modo desarrollador está activo y el daemon autoriza la misma fuente. Un estado ausente o ilegible permanece desactivado. |
 
 El nivel de sideload se muestra al usuario como
 `provenance.tier.sideloaded` ("cargado desde una carpeta") en el panel
@@ -295,8 +357,8 @@ archivo que le envió a alguien por correo.
 
 La lista de rechazo del nivel 2 es `TIER2_REFUSED_PERMISSIONS` —
 deliberadamente **no** la misma lista que `HIGH_RISK_PERMISSIONS`:
-`push_to_ui` vale una casilla y no vale la pena rechazar un archivo que
-el usuario eligió importar. Los cuatro están citados del §5.5, no
+`push_to_ui`, `speak`, `receive_attachments` y `propose_commands` valen una casilla y no vale la pena rechazar un
+archivo que el usuario eligió importar. Los cuatro rechazados están citados del §5.5, no
 inferidos.
 
 **El nivel 3 no es el nivel 2 con una insignia más bonita.** La

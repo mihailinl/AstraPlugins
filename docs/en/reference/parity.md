@@ -6,7 +6,7 @@
 
 # Hook parity
 
-Protocol **1** · **35** hooks · source of truth [`spec/hooks.yaml`](../../../spec/hooks.yaml).
+Protocol **1** · **51** hooks · source of truth [`spec/hooks.yaml`](../../../spec/hooks.yaml).
 
 A *hook* is one RPC on one of the two plugin-facing services. `PluginCapabilityService` runs **daemon → plugin**: your plugin serves it and the daemon calls in. `PluginHostService` runs **plugin → daemon**: the daemon serves it and your plugin calls out. `PluginService` is not here — the daemon serves it to the Astra UI and no plugin ever touches it.
 
@@ -26,52 +26,68 @@ A *hook* is one RPC on one of the two plugin-facing services. `PluginCapabilityS
 Derived from the rows below, not written by hand. Each one is a way a plugin author's code fails today.
 
 1. **`TtsSynthesizeStream` is unrouted.** The proto declares it and no daemon call site exists — bound anyway in Rust, Python, TypeScript. Either wire it or retire it; today it is a promise the daemon does not keep.
-2. **`AiGetModels` is deprecated but still bound** in Rust, Python, TypeScript. Keep the bindings so an old plugin keeps getting `UNIMPLEMENTED` rather than a transport error; add no new ones.
+2. **`TtsActivate` is unrouted.** The proto declares it and no daemon call site exists — bound anyway in Rust, Python, TypeScript. Either wire it or retire it; today it is a promise the daemon does not keep.
 
 ## PluginCapabilityService — daemon → plugin
 
 | RPC | Capability | Req | Routing | Stream | Rust | Python | TypeScript | Daemon call site |
 |---|---|---|---|---|---|---|---|---|
-| `ListTools` | `tools` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `CallTool` | `tools` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `TtsSynthesize` | `tts` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
+| `ListTools` | `tools` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
+| `CallTool` | `tools` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
+| `TtsSynthesize` | `tts` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
 | `TtsSynthesizeStream` | `tts` | optional | unrouted | server | stable | stable | stable | **none** |
-| `TtsListVoices` | `tts` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `TtsGetConfigFields` | `tts` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `TtsActivate` | `tts` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `SttProcess` | `stt` | required | live | bidi | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `SttGetLanguages` | `stt` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `SttGetConfigFields` | `stt` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `SttLoad` | `stt` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `SttUnload` | `stt` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `SttGetLoadState` | `stt` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `AiComplete` | `ai_provider` | required | live | server | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/capability_bridge.rs` |
-| `AiGetModels` | `ai_provider` | optional | deprecated | unary | stable | stable | stable | **none** |
-| `ExecuteAction` | `actions` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `GetPluginActionTypes` | `actions` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `GetPluginTriggerTypes` | `triggers` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `OnActiveTriggers` | `triggers` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `GetUiContributions` | `ui_contributions` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `CallFromUi` | `ui_contributions` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `OnConfigChanged` | `core` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `OnLanguageChanged` | `core` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
-| `Shutdown` | `core` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/instance.rs` |
-| `HealthCheck` | `core` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/manager.rs` |
+| `TtsListVoices` | `tts` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `TtsGetConfigFields` | `tts` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `TtsActivate` | `tts` | optional | unrouted | unary | stable | stable | stable | **none** |
+| `SttProcess` | `stt` | required | live | bidi | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `SttGetLanguages` | `stt` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `SttGetConfigFields` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `SttLoad` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `SttUnload` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `SttGetLoadState` | `stt` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/voice.rs` |
+| `AiComplete` | `ai_provider` | required | live | server | stable | stable | stable | `astra-daemon/src/plugins/capability_bridge.rs` |
+| `AiGetModels` | `ai_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
+| `WebSearch` | `web_search` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
+| `ImageGenerate` | `image_provider` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
+| `ImageGetModels` | `image_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
+| `MusicSubscribe` | `music_provider` | required | live | server | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
+| `MusicControl` | `music_provider` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
+| `MusicGetQueue` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
+| `MusicSearch` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
+| `MusicPlay` | `music_provider` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/music.rs` |
+| `NativeWidgetSubscribe` | `native_widgets` | required | live | server | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
+| `NativeWidgetAction` | `native_widgets` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/native_widgets.rs` |
+| `ExecuteAction` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
+| `GetPluginActionTypes` | `actions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
+| `GetPluginTriggerTypes` | `triggers` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
+| `OnActiveTriggers` | `triggers` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/capabilities.rs` |
+| `GetUiContributions` | `ui_contributions` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/lifecycle.rs` |
+| `CallFromUi` | `ui_contributions` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/ui_surface.rs` |
+| `OnConfigChanged` | `core` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/ui_surface.rs` |
+| `OnLanguageChanged` | `core` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/ui_surface.rs` |
+| `Shutdown` | `core` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/instance.rs` |
+| `HealthCheck` | `core` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/manager/health.rs` |
 
 ## PluginHostService — plugin → daemon
 
 | RPC | Capability | Permission | Req | Routing | Stream | Rust | Python | TypeScript | Daemon call site |
 |---|---|---|---|---|---|---|---|---|---|
-| `Register` | `core` | `none` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/host_service.rs` |
-| `GetPluginSelfConfig` | `core` | `none` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/host_service.rs` |
-| `PluginLog` | `core` | `none` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/host_service.rs` |
-| `GetDaemonInfo` | `core` | `none` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/host_service.rs` |
-| `SetVariable` | `core` | `set_variable` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/host_service.rs` |
-| `SubscribeEvents` | `event_handlers` | `subscribe_events` | required | live | server | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/host_service.rs` |
-| `FireTrigger` | `triggers` | `fire_trigger` | required | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/host_service.rs` |
-| `SendChatMessage` | `client` | `send_chat_message` | required | live | server | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/host_service.rs` |
-| `PushToUi` | `ui_contributions` | `push_to_ui` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/host_service.rs` |
-| `SetThemeContribution` | `ui_contributions` | `set_theme_contribution` | optional | live | unary | stable | stable | stable | `astra-rs/astra-daemon/src/plugins/host_service.rs` |
+| `Register` | `core` | `none` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `GetPluginSelfConfig` | `core` | `none` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `PluginLog` | `core` | `none` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `GetDaemonInfo` | `core` | `none` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `GetAiSettings` | `core` | `read_ai_settings` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `Speak` | `core` | `speak` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `StopSpeaking` | `core` | `speak` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `GetUserIdentity` | `core` | `read_user_identity` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `RequestSettingsChange` | `core` | `request_settings_change` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `ProposeCommand` | `core` | `propose_commands` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `SetVariable` | `core` | `set_variable` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `SubscribeEvents` | `event_handlers` | `subscribe_events` | required | live | server | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `FireTrigger` | `triggers` | `fire_trigger` | required | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `SendChatMessage` | `client` | `send_chat_message` | required | live | server | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `PushToUi` | `ui_contributions` | `push_to_ui` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
+| `SetThemeContribution` | `ui_contributions` | `set_theme_contribution` | optional | live | unary | stable | stable | stable | `astra-daemon/src/plugins/host_service.rs` |
 
 ## Capability readiness
 
@@ -83,6 +99,10 @@ Can a plugin written in this language implement this capability at all today?
 | `tts` | yes | yes | yes |
 | `stt` | yes | yes | yes |
 | `ai_provider` | yes | yes | yes |
+| `web_search` | yes | yes | yes |
+| `image_provider` | yes | yes | yes |
+| `music_provider` | yes | yes | yes |
+| `native_widgets` | yes | yes | yes |
 | `actions` | yes | yes | yes |
 | `triggers` | yes | yes | yes |
 | `ui_contributions` | yes | yes | yes |
@@ -92,7 +112,7 @@ Can a plugin written in this language implement this capability at all today?
 
 ## Conformance coverage
 
-The 23 inbound hooks a conformance run must exercise — every `daemon → plugin` hook the daemon actually calls. `astra-plugin test` calls each one implied by the plugin's declared capabilities and asserts no `UNIMPLEMENTED` for the `required` ones; `optional` hooks are exempt, because `Unimplemented → hook absent` is the forward-compat contract and a scaffold declaring everything would otherwise be indistinguishable from a broken plugin. Machine-readable copy: [`spec/generated/conformance.json`](../../../spec/generated/conformance.json).
+The 33 inbound hooks a conformance run must exercise — every `daemon → plugin` hook the daemon actually calls. `astra-plugin test` calls each one implied by the plugin's declared capabilities and asserts no `UNIMPLEMENTED` for the `required` ones; `optional` hooks are exempt, because `Unimplemented → hook absent` is the forward-compat contract and a scaffold declaring everything would otherwise be indistinguishable from a broken plugin. Machine-readable copy: [`spec/generated/conformance.json`](../../../spec/generated/conformance.json).
 
 | RPC | Capability | Req | Stream | Phase |
 |---|---|---|---|---|
@@ -101,7 +121,6 @@ The 23 inbound hooks a conformance run must exercise — every `daemon → plugi
 | `TtsSynthesize` | `tts` | required | unary | probe |
 | `TtsListVoices` | `tts` | required | unary | probe |
 | `TtsGetConfigFields` | `tts` | optional | unary | probe |
-| `TtsActivate` | `tts` | optional | unary | probe |
 | `SttProcess` | `stt` | required | bidi | probe |
 | `SttGetLanguages` | `stt` | required | unary | probe |
 | `SttGetConfigFields` | `stt` | optional | unary | probe |
@@ -109,6 +128,17 @@ The 23 inbound hooks a conformance run must exercise — every `daemon → plugi
 | `SttUnload` | `stt` | optional | unary | probe |
 | `SttGetLoadState` | `stt` | optional | unary | probe |
 | `AiComplete` | `ai_provider` | required | server | probe |
+| `AiGetModels` | `ai_provider` | optional | unary | probe |
+| `WebSearch` | `web_search` | required | unary | probe |
+| `ImageGenerate` | `image_provider` | required | unary | probe |
+| `ImageGetModels` | `image_provider` | optional | unary | probe |
+| `MusicSubscribe` | `music_provider` | required | server | probe |
+| `MusicControl` | `music_provider` | required | unary | probe |
+| `MusicGetQueue` | `music_provider` | optional | unary | probe |
+| `MusicSearch` | `music_provider` | optional | unary | probe |
+| `MusicPlay` | `music_provider` | optional | unary | probe |
+| `NativeWidgetSubscribe` | `native_widgets` | required | server | probe |
+| `NativeWidgetAction` | `native_widgets` | optional | unary | probe |
 | `ExecuteAction` | `actions` | required | unary | probe |
 | `GetPluginActionTypes` | `actions` | required | unary | probe |
 | `GetPluginTriggerTypes` | `triggers` | required | unary | probe |
@@ -123,18 +153,31 @@ The 23 inbound hooks a conformance run must exercise — every `daemon → plugi
 ## Notes
 
 - **`TtsSynthesizeStream`** — Synthesize one utterance as a chunk stream, for first-audio latency. FINDING: no daemon call site exists in astra-rs. All three SDKs now serve it and nothing calls it — the drift this file exists to catch is gone, the unrouted rpc is not.
-- **`TtsGetConfigFields`** — Extra TTS settings fields, rendered by DynamicField on the Voice page. Routed through the daemon's `optional_hook` helper (manager.rs:2878), so UNIMPLEMENTED means absent and a real fault is still a fault.
-- **`TtsActivate`** — Deliver a licensed-voice content key for one-time machine-bound sealing. The proto says UNIMPLEMENTED is treated as 'no activation needed'; the daemon does NOT route it through `optional_hook` — manager.rs:2664 propagates the error and vox_activation.rs:319 fails the activation. The proto comment is the one that is wrong.
-- **`SttProcess`** — Audio chunks in, transcript events out; carries both one-shot and streaming STT. Also driven live at manager.rs:2808. Channel capacity on both ends is spec/limits.yaml:stt_audio_channel_capacity.
-- **`SttLoad`** — Load the recognizer model, with the daemon-resolved path and GPU toggle. manager.rs:2918 routes it through `optional_hook`, which is why this is optional.
-- **`SttGetLoadState`** — Report Loaded / NotLoaded / NotNeeded so the daemon can drive idle-unload. manager.rs:2960 maps an absent hook to NotNeeded, which is the pre-hook behaviour.
+- **`TtsGetConfigFields`** — Extra TTS settings fields, rendered by DynamicField on the Voice page. Routed through the daemon's `optional_hook` helper (manager/voice.rs:450), so UNIMPLEMENTED means absent and a real fault is still a fault.
+- **`TtsActivate`** — Deliver a licensed-voice content key for one-time machine-bound sealing. FINDING: no daemon call site since Astra 3f17e58c6 (2026-12-12) removed the licensed-voice activation (vox_activation.rs and its call in manager/voice.rs). The rpc stays in the proto and the SDKs still serve it; nothing calls it.
+- **`SttProcess`** — Audio chunks in, transcript events out; carries both one-shot and streaming STT. Also driven live at manager/voice.rs:342. Channel capacity on both ends is spec/limits.yaml:stt_audio_channel_capacity.
+- **`SttLoad`** — Load the recognizer model, with the daemon-resolved path and GPU toggle. manager/voice.rs:488 routes it through `optional_hook`, which is why this is optional.
+- **`SttGetLoadState`** — Report Loaded / NotLoaded / NotNeeded so the daemon can drive idle-unload. manager/voice.rs:530 maps an absent hook to NotNeeded, which is the pre-hook behaviour.
 - **`AiComplete`** — Stream a model completion; the only way a plugin can be an AI provider. Python and TypeScript bind it as an async generator; Rust as a channel-fed server stream that waits for the first chunk before opening the response, so an un-overridden hook can still answer UNIMPLEMENTED. All three SDKs bind it as of 5.4, so `ai_provider` is implementable in every language.
-- **`AiGetModels`** — List the models this provider can run. FINDING: implemented in all three SDKs and called by nobody. `all_ai_providers` hardcodes supports_model_discovery=false, so the picker never asks. Marked deprecated in the proto; keep the bindings, grow no more. Deprecated in 0.6, removed in 0.8, and there is no replacement: nothing in the daemon asks a plugin what models it has, and AiComplete carries the chosen model on the request.
-- **`OnActiveTriggers`** — Which of this plugin's trigger types a command is currently listening for. manager.rs:2523 routes it through `optional_hook`.
-- **`OnLanguageChanged`** — The Astra UI language changed; re-render anything user-visible. manager.rs:1133 routes it through `optional_hook`.
+- **`AiGetModels`** — List the models this provider can run, and how each wants to be driven (its hints), for Astra's model picker. Asked when the plugin starts, with its other definitions, and again when the AI page refreshes; UNIMPLEMENTED or an error is no list. The chosen model arrives on AiComplete's `model`, and an empty one means `default_model`. A model's `hints` (else the list's `provider_hints`) change only Astra's turns on that model, and only in a daemon built with `plugin-provider-slots`; a plugin that states `accepts_images` must accept 64 MiB messages, which every SDK's capability server does.
+- **`WebSearch`** — Answer one web search for the assistant's web_search tool, as a provider the user picks. A refusal the plugin means (quota, rate_limited, auth, not_configured, unavailable) is an ANSWER in `error_code`, not a gRPC error; the daemon owns the provider chain, the cache and the untrusted-content fence.
+- **`ImageGenerate`** — Draw ONE picture for the assistant's generate_image tool, as the image provider the user picks or, first, while the plugin is the chat's AI provider. A refusal the plugin means (quota, rate_limited, not_configured, unavailable, refused) is an ANSWER in `error_code`, not a gRPC error; `refused` is final, the others let the daemon try the user's own image provider. The daemon checks the picture by its bytes (PNG, JPEG or WEBP) and sends `input_images` only to a model ImageGetModels marks `accepts_input_images`. Only in a daemon built with `plugin-provider-slots`.
+- **`ImageGetModels`** — List the image models this provider offers, for the picker, and which of them take pictures to edit. UNIMPLEMENTED is no list: the model the user typed, or an empty string, arrives on ImageGenerate's `model`, and no picture the person attached is ever sent, because no model says it accepts one.
+- **`MusicSubscribe`** — Report what the music services the plugin reaches are playing, as a stream of WHOLE snapshots the media hub merges into the player widget, the island and the AI media tools. The SDK serves this stream itself from what the plugin publishes (MusicPublisher): the latest snapshot at once, again on every publish, and every music_snapshot_heartbeat_secs. A session missing from a snapshot has ended.
+- **`MusicControl`** — Carry out one verb on one session: play, pause, next, previous, seek, like, unlike, shuffle, repeat, volume. A refusal the plugin means (not_supported, no_active_device, auth, premium_required, rate_limited, ...) is an ANSWER in `error_code`, not a gRPC error.
+- **`NativeWidgetSubscribe`** — Send the trees of the widgets the plugin draws on Astra's taskbar and island — GPUI's building blocks as data — as a stream of WHOLE sets, one on every change. The SDK serves this stream itself from what the plugin publishes (NativeWidgetPublisher): the latest set at once, then on every publish. Astra checks each widget against the manifest's [[native_widgets]] and the vocabulary's limits, refuses one that breaks a rule whole, and writes why into the plugin's log.
+- **`NativeWidgetAction`** — A click (no value) or a wheel turn (a value: notches, + up) on one of the plugin's widgets, with the on_click / on_wheel name its tree gave. Only an action the widget's current trees offer for that gesture arrives; `flyout` never does (Astra opens the flyout tree itself).
+- **`OnActiveTriggers`** — Which of this plugin's trigger types a command is currently listening for. manager/capabilities.rs:438 routes it through `optional_hook`.
+- **`OnLanguageChanged`** — The Astra UI language changed; re-render anything user-visible. manager/ui_surface.rs:352 routes it through `optional_hook`.
 - **`Shutdown`** — Stop cleanly; the process group is killed after the grace period. Grace is spec/limits.yaml:plugin_stop_grace_secs. Answer, then exit.
-- **`HealthCheck`** — Liveness probe, every 15 s. Required in the strongest sense: this hook is NOT routed through `optional_hook`, so any error — UNIMPLEMENTED included — marks the plugin dead (manager.rs:1464).
+- **`HealthCheck`** — Liveness probe, every 15 s. Required in the strongest sense: this hook is NOT routed through `optional_hook`, so any error — UNIMPLEMENTED included — marks the plugin dead (manager/health.rs:337).
 - **`Register`** — The handshake: prove the spawn token, receive the per-plugin session token. The only path exempt from the auth interceptor. Every later host rpc must carry the returned token as x-session-token.
+- **`GetAiSettings`** — The user's chat provider, model and endpoint (never a key), so a plugin never reads Astra's files for them. An Astra older than 2026-11-10 answers UNIMPLEMENTED; a saved endpoint reads as openai_compatible, Astra's own service as astra with no URL.
+- **`Speak`** — Say the plugin's own words aloud in Astra's voice; answers once they were said, stopped, or refused. speak is high-risk (its own consent checkbox). Needs an account that opens Astra; reply voice off, a locked Astra or a full speech queue answer NOT_SPOKEN with UNAVAILABLE. At most 300 characters, refused and never cut (spec/limits.yaml:speak_text_max_chars); 450 characters of airtime at once, then 3 a second, each call costing at least 20, past which NOT_SPOKEN carries RATE_LIMITED and retry_after_ms. STOPPED is not an error. An Astra older than 2026-11-12 answers UNIMPLEMENTED.
+- **`StopSpeaking`** — Stop everything this plugin asked to be said, sounding and queued, and nothing else Astra is saying. Gated by speak, the one permission two host rpcs share; allowed whether or not anybody is signed in. Each Speak it cuts answers STOPPED.
+- **`GetUserIdentity`** — Pseudonyms for this installation and the signed-in account, made for this plugin alone; never the account's own id, a name, an email or a hardware serial. account_id is empty unless authorized and is the same on every device the person signs in on; the same value arrives as account_id on this plugin's auth_changed events. An Astra older than 2026-11-12 answers UNIMPLEMENTED.
+- **`RequestSettingsChange`** — Ask the person to change some of Astra's settings — only the ones the assistant itself may change — on a card they answer; nothing changes without their Allow. Needs an account that opens Astra, and an Astra built with the plugin-requests feature (else REFUSED with code not_compiled). 1 to 8 changes, each path once (never ai.system_prompt, the persona in every turn), all or none, every value shown whole on the card and at most 2,000 characters (refused, never cut), and a reason of at most 140 characters, refused and never cut (spec/limits.yaml:settings_change_max_changes, settings_change_reason_max_chars). One card per plugin at a time (a second request while one is up is busy); a burst of 2 requests, then 1 per 120 s (rate_limited with retry_after_ms). Answers APPLIED, UNCHANGED (nobody was asked), DECLINED (also for a setting the person declined before, until it changes some other way or Astra restarts), TIMED_OUT, or REFUSED with a code; never a current value. The call lasts until the person answers; there is no timeout. An Astra older than 2026-11-13 answers UNIMPLEMENTED.
+- **`ProposeCommand`** — Offer the person one portable command to keep, under this plugin's own key; they keep it only from Astra's Workshop sheet, which shows every trigger and step. propose_commands is high-risk (its own consent checkbox): a kept command runs later, on its triggers, but never at the person's own full trust: Astra asks the person before each dangerous action it takes (a shell command, say), and its AI steps are not trusted automation. Needs an account that opens Astra, and an Astra built with the plugin-requests feature (else REFUSED with code not_compiled; an Astra older than 2026-11-13 fails the call with UNIMPLEMENTED). The key is 1-64 characters of a-z A-Z 0-9 . _ - and the same key offered again updates the same command; the command is at most 1 MiB of portable JSON, read by the Workshop's own reader (local fields dropped), and may use Astra's built-in actions and triggers and this plugin's own — never another plugin's (foreign_plugin); the reason is at most 140 characters, refused and never cut (spec/limits.yaml:propose_command_max_bytes, propose_command_reason_max_chars). One card per plugin at a time: a newer offer replaces the waiting one, whose call answers REFUSED stopped; a burst of 2 offers, then 1 per 120 s (rate_limited with retry_after_ms). Answers SAVED (enabled: whether the command is on once kept), UNCHANGED (what is kept under the key came from this very offer — also after the person edited it; nobody was asked), DECLINED (also for this very command declined before, until Astra restarts), TIMED_OUT, or REFUSED with a code. The call lasts until the person answers; there is no timeout.
 - **`SendChatMessage`** — Send a chat message as this plugin and stream the assistant's reply back. The session token is scoped to PluginHostService, so the DaemonClient/ChatService route the SDKs used to point authors at is permission_denied — this rpc is the only working path. Bound in all three SDKs as of 5.4.
 - **`PushToUi`** — Push an event into this plugin's own iframes — the return path for CallFromUi. Bound in all three now. Python had CallFromUi and no PushToUi for three releases, so a Python UI plugin could be called and could not answer asynchronously.
 - **`SetThemeContribution`** — Contribute colours, wallpaper and shader to the active Astra theme. Phase 4 classes it high-risk and refuses it below Tier 1, so a binding without the granted permission is a permission_denied, not a repainted theme. Bound in all three SDKs as of 5.4.

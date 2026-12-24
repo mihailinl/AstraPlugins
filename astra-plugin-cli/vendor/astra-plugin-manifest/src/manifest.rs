@@ -45,6 +45,169 @@ pub struct PluginManifest {
     pub build: Option<BuildSection>,
     #[serde(default)]
     pub ui: Option<UiSection>,
+    /// The widgets it draws on Astra's bar and the island (`[[native_widgets]]`), listed in
+    /// Settings before the plugin runs; with `capabilities.native_widgets`.
+    #[serde(default)]
+    pub native_widgets: Vec<NativeWidgetDecl>,
+    /// **Reserved, fail-closed: what KIND of Workshop item this is.** Absent or `"plugin"`.
+    ///
+    /// The Workshop will carry other kinds (game integrations, libraries, characters, animation
+    /// packs — `MARKETPLACE_PLAN.md`), each with its own installer. The rest of this struct is
+    /// deliberately lenient about unknown keys, so without this a build that predates kinds would
+    /// read a game integration's `kind = "game-integration"` as noise and install it as a plugin.
+    /// [`check_reserved_keys`] refuses it instead, with a sentence a person can act on.
+    #[serde(default)]
+    pub kind: Option<toml::Value>,
+    /// **Reserved, fail-closed: other items this one needs** (`[{ id, range }]`). Absent or empty.
+    ///
+    /// No resolver exists in this build, so an item that needs one cannot be installed correctly:
+    /// installing it without its dependencies is a broken install that LOOKS successful.
+    #[serde(default)]
+    pub requires: Option<toml::Value>,
+    /// **What the plugin declares about its own tools** (`[tools]`), read through
+    /// [`PluginManifest::tool_danger`]. Kept as raw TOML on purpose: a value this build does not
+    /// understand is ignored entry by entry, and never makes the whole manifest unparseable — a
+    /// typo in `[tools.danger]` must cost that one declaration, not the plugin.
+    ///
+    /// Today it holds one table, `[tools.danger]`: tool name → `"low"`. It is a CLAIM, and only
+    /// half the rule: the daemon honours a declared `low` solely for a catalogue release the
+    /// moderators reviewed (the manifest is inside the reviewed bundle, so a running plugin
+    /// cannot raise its own claim afterwards). Everywhere else every plugin tool is `High`.
+    #[serde(default)]
+    pub tools: Option<toml::Value>,
+}
+
+/// The one level a plugin may declare for a tool in `[tools.danger]`.
+pub const DECLARABLE_TOOL_DANGER: &str = "low";
+
+/// What `[tools.danger]` declares, as [`PluginManifest::tool_danger`] reads it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ToolDangerDeclarations {
+    /// The tool names (as the plugin lists them, without the `plugin__<id>__` prefix) declared
+    /// `"low"`.
+    pub low: std::collections::BTreeSet<String>,
+    /// One sentence per entry (or section) that was ignored, for the reader's log. Never an
+    /// error: a manifest with a bad declaration still loads.
+    pub ignored: Vec<String>,
+}
+
+impl ToolDangerDeclarations {
+    /// Read the raw `[tools]` value. Lenient by design: anything but a string `"low"` under
+    /// `[tools.danger]` is ignored with a sentence; any other key under `[tools]` is a newer
+    /// build's and is skipped silently.
+    pub fn read(tools: Option<&toml::Value>) -> Self {
+        let mut out = Self::default();
+        let Some(tools) = tools else {
+            return out;
+        };
+        let Some(table) = tools.as_table() else {
+            out.ignored.push(format!(
+                "`tools` must be a table, not {}; no tool danger was read",
+                tools.type_str()
+            ));
+            return out;
+        };
+        let Some(danger) = table.get("danger") else {
+            return out;
+        };
+        let Some(danger) = danger.as_table() else {
+            out.ignored.push(format!(
+                "`[tools.danger]` must be a table of tool name = \"{DECLARABLE_TOOL_DANGER}\", \
+                 not {}; no tool danger was read",
+                danger.type_str()
+            ));
+            return out;
+        };
+        for (name, level) in danger {
+            match level.as_str() {
+                Some(DECLARABLE_TOOL_DANGER) if !name.trim().is_empty() => {
+                    out.low.insert(name.clone());
+                }
+                Some(DECLARABLE_TOOL_DANGER) => out
+                    .ignored
+                    .push("`[tools.danger]` names an empty tool; ignored".to_string()),
+                _ => out.ignored.push(format!(
+                    "`[tools.danger]` {name} = {level} is ignored: the only level a plugin may \
+                     declare is \"{DECLARABLE_TOOL_DANGER}\""
+                )),
+            }
+        }
+        out
+    }
+}
+
+/// The two reserved top-level keys, judged the same way wherever a manifest is read: from the raw
+/// document in [`PluginManifest::from_str`] (so the refusal wins even when the rest of a future
+/// manifest would not parse as a plugin's), and from the parsed struct in
+/// [`PluginManifest::validate`] (so a caller that deserializes directly is held too).
+///
+/// Absent `kind` or `"plugin"` passes; any other kind is refused. Absent `requires`, an empty
+/// list, an empty table or an empty string passes; anything else is refused.
+pub fn check_reserved_keys(
+    kind: Option<&toml::Value>,
+    requires: Option<&toml::Value>,
+) -> Result<()> {
+    match kind {
+        None => {}
+        Some(toml::Value::String(k)) if k == "plugin" => {}
+        Some(toml::Value::String(k)) => anyhow::bail!(
+            "this item is a {k}; this version of Astra installs plugins only. Update Astra to \
+             install it."
+        ),
+        Some(other) => anyhow::bail!(
+            "`kind` must be a string such as \"plugin\", not {}",
+            other.type_str()
+        ),
+    }
+    let empty = match requires {
+        None => true,
+        Some(toml::Value::Array(a)) => a.is_empty(),
+        Some(toml::Value::Table(t)) => t.is_empty(),
+        Some(toml::Value::String(s)) => s.trim().is_empty(),
+        Some(_) => false,
+    };
+    if !empty {
+        anyhow::bail!(
+            "this item requires other items, and this version of Astra cannot install \
+             dependencies. Update Astra to install it."
+        );
+    }
+    Ok(())
+}
+
+/// The most games a plugin's `[plugin] target` may name.
+pub const MAX_TARGETS: usize = 16;
+
+/// Refuse a `[plugin] target` that is too long, repeats a game or names a key a plugin may not.
+fn check_target(target: &[String]) -> Result<()> {
+    use crate::game_key::GameKeySpelling;
+    const SPELLINGS: &str = "a Steam appid (\"3527290\"), \"epic-<name>\" or \"gog-<id>\"";
+    if target.len() > MAX_TARGETS {
+        anyhow::bail!(
+            "plugin.target names {} games; at most {MAX_TARGETS} are allowed",
+            target.len()
+        );
+    }
+    for (i, key) in target.iter().enumerate() {
+        if target[..i].contains(key) {
+            anyhow::bail!("plugin.target names '{key}' twice");
+        }
+        let spelling = GameKeySpelling::parse(key);
+        if matches!(spelling, Some(GameKeySpelling::Local)) {
+            anyhow::bail!(
+                "plugin.target '{key}' is a game added by hand; its key differs from machine \
+                 to machine, so a plugin cannot name it"
+            );
+        }
+        // A leading zero is a second spelling of a Steam appid (and `"0"` names no game); an
+        // `epic-` or `gog-` key never starts with a digit.
+        if spelling.is_none() || key.starts_with('0') {
+            anyhow::bail!(
+                "plugin.target '{key}' is not a game key a plugin may name (expected {SPELLINGS})"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Plugin identity and metadata.
@@ -72,6 +235,15 @@ pub struct PluginMeta {
     /// one call that needed it, which the user reads as "this plugin is broken".
     #[serde(default)]
     pub min_astra_version: String,
+    /// The games this plugin is for: at most [`MAX_TARGETS`] game keys, spelled as Astra spells
+    /// a game's key (`target = ["3527290"]`; [`crate::game_key`]). The daemon's Link server
+    /// reads it: a plugin learns WHICH game sent a Link event only when `target` names that
+    /// game, and only for that game. A game the user added by hand (`local-…`) has a key that
+    /// differs from machine to machine, so a plugin never names one. Empty = no game.
+    ///
+    /// Validated by [`PluginManifest::validate`] everywhere, CLI included.
+    #[serde(default)]
+    pub target: Vec<String>,
     /// How long the daemon waits for `CallTool` / `ExecuteAction` before giving
     /// up, in seconds. `None` → the daemon's `PLUGIN_CALL_TIMEOUT`.
     ///
@@ -118,6 +290,64 @@ pub struct BuildSection {
     pub python_version: String,
     #[serde(default)]
     pub requirements_lock: String,
+}
+
+/// Where a native widget can be drawn: the bar's three sizes, the island Home grid's three
+/// (2 × 2, 4 × 2 and 4 × 4 cells), and the card a click opens beside the widget
+/// (`astra_core::native_widget::Format`).
+pub const NATIVE_WIDGET_FORMATS: &[&str] = &[
+    "bar.s", "bar.m", "bar.l", "island.s", "island.m", "island.l", "flyout",
+];
+
+/// One widget a plugin draws (`[[native_widgets]]`).
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NativeWidgetDecl {
+    /// Lowercase letters, digits and hyphens; unique in the plugin.
+    pub id: String,
+    /// What Settings calls it.
+    pub name: String,
+    /// Of [`NATIVE_WIDGET_FORMATS`]; at least one that is not `flyout`.
+    pub formats: Vec<String>,
+}
+
+impl NativeWidgetDecl {
+    fn check(&self) -> Result<()> {
+        let id_ok = !self.id.is_empty()
+            && self.id.len() <= 32
+            && self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if !id_ok {
+            anyhow::bail!(
+                "native_widgets: id '{}' must be 1-32 lowercase letters, digits or hyphens",
+                self.id
+            );
+        }
+        let name = self.name.trim();
+        if name.is_empty() || name.chars().count() > 40 {
+            anyhow::bail!("native_widgets '{}': a name of 1-40 characters", self.id);
+        }
+        if let Some(bad) = self
+            .formats
+            .iter()
+            .find(|f| !NATIVE_WIDGET_FORMATS.contains(&f.as_str()))
+        {
+            anyhow::bail!(
+                "native_widgets '{}': unknown format '{bad}' (one of {})",
+                self.id,
+                NATIVE_WIDGET_FORMATS.join(", ")
+            );
+        }
+        if !self.formats.iter().any(|f| f != "flyout") {
+            anyhow::bail!(
+                "native_widgets '{}': at least one format to show it in (bar.s, bar.m, bar.l, island.s, island.m, island.l)",
+                self.id
+            );
+        }
+        Ok(())
+    }
 }
 
 /// UI contribution definitions declared in plugin.toml.
@@ -196,10 +426,21 @@ impl PluginManifest {
 
     /// Parse a `plugin.toml` from a string.
     pub fn from_str(content: &str) -> Result<Self> {
+        // The reserved keys first, off the raw document: a future item's manifest (a game
+        // integration has no `[entry]`) would otherwise fail below as "Failed to parse
+        // plugin.toml", which tells nobody that the answer is "update Astra".
+        if let Ok(raw) = content.parse::<toml::Table>() {
+            check_reserved_keys(raw.get("kind"), raw.get("requires"))?;
+        }
         let manifest: PluginManifest =
             toml::from_str(content).context("Failed to parse plugin.toml")?;
         manifest.validate()?;
         Ok(manifest)
+    }
+
+    /// What `[tools.danger]` declares (see [`PluginManifest::tools`]). Never fails.
+    pub fn tool_danger(&self) -> ToolDangerDeclarations {
+        ToolDangerDeclarations::read(self.tools.as_ref())
     }
 
     /// Basic validation of required fields.
@@ -215,6 +456,7 @@ impl PluginManifest {
     /// [`Self::from_str`] / [`Self::from_file`] — a bare `toml::from_str` on the
     /// install path skipped it for a whole release.
     pub fn validate(&self) -> Result<()> {
+        check_reserved_keys(self.kind.as_ref(), self.requires.as_ref())?;
         if self.plugin.id.is_empty() {
             anyhow::bail!("plugin.id is required");
         }
@@ -262,12 +504,42 @@ impl PluginManifest {
         // the author must hear about it from `astra-plugin check` rather than
         // from a user's daemon.
         self.required_astra_version()?;
+        check_target(&self.plugin.target)?;
+        self.check_native_widgets()?;
         // Value only where a host version exists to compare against. A tool
         // validating a manifest is not a host, and refusing to *check* a plugin
         // because it needs a newer Astra than the CLI's own version would be
         // nonsense.
         if let Some(host) = crate::host_astra_version() {
             self.check_min_astra_version(host)?;
+        }
+        Ok(())
+    }
+
+    /// `[[native_widgets]]` and `capabilities.native_widgets` go together; each widget is
+    /// well-formed and its id unique.
+    fn check_native_widgets(&self) -> Result<()> {
+        match (
+            self.capabilities.native_widgets,
+            self.native_widgets.is_empty(),
+        ) {
+            (true, true) => anyhow::bail!(
+                "capabilities.native_widgets is set but no [[native_widgets]] is declared"
+            ),
+            (false, false) => anyhow::bail!(
+                "[[native_widgets]] is declared but capabilities.native_widgets is not set"
+            ),
+            _ => {}
+        }
+        if self.native_widgets.len() > 16 {
+            anyhow::bail!("at most 16 [[native_widgets]]");
+        }
+        let mut seen = std::collections::HashSet::new();
+        for widget in &self.native_widgets {
+            widget.check()?;
+            if !seen.insert(widget.id.as_str()) {
+                anyhow::bail!("native_widgets: the id '{}' is declared twice", widget.id);
+            }
         }
         Ok(())
     }
@@ -411,6 +683,122 @@ command = "python"
         ))
         .unwrap();
         assert_eq!(manifest.plugin.call_timeout_secs, Some(300));
+    }
+
+    #[test]
+    fn native_widgets_are_declared_with_their_capability() {
+        let base = r#"
+[plugin]
+id = "focus"
+name = "Focus"
+version = "1.0.0"
+
+[entry]
+command = "python"
+"#;
+        let with = |caps: &str, widgets: &str| {
+            PluginManifest::from_str(&format!(
+                "{base}
+{caps}
+{widgets}"
+            ))
+            .and_then(|m| m.validate().map(|_| m))
+        };
+        let widget = r#"
+[[native_widgets]]
+id = "timer"
+name = "Таймер"
+formats = ["bar.m", "flyout"]
+"#;
+        let caps = "[capabilities]
+native_widgets = true";
+        let manifest = with(caps, widget).unwrap();
+        assert_eq!(manifest.native_widgets[0].formats, ["bar.m", "flyout"]);
+        assert!(
+            manifest
+                .capabilities
+                .as_list()
+                .contains(&"native_widgets".to_string())
+        );
+        assert!(with(caps, "").is_err(), "the capability without a widget");
+        assert!(with("", widget).is_err(), "a widget without the capability");
+        let flyout_only = widget.replace(r#"["bar.m", "flyout"]"#, r#"["flyout"]"#);
+        assert!(with(caps, &flyout_only).is_err());
+        let unknown = widget.replace("bar.m", "bar.xl");
+        assert!(
+            with(caps, &unknown)
+                .unwrap_err()
+                .to_string()
+                .contains("bar.xl")
+        );
+        let twice = format!("{widget}{widget}");
+        assert!(
+            with(caps, &twice)
+                .unwrap_err()
+                .to_string()
+                .contains("twice")
+        );
+    }
+
+    const TOOL_DANGER_BASE: &str = r#"
+[plugin]
+id = "dice"
+name = "Dice"
+version = "1.0.0"
+
+[entry]
+command = "python"
+
+[capabilities]
+tools = true
+"#;
+
+    /// `[tools.danger]` parses, and only a string `"low"` is a declaration.
+    #[test]
+    fn tool_danger_reads_low_and_ignores_every_other_value() {
+        let manifest = PluginManifest::from_str(&format!(
+            "{TOOL_DANGER_BASE}\n[tools.danger]\nroll = \"low\"\npeek = \"low\"\n\
+             wipe = \"high\"\nodd = 3\nshout = \"LOW\"\n"
+        ))
+        .expect("a bad level is ignored, never an error");
+        let declared = manifest.tool_danger();
+        assert_eq!(
+            declared.low.iter().map(String::as_str).collect::<Vec<_>>(),
+            vec!["peek", "roll"]
+        );
+        assert_eq!(declared.ignored.len(), 3, "{:?}", declared.ignored);
+        assert!(declared.ignored.iter().any(|l| l.contains("wipe")));
+    }
+
+    /// A manifest from before `[tools]` existed parses and declares nothing.
+    #[test]
+    fn a_manifest_without_tools_declares_nothing() {
+        let declared = PluginManifest::from_str(TOOL_DANGER_BASE)
+            .unwrap()
+            .tool_danger();
+        assert_eq!(declared, ToolDangerDeclarations::default());
+    }
+
+    /// A `[tools]` of the wrong shape, or an unknown key in it, still loads the plugin.
+    #[test]
+    fn a_malformed_tools_section_is_ignored_not_refused() {
+        for extra in [
+            "tools = 5\n",
+            "[tools]\ndanger = \"low\"\n",
+            "[tools]\nfuture = true\n[tools.danger]\nroll = \"low\"\n",
+        ] {
+            let manifest = PluginManifest::from_str(&format!("{extra}{TOOL_DANGER_BASE}"))
+                .unwrap_or_else(|e| panic!("{extra:?} refused the plugin: {e}"));
+            let declared = manifest.tool_danger();
+            if extra.contains("future") {
+                assert!(declared.low.contains("roll") && declared.ignored.is_empty());
+            } else {
+                assert!(
+                    declared.low.is_empty() && declared.ignored.len() == 1,
+                    "{extra:?}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -798,5 +1186,135 @@ requirements_lock = "requirements.lock"
     fn an_unparseable_host_version_skips_the_check_rather_than_refusing_everything() {
         let manifest: PluginManifest = toml::from_str(&manifest_needing("99.0.0")).unwrap();
         assert!(manifest.check_min_astra_version("not-a-version").is_ok());
+    }
+
+    // ── The reserved keys `kind` / `requires` (Workshop kinds, MARKETPLACE_PLAN.md) ──
+
+    /// A minimal valid plugin with extra top-level lines prepended (top-level keys must come
+    /// before the first table).
+    fn plugin_with(top: &str) -> String {
+        format!(
+            "{top}\n[plugin]\nid = \"kinded\"\nname = \"Kinded\"\nversion = \"1.0.0\"\n\n\
+             [entry]\ncommand = \"./bin/x\"\n"
+        )
+    }
+
+    fn refusal(content: &str) -> String {
+        format!(
+            "{:#}",
+            PluginManifest::from_str(content).expect_err("must be refused")
+        )
+    }
+
+    /// Every plugin that exists today names no kind, and a plugin may say so out loud.
+    #[test]
+    fn a_plugin_with_no_kind_or_kind_plugin_is_accepted() {
+        assert!(PluginManifest::from_str(&plugin_with("")).is_ok());
+        assert!(PluginManifest::from_str(&plugin_with("kind = \"plugin\"")).is_ok());
+        assert!(PluginManifest::from_str(&plugin_with("requires = []")).is_ok());
+    }
+
+    /// **Another kind is refused by name**, even when the rest is a perfectly good plugin — the
+    /// case this exists for: without it the field is an unknown key and the item installs AS a
+    /// plugin.
+    #[test]
+    fn another_kind_is_refused_by_name() {
+        let why = refusal(&plugin_with("kind = \"game-integration\""));
+        assert!(
+            why.contains("this item is a game-integration")
+                && why.contains("installs plugins only"),
+            "{why}"
+        );
+        assert!(refusal(&plugin_with("kind = 5")).contains("must be a string"));
+    }
+
+    /// **A real future item manifest gets the sentence, not a parse error.** This is the
+    /// proposal's own `astra-item.toml` (astra-bepinex `docs/GAME-INTEGRATIONS.md` §4): no
+    /// `[plugin]`, no `[entry]`, so the struct cannot deserialize — and the person must still be
+    /// told to update Astra rather than that the file is broken.
+    #[test]
+    fn a_future_item_manifest_is_refused_for_its_kind_not_its_shape() {
+        let item = "id = \"astra.peak\"\nkind = \"game-integration\"\nversion = \"1.0.0\"\n\
+                    requires = [{ id = \"astra.unity-foundation\", range = \">=1.2, <2\" }]\n\
+                    [target]\nruntime = \"unity-mono\"\nloader = \"bepinex5\"\n";
+        let why = refusal(item);
+        assert!(why.contains("this item is a game-integration"), "{why}");
+        assert!(!why.contains("Failed to parse"), "{why}");
+    }
+
+    /// **A dependency this build cannot resolve is refused**: installing the item without it would
+    /// look like success and work like nothing.
+    #[test]
+    fn a_non_empty_requires_is_refused() {
+        let why = refusal(&plugin_with(
+            "requires = [{ id = \"astra.unity-foundation\", range = \">=1.2\" }]",
+        ));
+        assert!(why.contains("cannot install dependencies"), "{why}");
+        assert!(PluginManifest::from_str(&plugin_with("requires = \"astra.lib\"")).is_err());
+    }
+
+    /// **The struct path holds too**: a caller that deserializes directly and then validates is
+    /// refused the same way (the `from_str` pre-check is not the only gate).
+    #[test]
+    fn validate_refuses_a_kind_on_a_directly_parsed_manifest() {
+        let manifest: PluginManifest = toml::from_str(&plugin_with("kind = \"animset\"")).unwrap();
+        let why = format!("{:#}", manifest.validate().expect_err("must be refused"));
+        assert!(why.contains("this item is a animset"), "{why}");
+    }
+
+    fn target_refusal(target: &str) -> String {
+        let content = format!(
+            "[plugin]\nid = \"t\"\nname = \"T\"\nversion = \"1.0.0\"\ntarget = {target}\n\n\
+             [entry]\ncommand = \"./bin/x\"\n"
+        );
+        refusal(&content)
+    }
+
+    fn target_of(target: &str) -> Vec<String> {
+        let content = format!(
+            "[plugin]\nid = \"t\"\nname = \"T\"\nversion = \"1.0.0\"\ntarget = {target}\n\n\
+             [entry]\ncommand = \"./bin/x\"\n"
+        );
+        PluginManifest::from_str(&content).unwrap().plugin.target
+    }
+
+    #[test]
+    fn target_absent_is_empty_and_game_keys_are_accepted() {
+        let m = PluginManifest::from_str(&plugin_with("")).unwrap();
+        assert!(m.plugin.target.is_empty());
+        assert_eq!(
+            target_of(r#"["3527290", "epic-fortnite", "gog-1207658930"]"#).len(),
+            3
+        );
+        let sixteen: Vec<String> = (1..=16).map(|n| format!("\"{n}\"")).collect();
+        assert_eq!(target_of(&format!("[{}]", sixteen.join(","))).len(), 16);
+    }
+
+    #[test]
+    fn target_refuses_each_bad_entry_by_name() {
+        let local = target_refusal(r#"["local-0123456789abcdef"]"#);
+        assert!(
+            local.contains("added by hand") && local.contains("local-0123456789abcdef"),
+            "{local}"
+        );
+        for bad in [
+            r#"["0620"]"#,
+            r#"["4294967296"]"#,
+            r#"["0"]"#,
+            r#"["epic-Fortnite"]"#,
+            r#"["gog-007"]"#,
+            r#"[""]"#,
+        ] {
+            let why = target_refusal(bad);
+            assert!(
+                why.contains("not a game key a plugin may name") && why.contains("gog-<id>"),
+                "{bad}: {why}"
+            );
+        }
+        let many: Vec<String> = (1..=17).map(|n| format!("\"{n}\"")).collect();
+        let why = target_refusal(&format!("[{}]", many.join(",")));
+        assert!(why.contains("at most 16"), "{why}");
+        let why = target_refusal(r#"["620", "620"]"#);
+        assert!(why.contains("twice") && why.contains("620"), "{why}");
     }
 }

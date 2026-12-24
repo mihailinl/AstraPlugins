@@ -91,8 +91,10 @@
 #                 release train dates it, and `versioning.md` is where it is
 #                 written down.
 #   streaming     unary | server | client | bidi
-#   daemon_calls  `file:line` under astra-rs/astra-daemon/ where the daemon
+#   daemon_calls  `file:line` under astra-daemon/ where the daemon
 #                 invokes it (daemon->plugin) or serves it (plugin->daemon).
+#                 (Under astra-rs/astra-daemon/ on an Astra checkout at v0.2.7
+#                 or earlier; the repository was flattened on 2026-10-23.)
 #                 The literal `none` is the honest answer for an unrouted hook.
 #   summary       one line, what the hook is for
 #   note          optional, one line, something a reader would otherwise get wrong
@@ -106,16 +108,26 @@
 
 protocol: 1
 proto: "proto/plugin.proto"
-astra_daemon_root: "astra-rs/astra-daemon"
-capabilities: "tools tts stt ai_provider client actions triggers ui_contributions event_handlers dom_access core"
+astra_daemon_root: "astra-daemon"
+capabilities: "tools tts stt wakeword ai_provider web_search image_provider music_provider native_widgets client actions triggers ui_contributions event_handlers dom_access core"
 
-# `dom_access` owns no rpc — it is a flag the daemon copies onto a plugin's UI
-# contributions (`manager.rs:968`), not a hook. It is in the vocabulary above so
+# `wakeword` uses CallFromUi's documented status/process-audio/reset-audio
+# methods while a dedicated audio RPC is not part of protocol 1. `dom_access`
+# owns no rpc — it is a flag the daemon copies onto a plugin's UI
+# contributions (`manager/ui_surface.rs:77`), not a hook. It is in the vocabulary above so
 # the checker can tell an unknown capability from a hookless one.
 
-# The `[permissions]` vocabulary — §5.6's eight ids, plus `none` for a host rpc
-# that is gated on nothing. Mirrors `astra_plugin_manifest::PERMISSION_NAMES`,
-# the crate this repo vendors under `tools/check-manifest-crate.sh`.
+# The `[permissions]` vocabulary — §5.6's eight ids, `read_ai_settings` (2026-11-10,
+# GetAiSettings), `speak` and `read_user_identity` (2026-11-12, Speak / StopSpeaking
+# and GetUserIdentity), `receive_attachments` (2026-11-12, no rpc: see below),
+# `request_settings_change` (2026-11-13, RequestSettingsChange), `propose_commands`
+# (2026-11-13, ProposeCommand), and `none` for a host rpc that is gated on nothing.
+# Mirrors
+# `astra_plugin_manifest::PERMISSION_NAMES`, the crate this repo vendors under
+# `tools/check-manifest-crate.sh`.
+#
+# `speak` is the one permission that gates two rows: stopping your own speech is
+# part of speaking, so `StopSpeaking` shares it (Astra's HOST_RPC_PERMISSIONS).
 #
 # `dom_access` and `client` are here and gate no row, and that is the point:
 # they are SURFACE permissions. `dom_access` decides whether a UI contribution
@@ -123,7 +135,13 @@ capabilities: "tools tts stt ai_provider client actions triggers ui_contribution
 # capability ceiling, not an rpc gate — `SendChatMessage` is gated on
 # `send_chat_message`. Listing them keeps "no rpc needs this" distinguishable
 # from "somebody forgot a row".
-permissions: "fire_trigger subscribe_events set_variable send_chat_message push_to_ui set_theme_contribution dom_access client none"
+#
+# `receive_attachments` gates no row either, in the other direction: it is not
+# something a plugin calls but something the daemon SENDS — the pictures the
+# person attached, on `PluginCallToolRequest.attachments`, to a tool that
+# declared `PluginToolDef.wants_attachments` (`CallTool`, daemon->plugin;
+# behind Astra's `plugin-provider-slots` build feature).
+permissions: "fire_trigger subscribe_events set_variable send_chat_message push_to_ui set_theme_contribution dom_access client read_ai_settings speak read_user_identity receive_attachments request_settings_change propose_commands none"
 
 hooks:
   # ── PluginCapabilityService — tools ──
@@ -135,7 +153,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:3972"
+    daemon_calls: "src/plugins/manager/lifecycle.rs:680"
     summary: "The tool schemas this plugin offers the model, read once at startup."
     rust: stable
     python: stable
@@ -149,7 +167,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:8398"
+    daemon_calls: "src/plugins/manager/capabilities.rs:212"
     summary: "Run one tool call on behalf of the model and return its result."
     rust: stable
     python: stable
@@ -164,7 +182,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:8780"
+    daemon_calls: "src/plugins/manager/voice.rs:45"
     summary: "Synthesize one utterance and return the whole buffer."
     rust: stable
     python: stable
@@ -193,7 +211,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:8828"
+    daemon_calls: "src/plugins/manager/voice.rs:93"
     summary: "The voices this provider exposes in the Voice settings picker."
     rust: stable
     python: stable
@@ -207,9 +225,9 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:9179"
+    daemon_calls: "src/plugins/manager/voice.rs:404"
     summary: "Extra TTS settings fields, rendered by DynamicField on the Voice page."
-    note: "Routed through the daemon's `optional_hook` helper (manager.rs:2878), so UNIMPLEMENTED means absent and a real fault is still a fault."
+    note: "Routed through the daemon's `optional_hook` helper (manager/voice.rs:450), so UNIMPLEMENTED means absent and a real fault is still a fault."
     rust: stable
     python: stable
     typescript: stable
@@ -219,12 +237,12 @@ hooks:
     direction: "daemon->plugin"
     capability: tts
     requirement: optional
-    routing: live
+    routing: unrouted
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:8860"
+    daemon_calls: none
     summary: "Deliver a licensed-voice content key for one-time machine-bound sealing."
-    note: "The proto says UNIMPLEMENTED is treated as 'no activation needed'; the daemon does NOT route it through `optional_hook` — manager.rs:2664 propagates the error and vox_activation.rs:319 fails the activation. The proto comment is the one that is wrong."
+    note: "FINDING: no daemon call site since Astra 3f17e58c6 (2026-12-12) removed the licensed-voice activation (vox_activation.rs and its call in manager/voice.rs). The rpc stays in the proto and the SDKs still serve it; nothing calls it."
     rust: stable
     python: stable
     typescript: stable
@@ -238,9 +256,9 @@ hooks:
     routing: live
     since: 1
     streaming: bidi
-    daemon_calls: "src/plugins/manager.rs:8956"
+    daemon_calls: "src/plugins/manager/voice.rs:184"
     summary: "Audio chunks in, transcript events out; carries both one-shot and streaming STT."
-    note: "Also driven live at manager.rs:2808. Channel capacity on both ends is spec/limits.yaml:stt_audio_channel_capacity."
+    note: "Also driven live at manager/voice.rs:342. Channel capacity on both ends is spec/limits.yaml:stt_audio_channel_capacity."
     rust: stable
     python: stable
     typescript: stable
@@ -253,7 +271,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:9147"
+    daemon_calls: "src/plugins/manager/voice.rs:372"
     summary: "The language codes this recognizer accepts."
     rust: stable
     python: stable
@@ -267,7 +285,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:9203"
+    daemon_calls: "src/plugins/manager/voice.rs:428"
     summary: "Extra STT settings fields, rendered by DynamicField on the Voice page."
     rust: stable
     python: stable
@@ -281,9 +299,9 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:9227"
+    daemon_calls: "src/plugins/manager/voice.rs:452"
     summary: "Load the recognizer model, with the daemon-resolved path and GPU toggle."
-    note: "manager.rs:2918 routes it through `optional_hook`, which is why this is optional."
+    note: "manager/voice.rs:488 routes it through `optional_hook`, which is why this is optional."
     rust: stable
     python: stable
     typescript: stable
@@ -296,7 +314,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:9305"
+    daemon_calls: "src/plugins/manager/voice.rs:525"
     summary: "Drop the recognizer model so idle-unload actually frees VRAM."
     rust: stable
     python: stable
@@ -310,9 +328,9 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:9256"
+    daemon_calls: "src/plugins/manager/voice.rs:476"
     summary: "Report Loaded / NotLoaded / NotNeeded so the daemon can drive idle-unload."
-    note: "manager.rs:2960 maps an absent hook to NotNeeded, which is the pre-hook behaviour."
+    note: "manager/voice.rs:530 maps an absent hook to NotNeeded, which is the pre-hook behaviour."
     rust: stable
     python: stable
     typescript: stable
@@ -326,7 +344,7 @@ hooks:
     routing: live
     since: 1
     streaming: server
-    daemon_calls: "src/plugins/capability_bridge.rs:158"
+    daemon_calls: "src/plugins/capability_bridge.rs:188"
     summary: "Stream a model completion; the only way a plugin can be an AI provider."
     note: "Python and TypeScript bind it as an async generator; Rust as a channel-fed server stream that waits for the first chunk before opening the response, so an un-overridden hook can still answer UNIMPLEMENTED. All three SDKs bind it as of 5.4, so `ai_provider` is implementable in every language."
     rust: stable
@@ -338,14 +356,163 @@ hooks:
     direction: "daemon->plugin"
     capability: ai_provider
     requirement: optional
-    routing: deprecated
+    routing: live
     since: 1
     streaming: unary
-    daemon_calls: none
-    deprecated_in: "0.6"
-    removed_in: "0.8"
-    summary: "List the models this provider can run."
-    note: "FINDING: implemented in all three SDKs and called by nobody. `all_ai_providers` hardcodes supports_model_discovery=false, so the picker never asks. Marked deprecated in the proto; keep the bindings, grow no more. Deprecated in 0.6, removed in 0.8, and there is no replacement: nothing in the daemon asks a plugin what models it has, and AiComplete carries the chosen model on the request."
+    daemon_calls: "src/plugins/manager/lifecycle.rs:811"
+    summary: "List the models this provider can run, and how each wants to be driven (its hints), for Astra's model picker."
+    note: "Asked when the plugin starts, with its other definitions, and again when the AI page refreshes; UNIMPLEMENTED or an error is no list. The chosen model arrives on AiComplete's `model`, and an empty one means `default_model`. A model's `hints` (else the list's `provider_hints`) change only Astra's turns on that model, and only in a daemon built with `plugin-provider-slots`; a plugin that states `accepts_images` must accept 64 MiB messages, which every SDK's capability server does."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  # ── PluginCapabilityService — web_search ──
+  - rpc: WebSearch
+    service: PluginCapabilityService
+    direction: "daemon->plugin"
+    capability: web_search
+    requirement: required
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/manager/capabilities.rs:699"
+    summary: "Answer one web search for the assistant's web_search tool, as a provider the user picks."
+    note: "A refusal the plugin means (quota, rate_limited, auth, not_configured, unavailable) is an ANSWER in `error_code`, not a gRPC error; the daemon owns the provider chain, the cache and the untrusted-content fence."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  # ── PluginCapabilityService — image_provider ──
+  - rpc: ImageGenerate
+    service: PluginCapabilityService
+    direction: "daemon->plugin"
+    capability: image_provider
+    requirement: required
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/manager/capabilities.rs:796"
+    summary: "Draw ONE picture for the assistant's generate_image tool, as the image provider the user picks or, first, while the plugin is the chat's AI provider."
+    note: "A refusal the plugin means (quota, rate_limited, not_configured, unavailable, refused) is an ANSWER in `error_code`, not a gRPC error; `refused` is final, the others let the daemon try the user's own image provider. The daemon checks the picture by its bytes (PNG, JPEG or WEBP) and sends `input_images` only to a model ImageGetModels marks `accepts_input_images`. Only in a daemon built with `plugin-provider-slots`."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: ImageGetModels
+    service: PluginCapabilityService
+    direction: "daemon->plugin"
+    capability: image_provider
+    requirement: optional
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/manager/capabilities.rs:816"
+    summary: "List the image models this provider offers, for the picker, and which of them take pictures to edit."
+    note: "UNIMPLEMENTED is no list: the model the user typed, or an empty string, arrives on ImageGenerate's `model`, and no picture the person attached is ever sent, because no model says it accepts one."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  # ── PluginCapabilityService — music_provider ──
+  - rpc: MusicSubscribe
+    service: PluginCapabilityService
+    direction: "daemon->plugin"
+    capability: music_provider
+    requirement: required
+    routing: live
+    since: 1
+    streaming: server
+    daemon_calls: "src/plugins/manager/music.rs:124"
+    summary: "Report what the music services the plugin reaches are playing, as a stream of WHOLE snapshots the media hub merges into the player widget, the island and the AI media tools."
+    note: "The SDK serves this stream itself from what the plugin publishes (MusicPublisher): the latest snapshot at once, again on every publish, and every music_snapshot_heartbeat_secs. A session missing from a snapshot has ended."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: MusicControl
+    service: PluginCapabilityService
+    direction: "daemon->plugin"
+    capability: music_provider
+    requirement: required
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/manager/music.rs:142"
+    summary: "Carry out one verb on one session: play, pause, next, previous, seek, like, unlike, shuffle, repeat, volume."
+    note: "A refusal the plugin means (not_supported, no_active_device, auth, premium_required, rate_limited, ...) is an ANSWER in `error_code`, not a gRPC error."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: MusicGetQueue
+    service: PluginCapabilityService
+    direction: "daemon->plugin"
+    capability: music_provider
+    requirement: optional
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/manager/music.rs:157"
+    summary: "List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: MusicSearch
+    service: PluginCapabilityService
+    direction: "daemon->plugin"
+    capability: music_provider
+    requirement: optional
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/manager/music.rs:172"
+    summary: "Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: MusicPlay
+    service: PluginCapabilityService
+    direction: "daemon->plugin"
+    capability: music_provider
+    requirement: optional
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/manager/music.rs:187"
+    summary: "Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  # ── PluginCapabilityService — native_widgets ──
+  - rpc: NativeWidgetSubscribe
+    service: PluginCapabilityService
+    direction: "daemon->plugin"
+    capability: native_widgets
+    requirement: required
+    routing: live
+    since: 1
+    streaming: server
+    daemon_calls: "src/plugins/manager/native_widgets.rs:126"
+    summary: "Send the trees of the widgets the plugin draws on Astra's taskbar and island — GPUI's building blocks as data — as a stream of WHOLE sets, one on every change."
+    note: "The SDK serves this stream itself from what the plugin publishes (NativeWidgetPublisher): the latest set at once, then on every publish. Astra checks each widget against the manifest's [[native_widgets]] and the vocabulary's limits, refuses one that breaks a rule whole, and writes why into the plugin's log."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: NativeWidgetAction
+    service: PluginCapabilityService
+    direction: "daemon->plugin"
+    capability: native_widgets
+    requirement: optional
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/manager/native_widgets.rs:156"
+    summary: "A click (no value) or a wheel turn (a value: notches, + up) on one of the plugin's widgets, with the on_click / on_wheel name its tree gave."
+    note: "Only an action the widget's current trees offer for that gesture arrives; `flyout` never does (Astra opens the flyout tree itself)."
     rust: stable
     python: stable
     typescript: stable
@@ -359,7 +526,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:8623"
+    daemon_calls: "src/plugins/manager/capabilities.rs:520"
     summary: "Run one command-step action this plugin contributed."
     rust: stable
     python: stable
@@ -373,7 +540,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:3995"
+    daemon_calls: "src/plugins/manager/lifecycle.rs:711"
     summary: "The action types this plugin adds to the command editor, read at startup."
     rust: stable
     python: stable
@@ -388,7 +555,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:4018"
+    daemon_calls: "src/plugins/manager/lifecycle.rs:744"
     summary: "The trigger types this plugin adds to the command editor, read at startup."
     rust: stable
     python: stable
@@ -402,9 +569,9 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:8723"
+    daemon_calls: "src/plugins/manager/capabilities.rs:615"
     summary: "Which of this plugin's trigger types a command is currently listening for."
-    note: "manager.rs:2523 routes it through `optional_hook`."
+    note: "manager/capabilities.rs:438 routes it through `optional_hook`."
     rust: stable
     python: stable
     typescript: stable
@@ -418,7 +585,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:4041"
+    daemon_calls: "src/plugins/manager/lifecycle.rs:776"
     summary: "The pages, slots, overlays and effects this plugin renders in the Astra window."
     rust: stable
     python: stable
@@ -432,8 +599,8 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:4485"
-    summary: "A method call from this plugin's own iframe into its backend."
+    daemon_calls: "src/plugins/manager/ui_surface.rs:287"
+    summary: "A named request from the plugin's UI or Astra's wake-word bridge into its backend."
     rust: stable
     python: stable
     typescript: stable
@@ -447,7 +614,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:4698"
+    daemon_calls: "src/plugins/manager/ui_surface.rs:632"
     summary: "The user saved new settings; here is the whole config as JSON."
     rust: stable
     python: stable
@@ -461,9 +628,9 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:4623"
+    daemon_calls: "src/plugins/manager/ui_surface.rs:462"
     summary: "The Astra UI language changed; re-render anything user-visible."
-    note: "manager.rs:1133 routes it through `optional_hook`."
+    note: "manager/ui_surface.rs:352 routes it through `optional_hook`."
     rust: stable
     python: stable
     typescript: stable
@@ -476,7 +643,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/instance.rs:1474"
+    daemon_calls: "src/plugins/instance.rs:1766"
     summary: "Stop cleanly; the process group is killed after the grace period."
     note: "Grace is spec/limits.yaml:plugin_stop_grace_secs. Answer, then exit."
     rust: stable
@@ -491,9 +658,9 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/manager.rs:4970"
+    daemon_calls: "src/plugins/manager/health.rs:343"
     summary: "Liveness probe, every 15 s."
-    note: "Required in the strongest sense: this hook is NOT routed through `optional_hook`, so any error — UNIMPLEMENTED included — marks the plugin dead (manager.rs:1464)."
+    note: "Required in the strongest sense: this hook is NOT routed through `optional_hook`, so any error — UNIMPLEMENTED included — marks the plugin dead (manager/health.rs:337)."
     rust: stable
     python: stable
     typescript: stable
@@ -508,7 +675,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/host_service.rs:1993"
+    daemon_calls: "src/plugins/host_service.rs:2269"
     summary: "The handshake: prove the spawn token, receive the per-plugin session token."
     note: "The only path exempt from the auth interceptor. Every later host rpc must carry the returned token as x-session-token."
     rust: stable
@@ -524,7 +691,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/host_service.rs:2737"
+    daemon_calls: "src/plugins/host_service.rs:3096"
     summary: "Read this plugin's own persisted settings."
     rust: stable
     python: stable
@@ -539,7 +706,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/host_service.rs:2760"
+    daemon_calls: "src/plugins/host_service.rs:3119"
     summary: "Write a line into the daemon log buffer the plugin's log pane reads."
     rust: stable
     python: stable
@@ -554,8 +721,104 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/host_service.rs:2798"
+    daemon_calls: "src/plugins/host_service.rs:3157"
     summary: "Daemon version, state and gRPC port."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: GetAiSettings
+    service: PluginHostService
+    direction: "plugin->daemon"
+    capability: core
+    permission: read_ai_settings
+    requirement: optional
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/host_service.rs:3195"
+    summary: "The user's chat provider, model and endpoint (never a key), so a plugin never reads Astra's files for them."
+    note: "An Astra older than 2026-11-10 answers UNIMPLEMENTED; a saved endpoint reads as openai_compatible, Astra's own service as astra with no URL."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: Speak
+    service: PluginHostService
+    direction: "plugin->daemon"
+    capability: core
+    permission: speak
+    requirement: optional
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/host_service.rs:3218"
+    summary: "Say the plugin's own words aloud in Astra's voice; answers once they were said, stopped, or refused."
+    note: "speak is high-risk (its own consent checkbox). Needs an account that opens Astra; reply voice off, a locked Astra or a full speech queue answer NOT_SPOKEN with UNAVAILABLE. At most 300 characters, refused and never cut (spec/limits.yaml:speak_text_max_chars); 450 characters of airtime at once, then 3 a second, each call costing at least 20, past which NOT_SPOKEN carries RATE_LIMITED and retry_after_ms. STOPPED is not an error. An Astra older than 2026-11-12 answers UNIMPLEMENTED."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: StopSpeaking
+    service: PluginHostService
+    direction: "plugin->daemon"
+    capability: core
+    permission: speak
+    requirement: optional
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/host_service.rs:3245"
+    summary: "Stop everything this plugin asked to be said, sounding and queued, and nothing else Astra is saying."
+    note: "Gated by speak, the one permission two host rpcs share; allowed whether or not anybody is signed in. Each Speak it cuts answers STOPPED."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: GetUserIdentity
+    service: PluginHostService
+    direction: "plugin->daemon"
+    capability: core
+    permission: read_user_identity
+    requirement: optional
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/host_service.rs:3258"
+    summary: "Pseudonyms for this installation and the signed-in account, made for this plugin alone; never the account's own id, a name, an email or a hardware serial."
+    note: "account_id is empty unless authorized and is the same on every device the person signs in on; the same value arrives as account_id on this plugin's auth_changed events. An Astra older than 2026-11-12 answers UNIMPLEMENTED."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: RequestSettingsChange
+    service: PluginHostService
+    direction: "plugin->daemon"
+    capability: core
+    permission: request_settings_change
+    requirement: optional
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/host_service.rs:3287"
+    summary: "Ask the person to change some of Astra's settings — only the ones the assistant itself may change — on a card they answer; nothing changes without their Allow."
+    note: "Needs an account that opens Astra, and an Astra built with the plugin-requests feature (else REFUSED with code not_compiled). 1 to 8 changes, each path once (never ai.system_prompt, the persona in every turn), all or none, every value shown whole on the card and at most 2,000 characters (refused, never cut), and a reason of at most 140 characters, refused and never cut (spec/limits.yaml:settings_change_max_changes, settings_change_reason_max_chars). One card per plugin at a time (a second request while one is up is busy); a burst of 2 requests, then 1 per 120 s (rate_limited with retry_after_ms). Answers APPLIED, UNCHANGED (nobody was asked), DECLINED (also for a setting the person declined before, until it changes some other way or Astra restarts), TIMED_OUT, or REFUSED with a code; never a current value. The call lasts until the person answers; there is no timeout. An Astra older than 2026-11-13 answers UNIMPLEMENTED."
+    rust: stable
+    python: stable
+    typescript: stable
+
+  - rpc: ProposeCommand
+    service: PluginHostService
+    direction: "plugin->daemon"
+    capability: core
+    permission: propose_commands
+    requirement: optional
+    routing: live
+    since: 1
+    streaming: unary
+    daemon_calls: "src/plugins/host_service.rs:3321"
+    summary: "Offer the person one portable command to keep, under this plugin's own key; they keep it only from Astra's Workshop sheet, which shows every trigger and step."
+    note: "propose_commands is high-risk (its own consent checkbox): a kept command runs later, on its triggers, but never at the person's own full trust: Astra asks the person before each dangerous action it takes (a shell command, say), and its AI steps are not trusted automation. Needs an account that opens Astra, and an Astra built with the plugin-requests feature (else REFUSED with code not_compiled; an Astra older than 2026-11-13 fails the call with UNIMPLEMENTED). The key is 1-64 characters of a-z A-Z 0-9 . _ - and the same key offered again updates the same command; the command is at most 1 MiB of portable JSON, read by the Workshop's own reader (local fields dropped), and may use Astra's built-in actions and triggers and this plugin's own — never another plugin's (foreign_plugin); the reason is at most 140 characters, refused and never cut (spec/limits.yaml:propose_command_max_bytes, propose_command_reason_max_chars). One card per plugin at a time: a newer offer replaces the waiting one, whose call answers REFUSED stopped; a burst of 2 offers, then 1 per 120 s (rate_limited with retry_after_ms). Answers SAVED (enabled: whether the command is on once kept), UNCHANGED (what is kept under the key came from this very offer — also after the person edited it; nobody was asked), DECLINED (also for this very command declined before, until Astra restarts), TIMED_OUT, or REFUSED with a code. The call lasts until the person answers; there is no timeout."
     rust: stable
     python: stable
     typescript: stable
@@ -569,7 +832,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/host_service.rs:2818"
+    daemon_calls: "src/plugins/host_service.rs:3349"
     summary: "Publish a variable that commands and other plugins can read."
     rust: stable
     python: stable
@@ -585,7 +848,7 @@ hooks:
     routing: live
     since: 1
     streaming: server
-    daemon_calls: "src/plugins/host_service.rs:2184"
+    daemon_calls: "src/plugins/host_service.rs:2477"
     summary: "The filtered daemon event stream; the whole of the event_handlers capability."
     rust: stable
     python: stable
@@ -601,8 +864,8 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/host_service.rs:2559"
-    summary: "Fire one of this plugin's trigger types and run whatever commands listen."
+    daemon_calls: "src/plugins/host_service.rs:2895"
+    summary: "Fire one of this plugin's own trigger types and run whatever commands listen; a built-in type or another plugin's trigger is refused."
     rust: stable
     python: stable
     typescript: stable
@@ -617,7 +880,7 @@ hooks:
     routing: live
     since: 1
     streaming: server
-    daemon_calls: "src/plugins/host_service.rs:2238"
+    daemon_calls: "src/plugins/host_service.rs:2550"
     summary: "Send a chat message as this plugin and stream the assistant's reply back."
     note: "The session token is scoped to PluginHostService, so the DaemonClient/ChatService route the SDKs used to point authors at is permission_denied — this rpc is the only working path. Bound in all three SDKs as of 5.4."
     rust: stable
@@ -634,7 +897,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/host_service.rs:2862"
+    daemon_calls: "src/plugins/host_service.rs:3391"
     summary: "Push an event into this plugin's own iframes — the return path for CallFromUi."
     note: "Bound in all three now. Python had CallFromUi and no PushToUi for three releases, so a Python UI plugin could be called and could not answer asynchronously."
     rust: stable
@@ -650,7 +913,7 @@ hooks:
     routing: live
     since: 1
     streaming: unary
-    daemon_calls: "src/plugins/host_service.rs:2893"
+    daemon_calls: "src/plugins/host_service.rs:3422"
     summary: "Contribute colours, wallpaper and shader to the active Astra theme."
     note: "Phase 4 classes it high-risk and refuses it below Tier 1, so a binding without the granted permission is a permission_denied, not a repainted theme. Bound in all three SDKs as of 5.4."
     rust: stable

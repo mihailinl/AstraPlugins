@@ -16,7 +16,7 @@ generated and CI re-runs the generator with `--check`.
 """
 
 #: SHA-256 of the ``spec/limits.yaml`` these constants were generated from.
-SPEC_SHA256 = "4c2233725bc33d310b28ca4aabec38f7fd6ba6e1cf5970348f8fa5a624ab3d3d"
+SPEC_SHA256 = "52fc7ea1404c048bb56b333142726c48a340742ff059672065f06051a4c95f33"
 
 #: Capacity of the audio channel that carries streaming-STT chunks from the
 #: daemon's voice pipeline into the plugin process, in chunks.
@@ -94,6 +94,84 @@ LEASE_FIRE_GRACE_SECS = 30
 #: throttled; root fires are, by a separate token bucket the daemon owns.
 LEASE_MAX_FIRES = 256
 
+#: How often an SDK re-sends a music provider's snapshot when nothing changed,
+#: in seconds (`PluginCapabilityService.MusicSubscribe`).
+#:
+#: A snapshot stream that stays open but goes silent — a wedged plugin, a stuck
+#: event loop — is otherwise indistinguishable from a quiet one, and the music
+#: widget would show a ghost of what played an hour ago. The heartbeat is what
+#: lets the daemon tell the two apart: see `music_session_stale_secs`.
+MUSIC_SNAPSHOT_HEARTBEAT_SECS = 15
+
+#: How old a music provider's last snapshot may be before the daemon stops
+#: believing it, in seconds.
+#:
+#: Three heartbeats: one lost to a slow event loop is normal, three in a row is a
+#: plugin that has stopped reporting. Must stay well above the heartbeat, or a
+#: healthy provider's sessions blink out between two of its snapshots.
+MUSIC_SESSION_STALE_SECS = 45
+
+#: The most sessions one music snapshot may carry; the daemon drops the rest.
+#:
+#: A session is one playback a service reports (an account's active device, a
+#: browser tab). Sixteen covers every service a plugin could reach many times
+#: over; the bound exists so a buggy plugin cannot fill the widget's session
+#: switcher or the daemon's memory.
+MUSIC_SNAPSHOT_MAX_SESSIONS = 16
+
+#: The most items one music search may return from one provider.
+#:
+#: The widget shows ten; the AI reads fewer. Twenty leaves room without letting a
+#: provider hand back a whole catalogue page per keystroke.
+MUSIC_SEARCH_MAX_ITEMS = 20
+
+#: The largest gRPC message either end of the plugin protocol accepts, in bytes
+#: (64 MiB). The daemon decodes what a plugin sends up to this
+#: (`plugins::client::MAX_PLUGIN_MESSAGE_BYTES`), and every SDK's capability
+#: server receives what the daemon sends up to this. Must stay well above
+#: `plugin_image_request_max_bytes`: the pictures are not the whole request.
+PLUGIN_MAX_MESSAGE_BYTES = 67_108_864
+
+#: The most picture bytes the daemon puts in one `AiComplete` request, in bytes
+#: (20 MiB). The newest pictures of the conversation are kept within it, and the
+#: message text notes one that was left out
+#: (`plugins::capability_bridge::PLUGIN_IMAGE_REQUEST_MAX_BYTES`).
+PLUGIN_IMAGE_REQUEST_MAX_BYTES = 20_971_520
+
+#: The longest text one `host.speak()` may carry, in characters (Unicode scalar
+#: values, about twenty seconds spoken). A longer text is REFUSED with
+#: `BAD_ARGUMENTS`, never cut short (`plugins::speech::SPEAK_TEXT_MAX_CHARS`).
+#: A plugin's speaking time is budgeted in characters on top of this, so a
+#: backlog never holds the person's own reply past the speech queue's wait limit.
+SPEAK_TEXT_MAX_CHARS = 300
+
+#: The most pictures one tool call is handed: `generate_image` editing what the
+#: person attached, and a plugin tool that declared `wants_attachments`
+#: (`PluginCallToolRequest.attachments`). The newest are kept, within
+#: `plugin_image_request_max_bytes`, and a picture left out is counted, never
+#: dropped in silence (`ai::turn_attachments::MAX_IMAGES`).
+IMAGE_INPUT_MAX_IMAGES = 4
+
+#: The most settings one `host.requestSettingsChange()` may ask for, each path
+#: once. All of them change or none (`ai::tools::settings_tools::MAX_CHANGES`,
+#: the assistant's own bound).
+SETTINGS_CHANGE_MAX_CHANGES = 8
+
+#: The longest reason one `host.requestSettingsChange()` may give the person, in
+#: characters: it is shown on the card whole, so a longer one is REFUSED, never
+#: cut (`plugins::settings_request::REASON_MAX_CHARS`).
+SETTINGS_CHANGE_REASON_MAX_CHARS = 140
+
+#: The most JSON one `host.proposeCommand()` may carry, in bytes (1 MiB): a
+#: Workshop command artefact's own bound, past which it is REFUSED with
+#: `too_large` (`plugins::command_proposal::MAX_BYTES`).
+PROPOSE_COMMAND_MAX_BYTES = 1_048_576
+
+#: The longest reason one `host.proposeCommand()` may give the person, in
+#: characters: it is shown on the card whole, so a longer one is REFUSED, never
+#: cut (`plugins::command_proposal::REASON_MAX_CHARS`).
+PROPOSE_COMMAND_REASON_MAX_CHARS = 140
+
 __all__ = [
     "SPEC_SHA256",
     "STT_AUDIO_CHANNEL_CAPACITY",
@@ -104,4 +182,16 @@ __all__ = [
     "LEASE_TTL_SECS",
     "LEASE_FIRE_GRACE_SECS",
     "LEASE_MAX_FIRES",
+    "MUSIC_SNAPSHOT_HEARTBEAT_SECS",
+    "MUSIC_SESSION_STALE_SECS",
+    "MUSIC_SNAPSHOT_MAX_SESSIONS",
+    "MUSIC_SEARCH_MAX_ITEMS",
+    "PLUGIN_MAX_MESSAGE_BYTES",
+    "PLUGIN_IMAGE_REQUEST_MAX_BYTES",
+    "SPEAK_TEXT_MAX_CHARS",
+    "IMAGE_INPUT_MAX_IMAGES",
+    "SETTINGS_CHANGE_MAX_CHANGES",
+    "SETTINGS_CHANGE_REASON_MAX_CHARS",
+    "PROPOSE_COMMAND_MAX_BYTES",
+    "PROPOSE_COMMAND_REASON_MAX_CHARS",
 ]

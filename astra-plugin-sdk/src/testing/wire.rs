@@ -29,7 +29,8 @@ use anyhow::{Context, Result};
 use tokio::task::JoinHandle;
 
 use super::host::{
-    ChatMessage, FiredTrigger, LogLine, Recorded, SDK_HOST_RPCS, UiPush, Variable, check_any_rpc,
+    ChatMessage, FiredTrigger, LogLine, Recorded, SDK_HOST_RPCS, UiPush, Variable, allowed,
+    check_any_rpc, heard, kept,
 };
 use crate::capability::PluginCapability;
 use crate::proto;
@@ -58,6 +59,14 @@ struct DaemonState {
     /// stays open.
     events: Mutex<Vec<proto::PluginEventMsg>>,
     protocol: (u32, u32),
+    /// What `Speak` answers once it has passed the gates.
+    speak_response: Mutex<proto::PluginSpeakResponse>,
+    /// What `GetUserIdentity` answers.
+    user_identity: Mutex<proto::PluginUserIdentity>,
+    /// What `RequestSettingsChange` answers once it has passed the gates.
+    settings_change_response: Mutex<proto::PluginSettingsChangeResponse>,
+    /// What `ProposeCommand` answers once it has passed the gates.
+    command_offer_response: Mutex<proto::PluginProposeCommandResponse>,
 }
 
 /// A stand-in for the Astra daemon, serving `PluginHostService` on loopback.
@@ -110,6 +119,21 @@ impl MockDaemon {
             language: Mutex::new("en".to_string()),
             events: Mutex::new(Vec::new()),
             protocol: (protocol, floor),
+            speak_response: Mutex::new(heard()),
+            // Signed in, with an account that opens Astra: the state a plugin
+            // that asks is normally written for. Pseudonyms, like the real ones.
+            user_identity: Mutex::new(proto::PluginUserIdentity {
+                install_id: "mock-install-pseudonym".into(),
+                signed_in: true,
+                authorized: true,
+                account_id: "mock-account-pseudonym".into(),
+            }),
+            // The person allowed it: the answer a plugin that asks is written
+            // for. Stage the others with `set_settings_change_response`.
+            settings_change_response: Mutex::new(allowed()),
+            // The person kept it, switched on. Stage the others with
+            // `set_command_offer_response`.
+            command_offer_response: Mutex::new(kept()),
         });
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -184,6 +208,69 @@ impl MockDaemon {
     /// Every `SendChatMessage`.
     pub fn chat_messages(&self) -> Vec<ChatMessage> {
         self.state.recorded.chat_messages()
+    }
+    /// The text of every `Speak` that passed the gates, in order.
+    pub fn spoken(&self) -> Vec<String> {
+        self.state.recorded.spoken()
+    }
+
+    /// What `Speak` answers once it has passed the gates. Heard
+    /// (`PluginSpeechOutcome::Spoken`) until told otherwise — stage a
+    /// `NotSpoken` with a `PluginError` to drive the refusal over the wire.
+    pub fn set_speak_response(&self, response: proto::PluginSpeakResponse) {
+        *self
+            .state
+            .speak_response
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = response;
+    }
+
+    /// What `GetUserIdentity` answers. Signed in and authorized, with
+    /// pseudonyms, until told otherwise.
+    pub fn set_user_identity(&self, identity: proto::PluginUserIdentity) {
+        *self
+            .state
+            .user_identity
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = identity;
+    }
+
+    /// Every `RequestSettingsChange` that passed the gates, in order, as the
+    /// plugin sent it.
+    pub fn settings_change_requests(&self) -> Vec<proto::PluginSettingsChangeRequest> {
+        self.state.recorded.settings_change_requests()
+    }
+
+    /// What `RequestSettingsChange` answers once it has passed the gates.
+    /// Applied (the person allowed it) until told otherwise — stage
+    /// `Declined`, `TimedOut` or a `Refused` with its `code` and `PluginError`
+    /// to drive those branches over the wire. The mock answers at once; the
+    /// real daemon answers when the person does.
+    pub fn set_settings_change_response(&self, response: proto::PluginSettingsChangeResponse) {
+        *self
+            .state
+            .settings_change_response
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = response;
+    }
+
+    /// Every `ProposeCommand` that passed the gates, in order, as the plugin
+    /// sent it.
+    pub fn command_offers(&self) -> Vec<proto::PluginProposeCommandRequest> {
+        self.state.recorded.command_offers()
+    }
+
+    /// What `ProposeCommand` answers once it has passed the gates. Saved and
+    /// switched on (the person kept it with Enable on) until told otherwise —
+    /// stage `Unchanged`, `Declined`, `TimedOut` or a `Refused` with its
+    /// `code` and `PluginError` to drive those branches over the wire. The
+    /// mock answers at once; the real daemon answers when the person does.
+    pub fn set_command_offer_response(&self, response: proto::PluginProposeCommandResponse) {
+        *self
+            .state
+            .command_offer_response
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = response;
     }
 
     /// The `Register` the plugin sent, once it has sent one.
@@ -395,7 +482,11 @@ impl PluginHostService for HostService {
         self.gate(&req, "get_daemon_info")?;
         Ok(tonic::Response::new(proto::PluginDaemonInfoResponse {
             version: "mock".into(),
-            state: "ready".into(),
+            // Astra #782: `state` is the daemon process and always "running";
+            // the voice core's own state is `core_state`, which stays empty
+            // without a `state_changed` grant, as it does here.
+            state: "running".into(),
+            core_state: String::new(),
             grpc_port: 0,
             language: self
                 .state
@@ -404,6 +495,100 @@ impl PluginHostService for HostService {
                 .unwrap_or_else(|e| e.into_inner())
                 .clone(),
         }))
+    }
+
+    async fn get_ai_settings(
+        &self,
+        req: tonic::Request<proto::GetAiSettingsRequest>,
+    ) -> Result<tonic::Response<proto::PluginAiSettings>, tonic::Status> {
+        self.gate(&req, "get_ai_settings")?;
+        Ok(tonic::Response::new(proto::PluginAiSettings {
+            provider: "ollama".into(),
+            model: "mock-model".into(),
+            api_base_url: "http://127.0.0.1:11434".into(),
+            is_loopback: true,
+        }))
+    }
+
+    async fn speak(
+        &self,
+        req: tonic::Request<proto::PluginSpeakRequest>,
+    ) -> Result<tonic::Response<proto::PluginSpeakResponse>, tonic::Status> {
+        self.gate(&req, "speak")?;
+        self.state.recorded.speech(req.into_inner().text);
+        Ok(tonic::Response::new(
+            self.state
+                .speak_response
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
+        ))
+    }
+
+    async fn stop_speaking(
+        &self,
+        req: tonic::Request<proto::Empty>,
+    ) -> Result<tonic::Response<proto::Empty>, tonic::Status> {
+        self.gate(&req, "stop_speaking")?;
+        // The daemon gates StopSpeaking by the `speak` permission — stopping
+        // your own speech is part of speaking — so revoking `speak` here
+        // refuses both, as it does there.
+        if !self
+            .state
+            .granted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains("speak")
+        {
+            return Err(tonic::Status::permission_denied(
+                "plugin has no `speak` grant",
+            ));
+        }
+        Ok(tonic::Response::new(proto::Empty {}))
+    }
+
+    async fn get_user_identity(
+        &self,
+        req: tonic::Request<proto::Empty>,
+    ) -> Result<tonic::Response<proto::PluginUserIdentity>, tonic::Status> {
+        self.gate(&req, "get_user_identity")?;
+        Ok(tonic::Response::new(
+            self.state
+                .user_identity
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
+        ))
+    }
+
+    async fn request_settings_change(
+        &self,
+        req: tonic::Request<proto::PluginSettingsChangeRequest>,
+    ) -> Result<tonic::Response<proto::PluginSettingsChangeResponse>, tonic::Status> {
+        self.gate(&req, "request_settings_change")?;
+        self.state.recorded.settings_request(req.into_inner());
+        Ok(tonic::Response::new(
+            self.state
+                .settings_change_response
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
+        ))
+    }
+
+    async fn propose_command(
+        &self,
+        req: tonic::Request<proto::PluginProposeCommandRequest>,
+    ) -> Result<tonic::Response<proto::PluginProposeCommandResponse>, tonic::Status> {
+        self.gate(&req, "propose_command")?;
+        self.state.recorded.command_offer(req.into_inner());
+        Ok(tonic::Response::new(
+            self.state
+                .command_offer_response
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
+        ))
     }
 
     async fn set_variable(
@@ -547,12 +732,14 @@ impl WireHarness {
 
         let mut run = tokio::spawn(crate::run_with(plugin, config));
 
-        // Two things have to be raced against the plugin dying, and both of
+        // Three things have to be raced against the plugin dying, and all of
         // them used to be waits on a clock. Registration happens *before*
         // `on_start`, so a plugin whose `on_start` fails has already told the
         // daemon a port that will never accept — waiting on that socket reports
         // "transport error" ten seconds later, when what the author needs is
-        // the sentence `on_start` returned.
+        // the sentence `on_start` returned. The third is below, at the connect:
+        // a TCP connect proves nothing about `on_start` either, for the same
+        // reason — the listener is bound long before `on_start` runs.
         //
         // `&mut JoinHandle` is itself a future, so the select leaves the handle
         // usable when the plugin is the one that won.
@@ -578,11 +765,38 @@ impl WireHarness {
         };
 
         let addr = format!("http://127.0.0.1:{port}");
-        let client = tokio::select! {
+        let mut client = tokio::select! {
             biased;
             joined = &mut run => return Err(exit_error(joined, "serving")),
             client = connect(&addr) => client?,
         };
+
+        // `connect` only proves the TCP handshake finished, and the kernel
+        // finishes that out of the listen backlog whether or not anything has
+        // called `accept()` on it — `bind` is step one of `run_with`, long
+        // before `serve` ever calls `accept`. A plugin whose `on_start` fails
+        // never reaches `serve`: the socket it bound sits open and un-accepted
+        // until `run_with` returns and drops it. A client that connects inside
+        // that window is connected to nothing that will ever answer back, so
+        // "connected" and "serving" are different facts and only the second one
+        // is the one this harness promises callers.
+        //
+        // Make the plugin answer something. `HealthCheck` is already on every
+        // capability server, costs the plugin author nothing, and only gets a
+        // reply once `serve` is actually running — so race *that* against
+        // `run` ending first with `on_start`'s real error, the distinction a
+        // bare connect cannot make.
+        let mut health_request = tonic::Request::new(proto::Empty {});
+        health_request
+            .metadata_mut()
+            .insert(crate::wire::PLUGIN_TOKEN_HEADER, SPAWN_TOKEN.parse().unwrap());
+        tokio::select! {
+            biased;
+            joined = &mut run => return Err(exit_error(joined, "serving")),
+            resp = client.health_check(health_request) => {
+                resp.context("plugin accepted the connection but never answered HealthCheck")?;
+            }
+        }
 
         Ok(Self {
             daemon,
@@ -654,7 +868,8 @@ impl WireHarness {
         tool_name: &str,
         arguments_json: &str,
     ) -> Result<proto::PluginCallToolResponse, tonic::Status> {
-        self.call_tool_inner(tool_name, arguments_json, None).await
+        self.call_tool_inner(tool_name, arguments_json, None, Vec::new())
+            .await
     }
 
     /// `CallTool` as the daemon sends it when a conversation's turn made the
@@ -676,6 +891,32 @@ impl WireHarness {
             Some(proto::PluginInvocation {
                 conversation_id: conversation.unwrap_or_default().to_string(),
             }),
+            Vec::new(),
+        )
+        .await
+    }
+
+    /// `CallTool` as the daemon sends it to a tool that declared
+    /// `wants_attachments`: from a conversation, with the pictures the person
+    /// attached on `PluginCallToolRequest.attachments`, protobuf-encoded.
+    ///
+    /// This sends the pictures whatever the tool declared; Astra itself sends
+    /// them only to a tool that asked, of a plugin granted
+    /// `receive_attachments`, on a call answering the person.
+    pub async fn call_tool_with_attachments(
+        &self,
+        tool_name: &str,
+        arguments_json: &str,
+        conversation: Option<&str>,
+        attachments: Vec<proto::PluginImage>,
+    ) -> Result<proto::PluginCallToolResponse, tonic::Status> {
+        self.call_tool_inner(
+            tool_name,
+            arguments_json,
+            Some(proto::PluginInvocation {
+                conversation_id: conversation.unwrap_or_default().to_string(),
+            }),
+            attachments,
         )
         .await
     }
@@ -685,6 +926,7 @@ impl WireHarness {
         tool_name: &str,
         arguments_json: &str,
         invocation: Option<proto::PluginInvocation>,
+        attachments: Vec<proto::PluginImage>,
     ) -> Result<proto::PluginCallToolResponse, tonic::Status> {
         let resp = self
             .client()
@@ -692,6 +934,7 @@ impl WireHarness {
                 tool_name: tool_name.to_string(),
                 arguments_json: arguments_json.to_string(),
                 invocation,
+                attachments,
             }))
             .await?;
         Ok(resp.into_inner())

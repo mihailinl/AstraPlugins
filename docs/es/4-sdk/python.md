@@ -2,7 +2,7 @@
 
 # El SDK de Python
 
-`astra-plugin-sdk` 0.6.1 en PyPI. Hereda de `Plugin`, decora métodos,
+`astra-plugin-sdk` en PyPI. Hereda de `Plugin`, decora métodos,
 ejecútalo.
 
 <!-- doctest: illustrative reason="a requirements.txt fragment; the scaffold that contains it is what the python-plugin blocks below are executed against" -->
@@ -128,6 +128,25 @@ Métodos de conveniencia en `Plugin` — `self.log_info`, `self.log_warn`,
 | `send_chat_message(text, …)` | `send_chat_message` |
 | `set_theme_contribution(theme)` | `set_theme_contribution` |
 
+`get_daemon_info()` devuelve la `PluginDaemonInfoResponse` del daemon: `version`,
+`state`, `grpc_port`, `language` y `core_state`. **`state` es el proceso del daemon y es
+siempre `"running"`; el estado del núcleo de voz es `core_state`** — `"listening"`
+mientras el micrófono está encendido y esperando, no `"ready"`. Está vacío salvo que
+el plugin tenga concedido `state_changed` en los `types` de `subscribe_events`, y vacío
+mientras Astra está bloqueado, así que `""` significa «no se dijo», nunca «detenido». `core_state` existe desde Astra 0.2.9; en 0.2.8 el campo no existe y se lee como `""`.
+
+**Un stream de eventos se abre con una instantánea, no con silencio.** **Desde Astra 0.2.9; en 0.2.8 el stream empieza en silencio — espera eventos.** Lista tus tipos
+en `subscribed_events()` y el SDK se suscribe y se reconecta por ti. Toda suscripción —
+la primera y cada reconexión — empieza con `lock_state_changed` (`locked`,
+`passcode_set`), luego un `state_changed` cuyo `previous` es **igual a** `current`: el
+estado del núcleo de voz ahora mismo. Ambos pasan los mismos filtros que un evento en
+vivo, así que cada uno necesita su nombre en `types`, y mientras Astra está bloqueado
+solo llega el evento de bloqueo. Por eso `on_state_changed(event)` se ejecuta una vez
+al arrancar con un estado que *no es una transición* — comprueba
+`event["previous"] != event["current"]` antes de tratarlo como tal —, y
+`lock_state_changed`, que no tiene hook tipado, llega a `on_event`.
+[Permisos](../3-reference/permissions.md#argumentos) tiene el resto.
+
 > **`DaemonClient` no funciona hoy, para ningún plugin.** El daemon
 > registra cada plugin como `ClientType::PluginClient`, y su interceptor de
 > autenticación rechaza esa identidad en cualquier ruta fuera de
@@ -244,17 +263,17 @@ sobre el que actúa el daemon.
   primera línea de salida, lo cual es generoso, pero un plugin que importa
   una pila de ML grande en el ámbito del módulo puede no llegar a tiempo.
   Importa de forma perezosa, en el hook que lo necesite.
-- **`ai_get_models` está obsoleto** (0.5.0, eliminable en 0.7.0 para la
-  forma dict; el hook en sí se retira en 0.8) y nada lo llama.
 - **`tts_synthesize_stream` está vinculado pero no enrutado** — sin punto
   de llamada en el daemon.
-- **El SDK de Python está publicado en la 0.5.0**, así que un scaffold
-  nuevo resuelve desde PyPI (verificado contra
-  `https://pypi.org/pypi/astra-plugin-sdk/json`). Toma 0.5.0 o más nuevo:
-  es el primer release que adjunta el `x-session-token` que el daemon
-  exige en cada RPC del host salvo `Register`, y cualquier versión más
-  antigua responde `unauthenticated` en cada línea de log y cada llamada
-  al host.
+- **El SDK de Python está en PyPI**, y el fijado del scaffold al principio de
+  esta página se resuelve desde allí en un proyecto nuevo. Qué versión sirve
+  PyPI lo dice el [estado de publicación](../../../README.md#publication-state)
+  del README, que CI contrasta con
+  `https://pypi.org/pypi/astra-plugin-sdk/json`. Nunca relajes el fijado por
+  debajo de 0.5.0: es el primer release que adjunta el `x-session-token` que el
+  daemon exige en cada RPC del host salvo `Register`, y cualquier versión más
+  antigua responde `unauthenticated` en cada línea de log y cada llamada al
+  host.
 
 ## Ver también
 

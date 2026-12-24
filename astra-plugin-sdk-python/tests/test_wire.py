@@ -10,7 +10,7 @@ import time
 import grpc
 import pytest
 
-from astra_plugin_sdk import Plugin, tool, ui_call, ui_page
+from astra_plugin_sdk import Plugin, commands_from_astra_file, tool, ui_call, ui_page
 from astra_plugin_sdk.proto import plugin_pb2, plugin_pb2_grpc
 from astra_plugin_sdk.testing import MockDaemon, WireError, WireHarness
 from astra_plugin_sdk.testing.fixtures import backpressure_burst
@@ -62,10 +62,58 @@ def test_a_plugin_registers_and_answers_over_a_real_socket():
         assert registration.protocol_version >= 1
         assert registration.sdk_name == "astra-plugin-sdk-python"
         assert registration.sdk_version
+        # Only the author opts in to max_tokens 0 ("my provider's default"); a
+        # plugin that did not keeps being sent 4096, whatever SDK it is built on.
+        assert not registration.max_tokens_zero_is_default
 
         reply = w.call_tool("word_count", text="one two three")
         assert reply.success
         assert json.loads(reply.result)["words"] == 3
+
+
+class _Provider(Plugin):
+    async def ai_complete(self, request):
+        # 0 = the provider's default: the field is left out upstream.
+        yield f"limit={request.max_tokens or None}"
+
+    def ai_max_tokens_zero_is_default(self):
+        return True
+
+
+def test_the_authors_max_tokens_opt_in_reaches_the_registration():
+    # The daemon sends max_tokens 0 only to a plugin whose registration says it
+    # reads 0 as its provider's default, so the author's True must be on the wire.
+    with WireHarness(_Provider()) as w:
+        assert w.daemon.registrations[0].max_tokens_zero_is_default
+
+
+class _AsyncNo(Plugin):
+    async def ai_max_tokens_zero_is_default(self):
+        return False
+
+
+class _AsyncYes(Plugin):
+    async def ai_max_tokens_zero_is_default(self):
+        return True
+
+
+class _Truthy(Plugin):
+    def ai_max_tokens_zero_is_default(self):
+        return "yes"
+
+
+@pytest.mark.parametrize(
+    ("plugin", "opted_in"),
+    [(_AsyncNo, False), (_AsyncYes, True), (_Truthy, False)],
+    ids=["async-false", "async-true", "truthy-not-true"],
+)
+def test_only_the_authors_plain_true_opts_in_to_max_tokens_0(plugin, opted_in):
+    # An `async def` answer is a coroutine, and a coroutine is truthy: read
+    # as-is, `async def …: return False` would opt in, and the daemon would send
+    # 0 to a plugin that forwards it upstream. The answer is awaited, and
+    # anything but True itself stays out.
+    with WireHarness(plugin()) as w:
+        assert w.daemon.registrations[0].max_tokens_zero_is_default is opted_in
 
 
 def test_the_daemons_config_reaches_the_plugin_through_registration():
@@ -165,6 +213,263 @@ def test_a_call_without_the_daemon_token_is_refused():
             stub.ListTools(plugin_pb2.Empty(), metadata=[(PLUGIN_TOKEN_HEADER, "guessed")])
         assert excinfo.value.code() == grpc.StatusCode.UNAUTHENTICATED
         channel.close()
+
+
+# ── speech and identity, over the wire ──────────────────────────────────────
+
+
+class _Announcer(Plugin):
+    @tool("Say something aloud, then report what Astra answered and who it is")
+    async def announce(self, text: str):
+        said = await self.host.speak(text)
+        who = await self.host.get_user_identity()
+        return {
+            "outcome": plugin_pb2.PluginSpeechOutcome.Name(said.outcome),
+            "code": (
+                plugin_pb2.PluginErrorCode.Name(said.error.code)
+                if said.HasField("error")
+                else ""
+            ),
+            "retry_after_ms": said.error.retry_after_ms,
+            "install_id": who.install_id,
+            "signed_in": who.signed_in,
+            "authorized": who.authorized,
+            "account_id": who.account_id,
+        }
+
+    @tool("Stop saying it")
+    async def hush(self):
+        await self.host.stop_speaking()
+        return "hushed"
+
+
+def test_speech_and_identity_from_a_leased_call_reach_the_daemon_with_the_token():
+    """`Speak` and `GetUserIdentity` from inside a leased call: the session token
+    goes with them, the identity round-trips field for field, and speaking is
+    not a fire: neither call carries the lease."""
+    with WireHarness(_Announcer()) as w:
+        with w.lease("lease-speak"):
+            out = json.loads(w.call_tool("announce", text="The kettle has boiled.").result)
+            assert w.call_tool("hush").success
+        assert out == {
+            "outcome": "PLUGIN_SPEECH_OUTCOME_SPOKEN",
+            "code": "",
+            "retry_after_ms": 0,
+            "install_id": "mock-install-pseudonym",
+            "signed_in": True,
+            "authorized": True,
+            "account_id": "mock-account-pseudonym",
+        }
+        assert w.daemon.spoken() == ["The kettle has boiled."]
+        assert w.daemon.causes("Speak") == [None]
+        assert w.daemon.stop_count() == 1
+        assert w.daemon.unauthenticated_calls == []
+        assert w.daemon.fired_triggers() == []
+
+
+def test_a_not_spoken_answer_crosses_the_wire_whole():
+    """The daemon's `PluginError` arrives with its code and its wait — a
+    rate-limited plugin needs the number, not a sentence."""
+    daemon = MockDaemon()
+    daemon.speak_response = {
+        "outcome": plugin_pb2.PLUGIN_SPEECH_OUTCOME_NOT_SPOKEN,
+        "error": plugin_pb2.PluginError(
+            code=plugin_pb2.PLUGIN_ERROR_RATE_LIMITED,
+            message="this plugin has used its speaking time",
+            retry_after_ms=1500,
+        ),
+    }
+    with WireHarness(_Announcer(), daemon=daemon) as w:
+        out = json.loads(w.call_tool("announce", text="Again.").result)
+        assert out["outcome"] == "PLUGIN_SPEECH_OUTCOME_NOT_SPOKEN"
+        assert out["code"] == "PLUGIN_ERROR_RATE_LIMITED"
+        assert out["retry_after_ms"] == 1500
+        assert w.daemon.spoken() == ["Again."]
+
+
+def test_denying_speak_refuses_stop_speaking_too():
+    """One permission gates both rpcs, as in the daemon's HOST_RPC_PERMISSIONS."""
+    daemon = MockDaemon(denied_permissions=["Speak"])
+    with WireHarness(_Announcer(), daemon=daemon) as w:
+        assert not w.call_tool("announce", text="x").success
+        assert not w.call_tool("hush").success
+        assert w.daemon.spoken() == []
+        assert w.daemon.stop_count() == 0
+
+
+# ── a settings request, over the wire ───────────────────────────────────────
+
+
+class _Tuner(Plugin):
+    @tool("Ask for a model and a speed, then report what Astra answered")
+    async def tune(self, model: str):
+        asked = await self.host.request_settings_change(
+            [("ai.model", model), ("voice.tts_speed", 1.2)], "tuned for this model"
+        )
+        return {
+            "outcome": plugin_pb2.PluginSettingsChangeOutcome.Name(asked.outcome),
+            "code": asked.code,
+            "refused_path": asked.refused_path,
+            "error_code": (
+                plugin_pb2.PluginErrorCode.Name(asked.error.code)
+                if asked.HasField("error")
+                else ""
+            ),
+            "retry_after_ms": asked.error.retry_after_ms,
+        }
+
+
+def test_a_settings_request_from_a_leased_call_reaches_the_daemon_with_the_token():
+    """The request crosses the wire as written — the changes in order, each
+    value as JSON, the reason whole — with the session token, and asking is
+    not a fire: the call carries no lease, though it was made inside one."""
+    with WireHarness(_Tuner()) as w:
+        with w.lease("lease-tune"):
+            out = json.loads(w.call_tool("tune", model="gpt-4.1").result)
+        assert out == {
+            "outcome": "PLUGIN_SETTINGS_CHANGE_OUTCOME_APPLIED",
+            "code": "",
+            "refused_path": "",
+            "error_code": "",
+            "retry_after_ms": 0,
+        }
+        [asked] = w.daemon.settings_change_requests()
+        assert [(c.path, c.value_json) for c in asked.changes] == [
+            ("ai.model", '"gpt-4.1"'),
+            ("voice.tts_speed", "1.2"),
+        ]
+        assert asked.reason == "tuned for this model"
+        assert w.daemon.unauthenticated_calls == []
+        assert w.daemon.causes("RequestSettingsChange") == [None]
+
+
+def test_a_refused_settings_request_crosses_the_wire_whole():
+    """The daemon's code word, the setting and its `PluginError` arrive
+    intact — a rate-limited plugin needs the number, not a sentence."""
+    daemon = MockDaemon()
+    daemon.settings_change_response = {
+        "outcome": plugin_pb2.PLUGIN_SETTINGS_CHANGE_OUTCOME_REFUSED,
+        "refused_path": "ai.model",
+        "code": "rate_limited",
+        "error": plugin_pb2.PluginError(
+            code=plugin_pb2.PLUGIN_ERROR_RATE_LIMITED,
+            message="this plugin asked too often",
+            retry_after_ms=90000,
+        ),
+    }
+    with WireHarness(_Tuner(), daemon=daemon) as w:
+        out = json.loads(w.call_tool("tune", model="gpt-4.1").result)
+        assert out == {
+            "outcome": "PLUGIN_SETTINGS_CHANGE_OUTCOME_REFUSED",
+            "code": "rate_limited",
+            "refused_path": "ai.model",
+            "error_code": "PLUGIN_ERROR_RATE_LIMITED",
+            "retry_after_ms": 90000,
+        }
+        assert len(w.daemon.settings_change_requests()) == 1
+
+
+def test_denying_request_settings_change_refuses_the_request_at_the_gate():
+    daemon = MockDaemon(denied_permissions=["RequestSettingsChange"])
+    with WireHarness(_Tuner(), daemon=daemon) as w:
+        assert not w.call_tool("tune", model="m").success
+        assert w.daemon.settings_change_requests() == []
+
+
+# ── a command offer, over the wire ──────────────────────────────────────────
+
+
+_MORNING_FILE = json.dumps(
+    {
+        "format": "astra-commands",
+        "version": 1,
+        "commands": [
+            {
+                "name": "Good morning",
+                "triggers": [{"type": "text", "phrases": ["good morning"]}],
+                "actions": [],
+                "enabled": True,
+                "source_id": "6f1c2a9e",
+            }
+        ],
+    }
+)
+
+
+class _Offerer(Plugin):
+    @tool("Offer the first command of a .astra file, then report what Astra answered")
+    async def offer(self, file: str):
+        [command] = commands_from_astra_file(file)
+        offered = await self.host.propose_command("morning", command, "reads you the news")
+        return {
+            "outcome": plugin_pb2.PluginProposeCommandOutcome.Name(offered.outcome),
+            "enabled": offered.enabled,
+            "code": offered.code,
+            "error_code": (
+                plugin_pb2.PluginErrorCode.Name(offered.error.code)
+                if offered.HasField("error")
+                else ""
+            ),
+            "retry_after_ms": offered.error.retry_after_ms,
+        }
+
+
+def test_a_command_offer_from_a_leased_call_reaches_the_daemon_with_the_token():
+    """The offer crosses the wire as the plugin built it — the file's local
+    members gone, the rest whole — with the session token, and offering is
+    not a fire: the call carries no lease, though it was made inside one."""
+    with WireHarness(_Offerer()) as w:
+        with w.lease("lease-offer"):
+            out = json.loads(w.call_tool("offer", file=_MORNING_FILE).result)
+        assert out == {
+            "outcome": "PLUGIN_PROPOSE_COMMAND_OUTCOME_SAVED",
+            "enabled": True,
+            "code": "",
+            "error_code": "",
+            "retry_after_ms": 0,
+        }
+        [offered] = w.daemon.command_offers()
+        assert offered.key == "morning"
+        assert json.loads(offered.command_json) == {
+            "name": "Good morning",
+            "triggers": [{"type": "text", "phrases": ["good morning"]}],
+            "actions": [],
+        }
+        assert offered.reason == "reads you the news"
+        assert w.daemon.unauthenticated_calls == []
+        assert w.daemon.causes("ProposeCommand") == [None]
+
+
+def test_a_refused_command_offer_crosses_the_wire_whole():
+    """The daemon's code word and its `PluginError` arrive intact — a
+    rate-limited plugin needs the number, not a sentence."""
+    daemon = MockDaemon()
+    daemon.command_offer_response = {
+        "outcome": plugin_pb2.PLUGIN_PROPOSE_COMMAND_OUTCOME_REFUSED,
+        "code": "rate_limited",
+        "error": plugin_pb2.PluginError(
+            code=plugin_pb2.PLUGIN_ERROR_RATE_LIMITED,
+            message="too many command offers",
+            retry_after_ms=120000,
+        ),
+    }
+    with WireHarness(_Offerer(), daemon=daemon) as w:
+        out = json.loads(w.call_tool("offer", file=_MORNING_FILE).result)
+        assert out == {
+            "outcome": "PLUGIN_PROPOSE_COMMAND_OUTCOME_REFUSED",
+            "enabled": False,
+            "code": "rate_limited",
+            "error_code": "PLUGIN_ERROR_RATE_LIMITED",
+            "retry_after_ms": 120000,
+        }
+        assert len(w.daemon.command_offers()) == 1
+
+
+def test_denying_propose_commands_refuses_the_offer_at_the_gate():
+    daemon = MockDaemon(denied_permissions=["ProposeCommand"])
+    with WireHarness(_Offerer(), daemon=daemon) as w:
+        assert not w.call_tool("offer", file=_MORNING_FILE).success
+        assert w.daemon.command_offers() == []
 
 
 def test_a_refused_registration_does_not_leave_a_half_started_plugin():
@@ -331,3 +636,59 @@ def test_the_last_log_lines_reach_the_daemon_before_the_process_stops():
         "a line logged inside on_shutdown never reached the daemon; the drain task "
         f"was cancelled before it went out. Daemon saw: {logged}"
     )
+
+
+class _Vision(Plugin):
+    """An AI provider whose model says it reads images."""
+
+    def __init__(self):
+        super().__init__()
+        self.picture_bytes = -1
+
+    async def ai_get_models(self):
+        from astra_plugin_sdk import AiModelHints, AiModelInfo, AiModelList
+
+        return AiModelList(
+            models=[
+                AiModelInfo("vision", "Vision", hints=AiModelHints(accepts_images=True)),
+                AiModelInfo("text", "Text"),
+            ],
+            default_model="text",
+            provider_hints=AiModelHints(tool_loading="all"),
+        )
+
+    async def ai_complete(self, request):
+        self.picture_bytes = sum(len(i.data) for m in request.messages for i in m.images)
+        yield f"{request.model} {self.picture_bytes}"
+
+
+def test_hints_cross_the_wire_and_a_20_mib_picture_request_reaches_the_hook():
+    """gRPC receives 4 MiB by default. An `AiComplete` to a model whose hints say
+    `accepts_images` carries up to 20 MiB of pictures, so a capability server
+    left at the default refuses the request its own hint asked for —
+    RESOURCE_EXHAUSTED, before any hook runs."""
+    from astra_plugin_sdk import limits
+
+    plugin = _Vision()
+    with WireHarness(plugin) as w:
+        listed = w.stub().AiGetModels(plugin_pb2.Empty(), metadata=w.metadata, timeout=5.0)
+        assert listed.default_model == "text"
+        assert listed.models[0].HasField("hints") and listed.models[0].hints.accepts_images
+        assert not listed.models[1].HasField("hints"), "absent = the provider's hints"
+        assert listed.provider_hints.tool_loading == "all"
+
+        size = limits.PLUGIN_IMAGE_REQUEST_MAX_BYTES
+        assert limits.PLUGIN_MAX_MESSAGE_BYTES > size + 1024 * 1024
+        request = plugin_pb2.PluginAiCompleteRequest(
+            model="vision",
+            messages=[
+                plugin_pb2.PluginAiMessage(
+                    role="user",
+                    content="what is this?",
+                    images=[plugin_pb2.PluginImage(mime_type="image/png", data=bytes(size))],
+                )
+            ],
+        )
+        chunks = list(w.stub().AiComplete(request, metadata=w.metadata, timeout=30.0))
+        assert plugin.picture_bytes == size
+        assert chunks[0].text_delta == f"vision {size}"

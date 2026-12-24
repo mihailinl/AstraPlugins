@@ -3,14 +3,12 @@
 **Advanced, and it costs you four permissions.** This page describes importing a
 bundle that arrived out of band — a colleague sent it, you built it yourself, a
 release is not listed yet. It is not how plugins are installed;
-[that is the store](get-listed.md), where the artifact is pinned by digest and
+[that is the store](../publishing.md), where the artifact is pinned by digest and
 verification failures are hard blocks.
 
-> **Handing someone this file is not publishing your plugin.** A bundle you
-> built and sent carries no build attestation and no registry record, so it
-> installs at a reduced tier on the one machine you sent it to and reaches
-> nobody else. Publishing is a tagged release that CI builds and attests, plus
-> one listing request — [the whole journey is one page](../publishing.md).
+> **Handing someone this file is not publishing your plugin.** It reaches the
+> one machine you sent it to, at a reduced tier, and nobody else. See
+> [Publishing a plugin](../publishing.md).
 
 ## What it is
 
@@ -79,7 +77,7 @@ before you commit to anything.
 |---|---|---|
 | Bytes countersigned by the registry | yes | no |
 | Author pinned, so an update from a different repo is refused | yes | no |
-| Withdrawal (revocation) reaches you | yes (once the chain is anchored) | no |
+| Withdrawal (revocation) reaches you | yes | no |
 | Updates | automatic, with a permission-change review | you find the next file yourself |
 | High-risk permissions | available, with consent | **four are refused** |
 | Verification failure | hard block, no override | the archive checks still apply |

@@ -3,8 +3,8 @@
 # 署名済みレジストリ文書 — 規範仕様
 
 **ステータス:** 文書フォーマットと検証ルールについて規範的。
-**一部発効:** ここに記述されている署名チェーンは仕様化され、両端で実装され、
-カタログまでは固定されていますが、撤回リストまではまだです — このファイル内の
+**発効済み:** ここに記述されている署名チェーンは仕様化され、両端で実装され、
+端から端まで固定されています — このファイル内の
 どの文をセキュリティ保証として頼る前にも、まず §0.1 を読んでください。
 
 4 つの文書、3 つのスキーマ、1 つの署名構成:
@@ -75,20 +75,19 @@ GitHub のビルド証明であり、取り込み時にレジストリ bot に�
   持っています: 「未署名」がはっきりと述べられており、存在しないメンバーと
   取り除かれたメンバーが区別できない状態にはなっていません。これを読む
   クライアントはありません。署名済みのコピーは `signed` と Pages にあります。
-* 1 つの帰結はまだ有効で、決して曖昧にしてはいけません。レジストリが
-  署名済みの撤回リストを Pages で有効にするまで、Pages はコミット済みの
-  未署名の撤回リストを配信し続けます。そして
-  `verify_revocations_document` が厳格である(§6.4)ため、**未署名の撤回
-  リストは拒否され、そのため失効の強制はまだ発効していません** — 署名が
-  有効なリストが一度取得されるまで `RevocationFreshness::NotEnforced` の
-  ままです。
+* **Pages が配信する撤回リストも署名されています。** これは
+  `policy/pages-withdrawal-list.json` を追加した astra-registry のコミット
+  `654b942`(2026-10-05)以降のことです。`verify_revocations_document` が
+  厳格である(§6.4)ため、デーモンが `RevocationFreshness::NotEnforced` のまま
+  でいるのは、署名が有効なリストを一度取得するまでだけです。それ以降は撤回を
+  強制し、§5.5 の 7 日間のブロックが適用され、元に戻ることはありません。
 
-以下のすべてはフォーマットとアルゴリズムを記述しており、残りのリンク
-が着地しても、その内容は何も変わりません。root の儀式は実行され、委譲は
+以下のすべてはフォーマットとアルゴリズムを記述しており、最後のリンク
+が着地したときも、その内容は何も変わりませんでした。root の儀式は実行され、委譲は
 署名され、クライアントに配信される `index.json` はその `signatures` 配列
 に署名を持っています。そのため、チェーンのうちカタログの半分はユーザーの
-マシン上で重みを持っています。残っているのは撤回リストの半分、つまり
-Pages 上の署名済みリストです。
+マシン上で重みを持っており、撤回リストの半分も同様です: Pages は署名済みの
+リストを配信しています。
 
 ## 1. エンベロープ
 
@@ -374,6 +373,8 @@ A plugin record, `signed.plugins[]`, is:
 | `homepage` | string, `^https://` | optional: `plugin.json`'s `homepage` |
 | `repository_url` | string, `^https://github\.com/` | required: `https://github.com/` followed by `source.repo` |
 | `icon_url` | string: a `data:image/…;base64,…` URI, or empty | required: the store card's picture, inlined from the icon committed beside the listing so that it is inside the signature; the empty string when there is none. Never an `https://` URL |
+| `icon` | object, `signed.plugins[].icon` | optional: the same icon `icon_url` inlines, as a content-addressed file beside the catalogue (contract 6.28.0). A client that reads it fetches `path` against the URL it fetched `index.json` from, checks the size, the SHA-256 and the magic bytes, and falls back to `icon_url` on any failure. Absent for an SVG or ICO icon and for a listing with none |
+| `readme_file` | object, `signed.plugins[].readme_file` | optional: the same README `readme` inlines, as a content-addressed UTF-8 file beside the catalogue (contract 6.28.0), checked the same way, with `readme` as its fallback. Absent when the listing has no README or an empty one |
 | `source` | object, `signed.plugins[].source` | required: where the bytes come from |
 | `downloads` | integer ≥ 0 | required: always `0` |
 | `stars` | integer ≥ 0 | required: always `0` |
@@ -384,6 +385,7 @@ A plugin record, `signed.plugins[]`, is:
 | `platform_downloads` | object, platform key → `https://` URL | required: the projection of `releases[0].artifacts`. `{}` when that release is not installable — staging, or any artifact without both `sha256` and `size` |
 | `releases` | array of `signed.plugins[].releases[]`, at least one | required: newest first by semver precedence. A yanked version is not listed |
 | `publisher` | string | optional: the key into `signed.publishers` — the login of the reviewed publisher record that the owner half of `source.repo` resolves to, case-insensitively, as that record's own login or one it `covers`. **Absent** when no reviewed record exists, and the absence is the answer: a client that badges on this member being present badges every listing. Never the `author` string |
+| `owner_id` | integer, 1 to 2^53−1 | optional: the GitHub numeric id of the repository's owner, inside the signature: the listing's identity record's `repository_owner_id`, or failing that its effective baseline's while every later publication names the same owner. Absent for a listing with neither, and after an approved change of hands with no identity record. The same kind of id as `signed.publishers.<owner>.github_id`. A client **MUST** compare this id, never a login, and **MUST NOT** update silently when an entry that carried it now carries a different, malformed or no id. An entry that never carried one keeps the repository-name pin. It can first appear at a later serial than the entry: the registry publishes a newly gained `owner_id` with the next serial, never at one already served |
 
 The card in one other language, `signed.plugins[].i18n.<code>`, is:
 
@@ -391,6 +393,23 @@ The card in one other language, `signed.plugins[].i18n.<code>`, is:
 |---|---|---|
 | `name` | string, 1–64 characters | required: the card's title in that language, from the locale's `listing.name` |
 | `description` | string, 1–200 characters | required: the one-line card text in that language, from the locale's `listing.description`. A half the locale does not translate is filled from English, so a block always has both, and a block identical to the English card is left out |
+
+The icon as a file, `signed.plugins[].icon`, is:
+
+| member | type | rule |
+|---|---|---|
+| `path` | string, `^assets/[0-9a-f]{64}\.(png\|webp\|jpg)$` | required: relative to the URL `index.json` was fetched from, never carrying a host; its hex is `sha256` |
+| `sha256` | string, 64 lowercase hex | required: the SHA-256 of the file's bytes |
+| `size` | integer, 1 to 131072 | required: the file's length in bytes; a client reads no more than this |
+| `media_type` | `image/png`, `image/webp` or `image/jpeg` | required: agrees with `path`'s extension and with the file's magic bytes |
+
+The README as a file, `signed.plugins[].readme_file`, is:
+
+| member | type | rule |
+|---|---|---|
+| `path` | string, `^assets/[0-9a-f]{64}\.md$` | required: relative to the URL `index.json` was fetched from, never carrying a host; its hex is `sha256` |
+| `sha256` | string, 64 lowercase hex | required: the SHA-256 of the file's bytes |
+| `size` | integer, 1 to 16384 | required: the file's length in bytes; the bytes are UTF-8 markdown, the same text as `readme` |
 
 Where a plugin's bytes come from, `signed.plugins[].source`, is:
 
@@ -413,6 +432,8 @@ One release, `signed.plugins[].releases[]`, is:
 | `changelog_url` | string, `^https://` | optional: copied through from the version file |
 | `staging` | boolean | optional: `true` on a release that exists on paper and has no artifact digest yet; never written as `false` |
 | `staging_reason` | string | optional: written only beside `staging: true`, copied through from the version file |
+| `review` | `unreviewed` or `reviewed` | optional: the review mark, copied byte for byte from the version file. Present on every release published since the registry adopted contract 3.0.0, absent from older ones. `reviewed` means an Astra moderator read that version, and nothing more. A reader treats any other value, or a non-string, as not reviewed and never refuses the document for it |
+| `low_tools` | array of unique strings | optional: the tools the release declares Low in `[tools.danger]`, copied byte for byte from the version record, `[]` included. Present means the release was probed (`[]`: it declares none); absent means it was never probed, and a client honours no declared Low tool for it. Astra runs a Low tool without asking only when this member lists it and the release's `review` is `reviewed` |
 | `release` | object, `signed.plugins[].releases[].release` | required: where the artifacts are served from, which is what their URLs must sit under (§5.2) |
 | `artifacts` | object, platform key → `signed.plugins[].releases[].artifacts.<platform>`, at least one | required |
 
@@ -444,6 +465,7 @@ A publisher record, `signed.publishers.<owner>`, is what the registry knows abou
 | `tier` | `astra_team` or `verified` | required: a client **MUST** render on explicit membership — equal to `astra_team` or equal to `verified` — and never on the value merely being present or non-empty. An unrecognised tier is not a badge |
 | `verified_at` | `YYYY-MM-DD` | required: when the evidence behind the tier was first accepted |
 | `last_confirmed_at` | `YYYY-MM-DD` | optional: when that evidence last held |
+| `github_id` | integer, 1 to 2^53−1 | optional: the GitHub numeric id of the account this record is for, inside the signature. The generator writes it on every record; it is optional only so an older catalogue still validates. A login can be given away and registered by anybody, and this id is never reissued, so a client that needs to know the account compares this, never the login. `astra_team` is granted only when it is one of Astra's own accounts |
 
 ### 5.2 アーティファクトダイジェスト、そして URL がどこを指してよいか
 
@@ -850,9 +872,9 @@ Sigstore バンドルを取得し、Sigstore の信頼 root に対してそれ�
 | 文書フォーマット、エンベロープ、署名構成、JCS プロファイル | 両端で実装済み、フィクスチャによる相互テスト済み |
 | root 鍵 | 2026-08-11 に**プロビジョニング済み** — 両側で同じ 2 つ |
 | `trust.json` | `astra-root-2026a` の下で**署名済み**、`astra-index-2026a` に委譲し、1 つのワークフローコミットを許可リスト化 |
-| `index.json` / `revocations.json` の署名 | コミットされたツリーでは空の配列 — **これが今、欠けているリンクです** |
+| `index.json` / `revocations.json` の署名 | コミットされたツリーでは意図的に空の配列で、どのクライアントもそれを読みません; クライアントに配信されるコピー(`signed`、Pages)は `astra-index-2026a` で**署名済み**です: カタログは 2026-09-20 から、Pages の撤回リストは astra-registry のコミット `654b942`(2026-10-05)から |
 | カタログの判定、serial のフロア、鮮度、時計の扱い | デーモンで実装済み、テスト済み |
-| 失効の語彙、マッチング、5 つの強制ポイント | 実装済み; **署名が有効なリストが一度取得されるまでは無効** |
+| 失効の語彙、マッチング、5 つの強制ポイント | 実装済みで**発効中**; デフォルトのビルドは署名が有効なリストを初めて取得したときから撤回を強制し、Pages は `654b942` 以降そのようなリストを配信しています |
 | 取り込み時のビルド証明チェック | 実装済みで稼働中; ワークフローの許可リストは署名済みの `trust.json` から来る |
 | リリースごとの副署名 | 計画にのみ仕様化されている; **実装なし** |
 | `audit-index.sh` | 存在しない; §8 が手動の手順 |

@@ -18,6 +18,9 @@ false of `[capabilities]`, where an unknown key fails the whole parse.
 So the page is derived from the crate:
 
   * **sections** — the fields of `PluginManifest`, in declaration order;
+  * **reserved top-level keys** — the fields of `PluginManifest` that are not
+    sections (`RESERVED_KEYS`), with the sentences `check_reserved_keys`
+    refuses them with;
   * **fields** — each section struct's fields, their Rust types, whether serde
     fills them in when absent, and the literal a `#[serde(default = "fn")]`
     returns;
@@ -58,6 +61,21 @@ SRC = {
     "platform": f"{CRATE}/src/platform.rs",
 }
 
+#: The fields of `PluginManifest` that are top-level KEYS, not sections.
+#:
+#: Both are reserved, fail-closed (contract 3.14.0, Astra 0ba3949d): `kind` must
+#: be absent or `"plugin"`, `requires` absent or empty, and `check_reserved_keys`
+#: refuses anything else. They are `Option<toml::Value>` so that the crate can
+#: name what it refuses, and a `toml::Value` field is not a section this page
+#: could draw a table for — so a NEW one is an error below, never a guess.
+RESERVED_KEYS = ("kind", "requires")
+
+#: Sections the crate keeps as a raw `toml::Value` on purpose, so that a value an
+#: older build does not understand costs one entry rather than the manifest. Each
+#: has its own branch in `_render_section`; a new free value has to be added here,
+#: so docgen never renders a section it knows nothing about.
+FREE_VALUE_SECTIONS = ("tools",)
+
 #: Rust type -> what an author writes in TOML.
 TOML_TYPES = {
     "String": "string",
@@ -77,6 +95,7 @@ TOML_TYPES = {
     "PluginMeta": "table",
     "EntryConfig": "table",
     "Vec<UiContributionDef>": "array of tables",
+    "Vec<NativeWidgetDecl>": "array of tables",
 }
 
 
@@ -183,6 +202,11 @@ def _rejections(text: str) -> list[tuple[str, str]]:
     # Tests carry deliberately-invalid manifests; only the crate's own code is
     # a statement about what a manifest may be.
     body = text.partition("#[cfg(test)]")[0]
+    # The reserved-key rule is read by `_reserved_rule`, whole. Its `kind`
+    # refusals are `match` arms, which the `if` scan below cannot see, and its
+    # `requires` refusal sits under `if !empty`, which the scan would print as
+    # the condition — true, and meaningless to an author.
+    body = _without_fn(body, "check_reserved_keys")
     lines = body.split("\n")
     starts = []
     offset = 0
@@ -312,6 +336,7 @@ def render() -> str:
             "Permissions",
             "PermissionRequest",
             "PlatformRequirements",
+            "NativeWidgetDecl",
         ):
             found = rustsrc.item(text, "struct", struct)
             if found is not None:
@@ -340,7 +365,17 @@ def render() -> str:
     ]
 
     sections: list[Section] = []
+    reserved: list[rustsrc.Field] = []
     for f in root.fields:
+        if f.name in RESERVED_KEYS:
+            reserved.append(f)
+            continue
+        if "toml::Value" in f.ty and f.name not in FREE_VALUE_SECTIONS:
+            raise DocgenError(
+                f"{SRC['manifest']}: `PluginManifest.{f.name}` is `{f.ty}`, a free value and not "
+                f"a section. If it is another reserved top-level key, add it to RESERVED_KEYS in "
+                f"tools/docgen/manifest.py and teach `_render_reserved` what it accepts."
+            )
         sections.append(
             Section(
                 key=f.name,
@@ -352,20 +387,22 @@ def render() -> str:
     for section in sections:
         summary = (
             first_sentence(section.doc)
-            or _struct_summary(structs, section.struct)
+            or _struct_summary(structs, _element(section.struct))
             or f"A {toml_type(section.struct)}, with no schema of its own."
         )
         out.append(
-            f"| [`[{section.key}]`](#{section.key}) | "
+            f"| [`{_header(section)}`](#{section.key}) | "
             f"{'**yes**' if section.required else 'no'} | {cell(summary)} |"
         )
     out += [
         "",
         "A section this Astra does not know is **kept, not refused** — sections are added "
         "over releases and an older daemon has to be able to skip one. `[capabilities]` is "
-        "the single exception and the reason is below.",
+        "the single exception and the reason is below. An unknown top-level key is kept "
+        "too, except the two [reserved](#reserved-top-level-keys) ones.",
         "",
     ]
+    out += _render_reserved(reserved, manifest_src)
 
     refused = refused_keys(manifest_src)
     for section in sections:
@@ -373,6 +410,18 @@ def render() -> str:
 
     out += _render_rejections(manifest_src)
     return "\n".join(out).rstrip() + "\n"
+
+
+def _element(struct: str) -> str:
+    """The struct of one entry of an array-of-tables section (`Vec<X>` → `X`), else itself."""
+    return re.sub(r"^Vec<(.+)>$", r"\1", struct)
+
+
+def _header(section: "Section") -> str:
+    """How the section is written in TOML: `[key]`, or `[[key]]` for an array of tables."""
+    if _element(section.struct) != section.struct:
+        return f"[[{section.key}]]"
+    return f"[{section.key}]"
 
 
 def _struct_summary(structs: dict[str, rustsrc.Item], name: str) -> str:
@@ -387,7 +436,7 @@ def _render_section(
     doc: dict,
     refused: set[str],
 ) -> list[str]:
-    out = [f"## `[{section.key}]`", ""]
+    out = [f"## `{_header(section)}`", ""]
     if section.doc:
         out += [paragraphs(section.doc), ""]
 
@@ -397,6 +446,8 @@ def _render_section(
         return out + _render_permissions(structs, src, doc)
     if section.key == "platform":
         return out + _render_platform(structs, src)
+    if section.key == "tools":
+        return out + _render_tools(src)
     if section.key == "dependencies":
         return out + [
             "A free table of `name = \"version requirement\"`. Both halves are strings and "
@@ -407,7 +458,7 @@ def _render_section(
             "",
         ]
 
-    struct = structs.get(section.struct)
+    struct = structs.get(_element(section.struct))
     if struct is None:
         raise DocgenError(
             f"{SRC['manifest']}: `[{section.key}]` is `{section.struct}`, which docgen could "
@@ -424,6 +475,34 @@ def _render_section(
             out += [paragraphs(contribution.doc), ""]
         out += _field_table(contribution, src["manifest"], "ui.contributions")
     return out
+
+
+def _render_tools(src: dict[str, str]) -> list[str]:
+    m = re.search(r'pub const DECLARABLE_TOOL_DANGER: &str = "([^"]+)";', src["manifest"])
+    if m is None:
+        raise DocgenError(
+            f"{SRC['manifest']}: `[tools]` is documented from DECLARABLE_TOOL_DANGER, which "
+            f"docgen could not find. The constant moved or changed type."
+        )
+    level = m.group(1)
+    return [
+        "### `[tools.danger]`",
+        "",
+        f"A table of tool name → `\"{level}\"`, the one level a plugin may declare. The "
+        "name is the tool as the plugin registers it, without the `plugin__<id>__` prefix.",
+        "",
+        "```toml",
+        "[tools.danger]",
+        f'read_board = "{level}"',
+        "```",
+        "",
+        "Lenient by design: any other value is ignored for that entry alone, with a line in "
+        "the log, and the manifest still loads. Any other key under `[tools]` belongs to a "
+        "newer Astra and is skipped. Astra honours a declared level only for a catalogue "
+        "release that the moderators reviewed; otherwise every plugin tool asks for "
+        "confirmation as before.",
+        "",
+    ]
 
 
 def _render_capabilities(
@@ -507,11 +586,14 @@ def _render_permissions(
             f"{SRC['permissions']}: HIGH_RISK_PERMISSIONS / TIER2_REFUSED_PERMISSIONS not found."
         )
 
-    gates = {
-        h["permission"]: h["rpc"]
-        for h in doc["hooks"]
-        if h["service"] == "PluginHostService" and h.get("permission", "none") != "none"
-    }
+    # permission -> every host RPC it gates, in spec order. A list, not one
+    # name: `speak` gates both `Speak` and `StopSpeaking`, and a dict keyed on
+    # the permission kept only the LAST row — the page then said `speak`
+    # gated `StopSpeaking` alone.
+    gates: dict[str, list[str]] = {}
+    for h in doc["hooks"]:
+        if h["service"] == "PluginHostService" and h.get("permission", "none") != "none":
+            gates.setdefault(h["permission"], []).append(h["rpc"])
 
     out = [
         "Each key is a permission id and each value is a table.",
@@ -530,8 +612,9 @@ def _render_permissions(
             raise DocgenError(
                 f"{SRC['permissions']}: `Permission::{variant.name}` has no arm in `fn id`."
             )
+        gated = ", ".join(code(rpc) for rpc in gates.get(wire, [])) or code("")
         out.append(
-            f"| `{wire}` | {code(gates.get(wire, ''))} | "
+            f"| `{wire}` | {gated} | "
             f"{'**yes**' if variant.name in high_risk else 'no'} | "
             f"{'**yes**' if variant.name in tier2 else 'no'} | "
             f"{cell(_permission_summary(variant.doc))} |"
@@ -541,8 +624,10 @@ def _render_permissions(
         "*Gates* is the host RPC the daemon refuses without the permission, from "
         "[`spec/hooks.yaml`](../../../spec/hooks.yaml); parity rule R6 checks that column "
         "against the daemon's own `HOST_RPC_PERMISSIONS`, the table `require_permission` "
-        "reads. An empty cell is a **surface** permission that gates no RPC: `dom_access` "
-        "decides how a UI contribution is rendered, and `client` is a capability ceiling.",
+        "reads. An empty cell is a permission that gates no RPC: `dom_access` "
+        "decides how a UI contribution is rendered, `client` is a capability ceiling, "
+        "and `receive_attachments` decides what the daemon sends a tool "
+        "(`PluginCallToolRequest.attachments`).",
         "",
         "*Refused to a local import* is the ceiling on a `.astraplugin` file the user "
         "imported by hand rather than installed from the store: those ids are dropped "
@@ -564,12 +649,13 @@ def _render_permissions(
 
 
 def _permission_summary(doc: str) -> str:
-    """A variant's doc, minus the leading `Service.Rpc —` it usually opens with.
+    """A variant's doc, minus the leading `Service.Rpc —` it usually opens with
+    (or `Service.Rpc` / `Rpc —`, for a permission that gates two RPCs).
 
     The RPC is already its own column, and repeating it there would push the
     sentence that says what the permission *grants* off the end of the row.
     """
-    text = re.sub(r"^`[\w.]+`\s*[—-]\s*", "", first_sentence(doc))
+    text = re.sub(r"^`[\w.]+`(?:\s*/\s*`[\w.]+`)*\s*[—-]\s*", "", first_sentence(doc))
     return text[:1].upper() + text[1:] if text else text
 
 
@@ -598,10 +684,21 @@ def _render_rejections(text: str) -> list[str]:
         "Every refusal `PluginManifest::validate` can produce, with the condition that "
         "triggers it. Conditions are the Rust expressions themselves: `plugin.id` becomes "
         "a path component — `<plugins_dir>/<id>/`, created and later `remove_dir_all`'d — "
-        "so paraphrasing the charset rule is not a thing this page is willing to do.",
+        "so paraphrasing the charset rule is not a thing this page is willing to do. The "
+        "first three are the reserved keys, whose rule is a `match` and is stated in words; "
+        "they are checked before every other row.",
         "",
         "| The manifest is refused when | The message |",
         "|---|---|",
+    ]
+    rule = _reserved_rule(text)
+    out += [
+        f"| `kind` is a string other than `\"plugin\"` ([reserved](#reserved-top-level-keys)) "
+        f"| {cell(rule.kind_message)} |",
+        f"| `kind` is not a string ([reserved](#reserved-top-level-keys)) "
+        f"| {cell(rule.type_message)} |",
+        f"| `requires` is not empty ([reserved](#reserved-top-level-keys)) "
+        f"| {cell(rule.requires_message)} |",
     ]
     for condition, message in _rejections(text):
         out.append(f"| `{cell(condition)}` | {cell(message)} |")
@@ -612,6 +709,141 @@ def _render_rejections(text: str) -> list[str]:
         "version is a declared constraint that constrains nothing. Its **value** is "
         "compared only in a build that is itself an Astra — a tool refusing to look at a "
         "plugin because it targets a newer daemon than the tool would be nonsense.",
+        "",
+    ]
+    return out
+
+
+def _without_fn(text: str, name: str) -> str:
+    """`text` minus one `fn`, signature to closing brace."""
+    match = re.search(rf"^(pub )?fn\s+{name}\b", text, re.MULTILINE)
+    if match is None:
+        raise DocgenError(f"{SRC['manifest']}: `fn {name}` not found.")
+    body = rustsrc._block(text, match.end())
+    end = text.index(body, match.end()) + len(body) + 1
+    return text[: match.start()] + text[end:]
+
+
+@dataclass
+class ReservedRule:
+    doc: str
+    kind_message: str
+    type_message: str
+    requires_message: str
+
+
+def _reserved_rule(text: str) -> ReservedRule:
+    """`check_reserved_keys`: its doc, and its three sentences as an author reads them.
+
+    The sentences come out of the source, so the page quotes what the daemon
+    says. What each key ACCEPTS is written in `_render_reserved`, in words, and
+    is held to the source here instead: each arm that sentence describes must
+    still be in the function, or this raises rather than describe a rule the
+    crate no longer has.
+    """
+    fn = rustsrc.item(text, "fn", "check_reserved_keys")
+    match = re.search(r"^(pub )?fn\s+check_reserved_keys\b", text, re.MULTILINE)
+    if fn is None or match is None:
+        raise DocgenError(
+            f"{SRC['manifest']}: `fn check_reserved_keys` not found. `kind` and `requires` are "
+            f"reserved by it; the page cannot say what they refuse without it."
+        )
+    body = rustsrc._block(text, match.end())
+    for arm in (
+        'Some(toml::Value::String(k)) if k == "plugin" => {}',
+        "None => true,",
+        "Some(toml::Value::Array(a)) => a.is_empty(),",
+        "Some(toml::Value::Table(t)) => t.is_empty(),",
+        "Some(toml::Value::String(s)) => s.trim().is_empty(),",
+        "Some(_) => false,",
+    ):
+        if arm not in body:
+            raise DocgenError(
+                f"{SRC['manifest']}: `check_reserved_keys` no longer has the arm `{arm}`. "
+                f"`_render_reserved` states in words what each reserved key accepts; re-read the "
+                f"function and rewrite that sentence and this list together."
+            )
+    messages = [
+        _string_at(body, body.index('"', bail.end()))
+        for bail in re.finditer(r"anyhow::bail!\(", body)
+    ]
+    # Escaped, because a bare `<kind>` in a Markdown table is an HTML tag to
+    # GitHub's renderer and the reader would see "this item is a ;".
+    placeholders = {"{k}": "&lt;kind&gt;", "{}": "&lt;type&gt;"}
+
+    def one(marker: str) -> str:
+        found = [m for m in messages if marker in m]
+        if len(found) != 1:
+            raise DocgenError(
+                f"{SRC['manifest']}: expected one refusal in `check_reserved_keys` containing "
+                f"{marker!r}, found {len(found)} among {messages}."
+            )
+        out = found[0]
+        for raw, shown in placeholders.items():
+            out = out.replace(raw, shown)
+        return out
+
+    if len(messages) != 3:
+        raise DocgenError(
+            f"{SRC['manifest']}: `check_reserved_keys` has {len(messages)} refusal(s); the page "
+            f"documents three (another kind, a non-string kind, a non-empty requires)."
+        )
+    return ReservedRule(
+        doc=fn.doc,
+        kind_message=one("{k}"),
+        type_message=one("must be a string"),
+        requires_message=one("requires other items"),
+    )
+
+
+def _render_reserved(fields: list[rustsrc.Field], text: str) -> list[str]:
+    names = [f.name for f in fields]
+    if names != list(RESERVED_KEYS):
+        raise DocgenError(
+            f"{SRC['manifest']}: `PluginManifest` carries the top-level keys {names}, and "
+            f"RESERVED_KEYS says {list(RESERVED_KEYS)}. One of the two moved."
+        )
+    for f in fields:
+        if f.ty != "Option<toml::Value>":
+            raise DocgenError(
+                f"{SRC['manifest']}: the reserved `{f.name}` is `{f.ty}`, not "
+                f"`Option<toml::Value>`; the rule this page describes has changed shape."
+            )
+    rule = _reserved_rule(text)
+    accepted = {
+        "kind": 'absent, or `"plugin"`',
+        "requires": 'absent, `[]`, `{}`, or a blank string such as `""`',
+    }
+    refused = {"kind": rule.kind_message, "requires": rule.requires_message}
+    out = [
+        "## Reserved top-level keys",
+        "",
+        "Two keys sit above every table, and both are **reserved**. A plugin today leaves "
+        "them out, or says what it already is; any other value is refused.",
+        "",
+        "| Key | Accepted today | Anything else is refused with |",
+        "|---|---|---|",
+    ]
+    for f in fields:
+        out.append(f"| `{f.name}` | {accepted[f.name]} | {cell(refused[f.name])} |")
+    out += [
+        "",
+        f"A `kind` that is not a string is refused as well: {rule.type_message}.",
+        "",
+    ]
+    for f in fields:
+        out += [f"**`{f.name}`.** {paragraphs(f.doc)}", ""]
+    out += [
+        "**Future item kinds will be announced.** Until a release of Astra and of "
+        "`astra-plugin` accepts one, a tool that meets any other value refuses it rather than "
+        "reading it as noise. Everywhere else this manifest keeps the keys it does not know, so "
+        "a reader without this rule would install a future game integration as a plugin, and "
+        "an item without the items it needs. The daemon refuses at install. `astra-plugin "
+        "check`, `build`, `publish`, `dev` and `test` refuse with the same sentence, spoken as "
+        "\"this version of the CLI\", and `doctor` reports it. `astra-plugin new` never writes "
+        "either key.",
+        "",
+        f"**`check_reserved_keys`.** {paragraphs(rule.doc)}",
         "",
     ]
     return out

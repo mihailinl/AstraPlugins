@@ -98,7 +98,12 @@ pub struct BuildOptions<'a> {
 /// conjure, and pretending otherwise is how a host binary ends up inside a
 /// foreign bundle. It builds what is there and names what is missing.
 pub fn run_all_targets(opts: BuildOptions<'_>) -> Result<()> {
-    let dir = Path::new(opts.path).canonicalize().context("Invalid path")?;
+    let dir = Path::new(opts.path)
+        .canonicalize()
+        .context("Invalid path")?;
+    // Once, before the loop: per target it would land in `skipped` and come
+    // out as "2 of 2 targets could not be built", exit 2.
+    refuse_reserved_keys(&dir)?;
     let language = detect_language(&dir);
 
     if matches!(language.as_str(), "typescript" | "ts" | "python" | "py") {
@@ -120,7 +125,7 @@ pub fn run_all_targets(opts: BuildOptions<'_>) -> Result<()> {
 
     let mut built = Vec::new();
     let mut skipped = Vec::new();
-    for target in [Target::LinuxX64, Target::WindowsX64] {
+    for target in Target::NATIVE.iter().copied() {
         hprintln!();
         match run(BuildOptions {
             path: opts.path,
@@ -135,7 +140,14 @@ pub fn run_all_targets(opts: BuildOptions<'_>) -> Result<()> {
     }
 
     hprintln!();
-    hprintln!("  Built: {}", if built.is_empty() { "nothing".into() } else { built.join(", ") });
+    hprintln!(
+        "  Built: {}",
+        if built.is_empty() {
+            "nothing".into()
+        } else {
+            built.join(", ")
+        }
+    );
     if !skipped.is_empty() {
         for (key, why) in &skipped {
             hprintln!("  Skipped {key}: {why}");
@@ -150,6 +162,21 @@ pub fn run_all_targets(opts: BuildOptions<'_>) -> Result<()> {
     Ok(())
 }
 
+/// The reserved top-level keys (`validate::reserved_key_refusal`), as `build`
+/// refuses: before anything is built or written, exit 1. A manifest that cannot
+/// be read is left to the caller, which says so in its own words.
+fn refuse_reserved_keys(dir: &Path) -> Result<()> {
+    let Ok(text) = fs::read_to_string(dir.join("plugin.toml")) else {
+        return Ok(());
+    };
+    match crate::commands::validate::reserved_key_refusal(&text) {
+        Some(why) => Err(crate::output::Rejected::err(format!(
+            "refusing to pack: {why} Nothing was written."
+        ))),
+        None => Ok(()),
+    }
+}
+
 pub fn run(opts: BuildOptions<'_>) -> Result<()> {
     let dir = Path::new(opts.path)
         .canonicalize()
@@ -159,6 +186,10 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
     if !manifest_path.exists() {
         anyhow::bail!("No plugin.toml found at {}", manifest_path.display());
     }
+
+    // Before `plugin.id` is looked for: an item that is not a plugin has none,
+    // and "plugin.id not found" would tell its author nothing.
+    refuse_reserved_keys(&dir)?;
 
     let manifest_str = fs::read_to_string(&manifest_path)?;
     let manifest: toml::Value = toml::from_str(&manifest_str)?;
@@ -232,6 +263,8 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
     let output_path = PathBuf::from(&output_name);
 
     build_for_language(&dir, &language)?;
+    build_frontend(&dir)?;
+    validate_ui_bundle(&dir)?;
 
     let entry_command = manifest
         .get("entry")
@@ -293,7 +326,11 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
     }
 
     for root in packed_source_roots(&language) {
-        let path = if *root == "." { dir.clone() } else { dir.join(root) };
+        let path = if *root == "." {
+            dir.clone()
+        } else {
+            dir.join(root)
+        };
         if path.exists() {
             add_directory_recursive(&path, &mut builder, &dir)?;
         }
@@ -330,14 +367,21 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
     // the registry does not accept is an icon that silently never appears, and
     // one accepted there but not packed here is an icon an author added and this
     // tool threw away.
-    for name in ICON_FILENAMES
-        .iter()
-        .chain(&["README.md", "LICENSE", crate::commands::locale::LOCK_FILE])
+    for name in
+        ICON_FILENAMES
+            .iter()
+            .chain(&["README.md", "LICENSE", crate::commands::locale::LOCK_FILE])
     {
         let p = dir.join(name);
         if p.exists() && !builder.contains(name) {
             builder.add_path(name, &p)?;
         }
+    }
+    // The registry's cap on the icon it inlines (`max_icon_bytes`). A word, not
+    // a refusal: over it the registry drops the icon and lists the release
+    // anyway, and a plugin that is not going to that registry owes it nothing.
+    if let Some(warning) = icon_size_warning(&dir) {
+        hprintln!("{warning}");
     }
 
     let meta = ManifestMeta {
@@ -542,6 +586,47 @@ fn check_artifact_size(output_path: &Path, verified: &Bundle) -> Result<()> {
         largest_entries(verified),
     );
     Ok(())
+}
+
+// ── the registry's cap on the icon ───────────────────────────────────────────
+
+/// What `build` has to say about the icon's size, or `None`.
+///
+/// **The icon measured is the one the registry picks**: the first of
+/// `ICON_FILENAMES` present next to `plugin.toml`, which is
+/// `astra-registry/bot/lib/assets.mjs`'s `pickIcon` over the same list in the
+/// same order. Every icon file present is packed, but only that one reaches the
+/// store card, so a small `icon.png` beside a large `icon.svg` is fine.
+///
+/// **Why a warning and never a refusal.** Over `max_icon_bytes` the registry
+/// does not refuse the release: it drops the icon (`W_ICON_DROPPED`) and lists
+/// the plugin with a letter where the picture would be. A `build` that refused
+/// would be stricter than the registry it mirrors, and would stop a plugin that
+/// is not going to that registry at all over a number that is only its.
+///
+/// **Why the cap is so much smaller than the file a designer exports.** The
+/// registry inlines the icon into one signed catalogue that every install
+/// downloads whole, so each byte of it is paid by every user of every plugin.
+/// On 2026-09-27 inlined icons were 470,508 of that catalogue's 649,005 bytes,
+/// against a 1 MiB ceiling. `spec/listing-limits.yaml`'s row has the rest.
+fn icon_size_warning(dir: &Path) -> Option<String> {
+    let cap = crate::commands::locale::cap("max_icon_bytes") as u64;
+    let (name, size) = ICON_FILENAMES
+        .iter()
+        .find_map(|name| fs::metadata(dir.join(name)).ok().map(|m| (*name, m.len())))?;
+    if size <= cap {
+        return None;
+    }
+    Some(format!(
+        "  Warning: {name} is {size} bytes ({}). The registry inlines at most {cap} bytes of icon\n\
+         \x20          (spec/listing-limits.yaml max_icon_bytes, mirrored from\n\
+         \x20          astra-registry/policy/limits.json) and drops a larger one: the release is\n\
+         \x20          listed, with a letter on its card instead of this picture. The store draws\n\
+         \x20          the icon at about 64 pixels, so export it at 128x128 — as WebP at quality\n\
+         \x20          80, every raster icon in the catalogue came to 1-7 KB — or ship a flat\n\
+         \x20          design as an SVG.",
+        human_bytes(size),
+    ))
 }
 
 /// The five biggest listed files, uncompressed, largest first.
@@ -758,7 +843,53 @@ fn ensure_table<'a>(doc: &'a mut toml_edit::DocumentMut, key: &str) -> &'a mut t
 /// use exactly the same command `build` would.
 pub fn build_project(dir: &Path) -> Result<()> {
     let language = detect_language(dir);
-    build_for_language(dir, &language)
+    build_for_language(dir, &language)?;
+    build_frontend(dir)?;
+    validate_ui_bundle(dir)
+}
+
+fn validate_ui_bundle(dir: &Path) -> Result<()> {
+    if !dir
+        .join("frontend/vendor/astra-plugin-ui/contract.json")
+        .exists()
+    {
+        return Ok(());
+    }
+    let script = concat!(
+        include_str!("../../resources/ui/verify-bundle.mjs"),
+        "\nverifyUiBundle(process.argv.at(-2),JSON.parse(process.argv.at(-1)));\n"
+    );
+    let status = std::process::Command::new("bun")
+        .args(["-e", script])
+        .arg(dir.join("ui"))
+        .arg(include_str!("../../vendor/astra-plugin-ui/contract.json"))
+        .status()
+        .context("Failed to validate compiled UI bundle")?;
+    if !status.success() {
+        anyhow::bail!("Compiled UI bundle violates host import contract");
+    }
+    Ok(())
+}
+
+fn build_frontend(dir: &Path) -> Result<()> {
+    let frontend = dir.join("frontend");
+    if !frontend.join("package.json").exists() {
+        return Ok(());
+    }
+    if !crate::toolchain::exists("bun") {
+        anyhow::bail!(
+            "React frontend requires Bun. Run bun install --frozen-lockfile in frontend/ first."
+        );
+    }
+    let status = std::process::Command::new("bun")
+        .args(["run", "build"])
+        .current_dir(frontend)
+        .status()
+        .context("Failed to build frontend")?;
+    if !status.success() {
+        anyhow::bail!("Frontend build failed");
+    }
+    Ok(())
 }
 
 fn build_for_language(dir: &Path, language: &str) -> Result<()> {
@@ -930,9 +1061,14 @@ fn resolve_rust_binary_for(dir: &Path, entry_command: &str, target: Target) -> R
     let triples: &[&str] = match target {
         Target::LinuxX64 => &["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"],
         Target::WindowsX64 => &["x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu"],
+        Target::MacosArm64 => &["aarch64-apple-darwin"],
         Target::Noarch => &[],
     };
-    let suffix = if target == Target::WindowsX64 { ".exe" } else { "" };
+    let suffix = if target == Target::WindowsX64 {
+        ".exe"
+    } else {
+        ""
+    };
 
     // The bin name is a property of the package, not of the host, so the host
     // resolution is reused for it and only the directory changes.
@@ -965,14 +1101,19 @@ fn resolve_rust_binary_for(dir: &Path, entry_command: &str, target: Target) -> R
         std::env::consts::OS,
         triples
             .iter()
-            .map(|t| target_root.join(t).join("release").join(format!("{stem}{suffix}")).display().to_string())
+            .map(|t| target_root
+                .join(t)
+                .join("release")
+                .join(format!("{stem}{suffix}"))
+                .display()
+                .to_string())
             .collect::<Vec<_>>()
             .join(", "),
         triples.first().copied().unwrap_or("<triple>")
     )
 }
 
-fn resolve_rust_binary(dir: &Path, entry_command: &str) -> Result<PathBuf> {
+pub(super) fn resolve_rust_binary(dir: &Path, entry_command: &str) -> Result<PathBuf> {
     let from_cargo = cargo_release_binary(dir);
 
     // The override: `entry.command` relative to the plugin directory. On
@@ -1274,7 +1415,10 @@ mod tests {
                 capabilities: vec![],
                 permissions: BTreeMap::new(),
                 permissions_hash: String::new(),
-                entry: ManifestEntry { command: "./x".into(), args: vec![] },
+                entry: ManifestEntry {
+                    command: "./x".into(),
+                    args: vec![],
+                },
                 files: vec![crate::bundle::FileEntry {
                     path: "ui/model.bin".into(),
                     sha256: String::new(),
@@ -1296,7 +1440,11 @@ mod tests {
         // Exit 1 is "the artefact is wrong"; exit 2 is "the CLI could not
         // answer". A release workflow branches on that, and an oversized
         // bundle reported as 2 reads as the toolchain having fallen over.
-        assert_eq!(crate::output::code_for(&err), 1, "an oversized bundle is a rejection, not a tool failure");
+        assert_eq!(
+            crate::output::code_for(&err),
+            1,
+            "an oversized bundle is a rejection, not a tool failure"
+        );
 
         for needle in [
             // The cap, exactly, so it can be compared with the registry's.
@@ -1633,5 +1781,239 @@ actions = true
             resolve_target(Some(Target::WindowsX64), "rust").unwrap(),
             Target::WindowsX64
         );
+    }
+
+    /// `max_icon_bytes`, the registry's cap on the icon a release carries into
+    /// its catalogue. Over it the registry DROPS the icon and publishes the
+    /// release anyway (`W_ICON_DROPPED`), so `build` warns and never refuses —
+    /// and the icon it measures is the one the registry picks: the first of
+    /// `ICON_FILENAMES` present, so a small `icon.png` beside a huge `icon.svg`
+    /// is fine and the reverse is not. Watched failing by measuring the LAST
+    /// icon present, by `>=`, and by returning a refusal instead of a warning.
+    #[test]
+    fn an_icon_over_the_registry_cap_is_warned_about_and_never_refused() {
+        let cap = crate::commands::locale::cap("max_icon_bytes") as u64;
+        assert_eq!(
+            cap, 8192,
+            "the cap moved. astra-registry owns this number — if it really changed there, this \
+             literal and the row in spec/listing-limits.yaml both follow it, and \
+             `tools/check-locales.py --rules C20` is what compares the two repositories."
+        );
+
+        let dir = std::env::temp_dir().join(format!("astra-build-icon-cap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let png = |size: u64| {
+            let mut bytes = vec![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+            bytes.resize(size as usize, 0x42);
+            bytes
+        };
+
+        assert_eq!(
+            icon_size_warning(&dir),
+            None,
+            "no icon at all is not this rule's business"
+        );
+
+        fs::write(dir.join("icon.png"), png(cap)).unwrap();
+        assert_eq!(
+            icon_size_warning(&dir),
+            None,
+            "an icon exactly at the cap is one the registry keeps"
+        );
+
+        fs::write(dir.join("icon.png"), png(cap + 1)).unwrap();
+        let warned = icon_size_warning(&dir).expect("one byte over the cap must be warned about");
+        for want in [
+            "icon.png",
+            &(cap + 1).to_string(),
+            &cap.to_string(),
+            "max_icon_bytes",
+            "drops",
+            "128x128",
+        ] {
+            assert!(
+                warned.contains(want),
+                "the warning does not say {want:?}:\n{warned}"
+            );
+        }
+
+        // The registry picks the first name in spec/icon-formats.yaml's order,
+        // so a small PNG beside an oversized SVG is the icon that ships.
+        fs::write(dir.join("icon.png"), png(100)).unwrap();
+        fs::write(dir.join("icon.svg"), vec![b' '; (cap + 1) as usize]).unwrap();
+        assert_eq!(
+            icon_size_warning(&dir),
+            None,
+            "an oversized icon.svg beside a small icon.png was warned about, but the registry \
+             picks the PNG"
+        );
+        fs::remove_file(dir.join("icon.png")).unwrap();
+        assert!(
+            icon_size_warning(&dir).is_some_and(|w| w.contains("icon.svg")),
+            "with the PNG gone the oversized SVG is the icon, and it was not warned about"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The same rule through `run`: an icon over `max_icon_bytes` builds, and is
+    /// PACKED. The warning is the whole of what `build` does about it, because
+    /// the registry lists the release and only the picture is lost. Watched
+    /// failing by turning the warning in `run` into a `bail!`.
+    #[test]
+    fn a_build_with_an_icon_over_the_registry_cap_still_packs_it() {
+        let cap = crate::commands::locale::cap("max_icon_bytes");
+        let dir = std::env::temp_dir().join(format!("astra-build-icon-run-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("plugin.toml"),
+            "[plugin]\nid = \"chess\"\nname = \"Chess\"\nversion = \"0.1.0\"\n\
+             description = \"Plays chess against a local bot\"\n\n\
+             [entry]\ncommand = \"./chess\"\n\n[capabilities]\ntools = true\n",
+        )
+        .unwrap();
+        fs::write(dir.join("chess"), b"#!/bin/sh\nexit 0\n").unwrap();
+        let mut icon = vec![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+        icon.resize(cap * 4, 0x42);
+        fs::write(dir.join("icon.png"), &icon).unwrap();
+
+        let out = dir.join("out.astraplugin");
+        run(BuildOptions {
+            path: dir.to_str().unwrap(),
+            output: Some(out.to_str().unwrap()),
+            target: Some(Target::Noarch),
+            reproducible: true,
+            no_sign: false,
+        })
+        .expect("an icon over the registry's cap is a warning, never a refusal");
+        let packed = crate::bundle::Bundle::open(&out).expect("the bundle verifies");
+        assert!(
+            packed.manifest.files.iter().any(|f| f.path == "icon.png"),
+            "the oversized icon was left out of the bundle; the registry decides what to drop"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ── the reserved top-level keys, `kind` and `requires` ─────────────────
+
+    use crate::commands::validate::reserved_key_fixtures::{
+        FUTURE_ITEM, KIND_REFUSAL, REQUIRES_REFUSAL, dir_with, plugin_with,
+    };
+
+    /// `build` over `manifest`, packed to `out.astraplugin` in its directory:
+    /// the error and whether anything was written.
+    fn pack(tag: &str, manifest: &str) -> (Result<()>, bool) {
+        let dir = dir_with(tag, manifest);
+        let out = dir.join("out.astraplugin");
+        let got = run(BuildOptions {
+            path: dir.to_str().unwrap(),
+            output: Some(out.to_str().unwrap()),
+            target: Some(Target::Noarch),
+            reproducible: true,
+            no_sign: false,
+        });
+        let written = out.exists();
+        let _ = fs::remove_dir_all(&dir);
+        (got, written)
+    }
+
+    fn pack_refusal(tag: &str, manifest: &str) -> String {
+        let (got, written) = pack(tag, manifest);
+        let err = got.expect_err("the reserved keys refuse this manifest; it must not pack");
+        let msg = format!("{err:#}");
+        assert_eq!(
+            crate::output::code_for(&err),
+            1,
+            "a refusal is exit 1, not 2: {msg}"
+        );
+        assert!(!written, "`Nothing was written` has to be true: {msg}");
+        msg
+    }
+
+    /// **`build` (the pack step) refuses another kind with the sentence.** It
+    /// read the manifest as a `toml::Value` and asked `check` for errors only
+    /// after `plugin.id` — so it packed a game integration as a plugin, and an
+    /// item with no `[plugin]` failed as "plugin.id not found", exit 2.
+    #[test]
+    fn build_refuses_another_kind_and_writes_nothing() {
+        let msg = pack_refusal("build-kind", &plugin_with("kind = \"game-integration\""));
+        assert!(msg.contains(KIND_REFUSAL), "{msg}");
+        let msg = pack_refusal("build-item", FUTURE_ITEM);
+        assert!(msg.contains(KIND_REFUSAL), "{msg}");
+        assert!(!msg.contains("plugin.id not found"), "{msg}");
+
+        // `--all-targets` refuses once, as exit 1, and not as two skipped
+        // targets and "could not be built", which is exit 2.
+        let dir = dir_with("build-all", &plugin_with("kind = \"game-integration\""));
+        let err = run_all_targets(BuildOptions {
+            path: dir.to_str().unwrap(),
+            output: None,
+            target: None,
+            reproducible: true,
+            no_sign: false,
+        })
+        .expect_err("--all-targets must refuse it too");
+        let _ = fs::remove_dir_all(&dir);
+        let msg = format!("{err:#}");
+        assert!(msg.contains(KIND_REFUSAL), "{msg}");
+        assert_eq!(crate::output::code_for(&err), 1, "{msg}");
+    }
+
+    #[test]
+    fn build_refuses_a_non_empty_requires_and_writes_nothing() {
+        let msg = pack_refusal(
+            "build-requires",
+            &plugin_with("requires = [{ id = \"x\", range = \"^1\" }]"),
+        );
+        assert!(msg.contains(REQUIRES_REFUSAL), "{msg}");
+    }
+
+    /// The control, without which the refusals above prove nothing: the same
+    /// plugin packs with no `kind`, and with `kind = "plugin"`.
+    #[test]
+    fn build_packs_kind_plugin_and_absent_kind() {
+        for top in ["", "kind = \"plugin\"", "requires = []"] {
+            let (got, written) = pack("build-pass", &plugin_with(top));
+            got.unwrap_or_else(|e| panic!("{top:?} must pack: {e:#}"));
+            assert!(written, "{top:?} packed and wrote nothing");
+        }
+    }
+
+    /// zip 9 records the build host as each entry's "made by" system unless
+    /// told otherwise. On Windows that is DOS, whose attributes carry no Unix
+    /// mode, so a reader synthesises 0664 and the bundle fails its own mode
+    /// check; and the same sources hash differently on Windows and Linux.
+    /// Every entry is made by Unix, on every host.
+    #[test]
+    fn every_entry_is_made_by_unix_whatever_the_build_host() {
+        let dir = dir_with("build-made-by-unix", &plugin_with(""));
+        let out = dir.join("out.astraplugin");
+        run(BuildOptions {
+            path: dir.to_str().unwrap(),
+            output: Some(out.to_str().unwrap()),
+            target: Some(Target::Noarch),
+            reproducible: true,
+            no_sign: false,
+        })
+        .unwrap_or_else(|e| panic!("must pack: {e:#}"));
+        let mut archive = zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
+        assert!(archive.len() >= 2, "a manifest and at least one file");
+        for i in 0..archive.len() {
+            let entry = archive.by_index(i).unwrap();
+            let name = entry.name().unwrap().into_owned();
+            assert_eq!(
+                entry.system(),
+                zip::System::Unix,
+                "{name} is made by {:?}",
+                entry.system()
+            );
+            let mode = entry.unix_mode().map(|m| m & 0o7777);
+            assert!(
+                matches!(mode, Some(0o644 | 0o755)),
+                "{name} has mode {mode:?}"
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }

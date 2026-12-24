@@ -286,9 +286,32 @@ pub fn generate_main_rs(name: &str, capabilities: &[&str]) -> String {
     if capabilities.contains(&"ai_provider") {
         members.push(Member::new(
             Some("ai_provider"),
-            r#"    #[hook]
+            r#"    /// The models Astra's model picker offers, and the default one. The model
+    /// the person picks arrives on `req.model` ("" = the default). A model's
+    /// hints say how it wants to be driven: `demo-vision` reads pictures, so
+    /// Astra sends the conversation's images to it on `message.images`; it can
+    /// write up to 16k tokens in one reply, and the person picks one of three
+    /// reasoning levels for it. Only a daemon built with `plugin-provider-slots`
+    /// reads hints.
+    #[hook]
     async fn ai_models(&self) -> (Vec<AiModelInfo>, String) {
-        (vec![AiModelInfo::new("demo-1", "Demo Model")], "demo-1".into())
+        (
+            vec![
+                AiModelInfo::new("demo-1", "Demo Model"),
+                AiModelInfo::new("demo-vision", "Demo Vision").with_hints(
+                    AiModelHints::new()
+                        .accepts_images()
+                        .with_context_window(128_000)
+                        .with_max_output_tokens(16_384)
+                        .with_reasoning_efforts(&[
+                            AiReasoningEffort::Low,
+                            AiReasoningEffort::Medium,
+                            AiReasoningEffort::High,
+                        ]),
+                ),
+            ],
+            "demo-1".into(),
+        )
     }
 
     /// Stream one completion. Send chunks as they arrive; returning `Ok` ends
@@ -300,30 +323,236 @@ pub fn generate_main_rs(name: &str, capabilities: &[&str]) -> String {
         _req: AiRequest,
         chunks: tokio::sync::mpsc::Sender<AiChunk>,
     ) -> anyhow::Result<()> {
+        // TODO: stream from your model instead. `req.max_tokens` is 0 when the
+        // person set no limit (see the hook below): leave `max_tokens` out of
+        // the upstream request then, never send 0.
         chunks.send(AiChunk::text("Hello from the plugin!")).await?;
         Ok(())
+    }
+
+    /// This plugin reads `req.max_tokens == 0` as "use the provider's default
+    /// limit" and never sends 0 upstream, so Astra sends 0 when the person set
+    /// no limit, instead of 4096. Keep it only while `ai_complete` does.
+    #[hook]
+    fn ai_max_tokens_zero_is_default(&self) -> bool {
+        true
     }"#,
         ));
     }
 
-    if capabilities.contains(&"ui_contributions") || capabilities.contains(&"dom_access") {
+    if capabilities.contains(&"web_search") {
+        members.push(Member::new(
+            Some("web_search"),
+            r#"    /// Answer one web search for the assistant's `web_search` tool. A
+    /// refusal you mean (missing key, spent allowance, rate limit) is an
+    /// answer, as below; `Err` reports the plugin as broken. Keep the API key
+    /// in `[config]` — the user sets it on the Plugins page.
+    #[hook]
+    async fn web_search(
+        &self,
+        _ctx: &PluginContext,
+        _req: WebSearchRequest,
+    ) -> anyhow::Result<WebSearchResponse> {
+        // Call your search API with `req.query` and return at most
+        // `req.count` hits:
+        //   Ok(WebSearchResponse::hits(rows.into_iter().map(|r| {
+        //       WebSearchHit::new(r.title, r.url).with_snippet(r.text)
+        //   })))
+        Ok(WebSearchResponse::refuse(
+            WebSearchErrorCode::NotConfigured,
+            "this search provider is a scaffold: implement web_search",
+        ))
+    }"#,
+        ));
+    }
+
+    if capabilities.contains(&"image_provider") {
+        members.push(Member::new(
+            Some("image_provider"),
+            r#"    /// Draw ONE picture for the assistant's `generate_image` tool. A refusal
+    /// you mean (missing key, spent allowance, a declined prompt) is an answer,
+    /// as below: `Refused` ends the call, any other code lets Astra try the
+    /// person's own image provider. `Err` reports the plugin as broken. Keep
+    /// the API key in `[config]` — the user sets it on the Plugins page.
+    #[hook]
+    async fn image_generate(
+        &self,
+        _ctx: &PluginContext,
+        _req: ImageRequest,
+    ) -> anyhow::Result<ImageResponse> {
+        // Call your image API with `req.prompt` (and `req.aspect_ratio`,
+        // `req.model`) and return the PNG, JPEG or WEBP bytes:
+        //   Ok(ImageResponse::drawn(png_bytes))
+        Ok(ImageResponse::refuse(
+            ImageErrorCode::NotConfigured,
+            "this image provider is a scaffold: implement image_generate",
+        ))
+    }
+
+    /// The image models Astra's picker offers, and the default one. Optional,
+    /// but without it Astra never sends a picture to edit: only a model marked
+    /// `.accepts_input_images()` receives the ones the person attached, on
+    /// `req.input_images`.
+    #[hook]
+    async fn image_models(
+        &self,
+        _ctx: &PluginContext,
+    ) -> anyhow::Result<(Vec<ImageModelInfo>, String)> {
+        Ok((
+            vec![ImageModelInfo::new("demo-image", "Demo Image")],
+            "demo-image".into(),
+        ))
+    }"#,
+        ));
+    }
+
+    if capabilities.contains(&"music_provider") {
+        members.push(Member::new(
+            Some("music_provider"),
+            r#"    /// What this plugin reports. Publish the WHOLE set of services and
+    /// sessions whenever it changes:
+    /// `self.music_publisher().unwrap().publish(services, sessions)`.
+    #[hook]
+    fn music_publisher(&self) -> Option<MusicPublisher> {
+        static PUBLISHER: std::sync::OnceLock<MusicPublisher> = std::sync::OnceLock::new();
+        Some(PUBLISHER.get_or_init(MusicPublisher::new).clone())
+    }
+
+    /// Carry out `req.action` on `req.session_key`. A refusal you mean is an
+    /// answer, as below; any other `Err` reports the plugin as broken.
+    #[hook]
+    async fn music_control(
+        &self,
+        _ctx: &PluginContext,
+        _req: MusicControlRequest,
+    ) -> anyhow::Result<()> {
+        Err(MusicRefusal::new(
+            MusicErrorCode::NotConfigured,
+            "this music provider is a scaffold: implement music_control",
+        )
+        .into())
+    }"#,
+        ));
+    }
+
+    if capabilities.contains(&"native_widgets") {
+        members.push(Member::new(
+            Some("native_widgets"),
+            r##"    /// The widgets this plugin draws on Astra's taskbar — `[[native_widgets]]` in
+    /// plugin.toml lists them. Publish the WHOLE set whenever anything in it changes.
+    #[hook]
+    fn native_widgets(&self) -> Option<NativeWidgetPublisher> {
+        static PUBLISHER: std::sync::OnceLock<NativeWidgetPublisher> = std::sync::OnceLock::new();
+        Some(
+            PUBLISHER
+                .get_or_init(|| {
+                    let publisher = NativeWidgetPublisher::new();
+                    publisher.publish([Self::timer(false)]);
+                    publisher
+                })
+                .clone(),
+        )
+    }
+
+    /// A click on the timer (`on_click("toggle")`): start or stop it, and draw it again.
+    #[hook]
+    async fn native_widget_action(
+        &self,
+        _ctx: &PluginContext,
+        action: WidgetAction,
+    ) -> anyhow::Result<()> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static RUNNING: AtomicBool = AtomicBool::new(false);
+        if action.widget_id == "timer" && action.action == "toggle" {
+            let running = !RUNNING.fetch_xor(true, Ordering::SeqCst);
+            if let Some(widgets) = self.native_widgets() {
+                widgets.publish([Self::timer(running)]);
+            }
+        }
+        Ok(())
+    }
+
+    /// The timer's trees: GPUI's names, drawn by Astra. A `progress` with a rate runs on
+    /// by itself, so nothing is sent while it counts.
+    fn timer(running: bool) -> Widget {
+        use astra_plugin_sdk::native_widget::*;
+        const MINUTES: f32 = 25.0;
+        // The round button starts and stops the timer; a click anywhere else on the bar opens
+        // the flyout (`flyout` is Astra's own action). The innermost element takes a click.
+        let button = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(28.0)
+            .flex_none()
+            .rounded_full()
+            .bg("#ffffff33")
+            .hover(|s| s.bg("#ffffff59"))
+            .on_click("toggle")
+            .child(
+                icon(if running { "media-pause" } else { "media-play" })
+                    .size(14.0)
+                    .text_color("#ffffff"),
+            );
+        let bar = div()
+            .flex()
+            .items_center()
+            .gap(10.0)
+            .px(10.0)
+            .size_full()
+            .bg(linear_gradient(120.0, "#ff7a59", "#f2416b"))
+            .hover(|s| s.opacity(0.92))
+            .on_click("flyout")
+            .child(button)
+            .child(
+                div()
+                    .flex_col()
+                    .gap(4.0)
+                    .flex_1()
+                    .child(text("Focus").text_size(13.0).font_weight(600).text_color("#ffffff"))
+                    .child(
+                        progress(1.0)
+                            .per_second(if running { -1.0 / (MINUTES * 60.0) } else { 0.0 })
+                            .fill("#ffffff")
+                            .bg("#ffffff40")
+                            .h(3.0)
+                            .w_full()
+                            .rounded_full(),
+                    ),
+            );
+        let flyout = div()
+            .flex_col()
+            .gap(12.0)
+            .p(16.0)
+            .h(160.0)
+            .child(text("Focus timer").text_size(16.0).font_weight(600))
+            .child(clock("%H:%M").text_size(32.0).font_mono())
+            .child(text("The round button on the bar starts and stops it.").text_color("ink_muted"));
+        Widget::new("timer").bar_m(bar).flyout(flyout)
+    }"##,
+        ));
+    }
+
+    if capabilities.contains(&crate::commands::create::DESKTOP_WIDGET_MARKER) {
+        members.push(Member::new(
+            Some("ui_contributions"),
+            super::desktop_widget::RUST,
+        ));
+    } else if super::contributes_ui_page(capabilities) {
         members.push(Member::new(
             Some("ui_contributions"),
             r##"    /// The iframes this plugin puts in Astra's UI. `url` is served from the
     /// plugin's own `web/` directory.
     #[hook]
     async fn ui_contributions(&self) -> Vec<UiContribution> {
-        // Literal English, unlike the action and trigger labels above, and
-        // the reason is the scaffold rather than the daemon: one `locales/
-        // en.json` serves all three language templates, and the Python one
-        // declares no contribution to hang a `ui.*` key off. Seeding one
-        // anyway would hand a Python author a key nothing in their plugin
-        // resolves. Make it `key("ui.main.label")` and add the key when you
-        // translate this — Astra resolves it.
-        vec![UiContribution::page("main", "My Plugin", "web/index.html")]
+        // DECLARED plane, like every label Astra shows for a plugin: the
+        // DAEMON resolves this key, per request, in the user's language.
+        // `key` just writes the `$`; the key has to be in `locales/en.json`,
+        // and it is one reason plugin.toml carries a `min_astra_version`.
+        vec![UiContribution::page("main", key("ui.main.label"), "index.html")]
     }
 
-    /// Called from that iframe by `astra.call("ping", {})`. Push data back
+    /// Called from that iframe by `astra.callBackend("ping", {})`. Push data back
     /// with `ctx.host().push_to_ui(..)`.
     #[ui_call]
     async fn ping(&self) -> Result<String, ToolError> {
@@ -352,8 +581,9 @@ pub fn generate_main_rs(name: &str, capabilities: &[&str]) -> String {
     if capabilities.contains(&"client") {
         members.push(Member::new(
             Some("client"),
-            r#"    /// Ask the daemon for a client session, so `ctx.daemon()` is `Some` and
-    /// this plugin can drive chat, voice and commands.
+            r#"    /// Ask the daemon for a client session, so `ctx.daemon()` is `Some`. That
+    /// `DaemonClient` is deprecated (Astra refuses a plugin's token there):
+    /// drive chat and speech through `ctx.host()`.
     #[hook]
     fn is_client(&self) -> bool {
         true
@@ -381,11 +611,10 @@ pub fn generate_main_rs(name: &str, capabilities: &[&str]) -> String {
     // more thing that can rot.
     let inferred: std::collections::BTreeSet<&str> =
         members.iter().filter_map(|m| m.implies).collect();
-    let requested: std::collections::BTreeSet<&str> = capabilities
-        .iter()
-        .copied()
-        .filter(|c| !c.is_empty())
-        .collect();
+    let requested: std::collections::BTreeSet<&str> =
+        crate::commands::create::manifest_capabilities(capabilities)
+            .into_iter()
+            .collect();
     let plugin_attr = if requested.is_empty() || requested == inferred {
         "#[astra::plugin]".to_string()
     } else {
@@ -517,7 +746,10 @@ mod tests {
         let main_rs = generate_main_rs("dice-roller", &["tools"]);
         assert!(main_rs.contains(TEST_MODULE_MARKER), "{main_rs}");
         assert!(main_rs.contains("#[tokio::test]"), "{main_rs}");
-        assert!(main_rs.contains("Harness::new(DiceRoller::default())"), "{main_rs}");
+        assert!(
+            main_rs.contains("Harness::new(DiceRoller::default())"),
+            "{main_rs}"
+        );
         assert!(
             main_rs.contains(r#"h.call_tool("hello", json!({})).await"#),
             "the scaffolded test has to exercise the scaffolded tool:\n{main_rs}"
@@ -571,6 +803,14 @@ mod tests {
             main_rs.contains(r#"#[astra::plugin(capabilities = "dom_access, tools")]"#),
             "{main_rs}"
         );
+    }
+
+    #[test]
+    fn template_markers_never_become_binary_capabilities() {
+        let main_rs = generate_main_rs("widget", &["desktop_widget", "ui_contributions"]);
+        assert!(main_rs.contains("\n#[astra::plugin]\n"), "{main_rs}");
+        assert!(!main_rs.contains("capabilities ="), "{main_rs}");
+        assert!(!main_rs.contains("desktop_widget"), "{main_rs}");
     }
 
     #[test]

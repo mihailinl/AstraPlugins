@@ -2,7 +2,7 @@
 
 # El SDK de Rust
 
-`astra-plugin-sdk` 0.7.1. Una dependencia, y todo a lo que se expanden las
+`astra-plugin-sdk`. Una dependencia, y todo a lo que se expanden las
 macros pasa por ella.
 
 <!-- doctest: illustrative reason="a Cargo.toml fragment; the scaffold this line comes from is built by every rust-plugin block on this page" -->
@@ -161,6 +161,14 @@ ejecución, y `try_ctx()` la versión que puede fallar.
 suscripción a eventos no está en `Host`: declara `subscribed_events()` y el
 runner posee el stream (más abajo).
 
+`get_daemon_info` devuelve la `PluginDaemonInfoResponse` del daemon: `version`,
+`state`, `grpc_port`, `language` y `core_state`. **`state` es el proceso del daemon y es
+siempre `"running"`; el estado del núcleo de voz es `core_state`** — `"listening"`
+mientras el micrófono está encendido y esperando, no `"ready"`. Está vacío salvo que
+el plugin tenga concedido `state_changed` en los `types` de `subscribe_events`, y vacío
+mientras Astra está bloqueado, así que `""` significa «no se dijo», nunca «detenido».
+[Permisos](../3-reference/permissions.md#argumentos) da las palabras que usa. `core_state` existe desde Astra 0.2.9; en 0.2.8 el campo no existe y se lee como `""`.
+
 `Host` es un trait, así que una prueba puede sustituir `RecordingHost` y
 verificar lo que tu plugin le dijo a Astra.
 
@@ -294,6 +302,18 @@ Eventos tipados hoy: `StateChangedEvent`, `CommandTriggeredEvent`,
 `on_conversation_event`, alimentado por la manguera (firehose) del daemon,
 para plugins `client`.
 
+**El stream se abre con una instantánea, no con silencio.** **Desde Astra 0.2.9; en 0.2.8 el stream empieza en silencio — espera eventos.** Toda suscripción — la
+primera y cada reconexión que el runner hace por ti — empieza con `lock_state_changed`
+(`locked`, `passcode_set`), luego un `state_changed` cuyo `previous` es **igual a**
+`current`: el estado del núcleo de voz ahora mismo. Ambos pasan los mismos filtros que
+un evento en vivo, así que cada uno necesita su nombre en `types`, y mientras Astra
+está bloqueado solo llega el evento de bloqueo. Por eso `on_state_changed` se ejecuta
+una vez al arrancar con un estado que *no es una transición* — comprueba
+`e.previous != e.current` antes de tratarlo como tal —, y `lock_state_changed`, que no
+tiene hook tipado, llega a `on_event`. Mientras el micrófono está encendido y
+esperando, el núcleo está en `listening`, no en `ready`.
+[Permisos](../3-reference/permissions.md#argumentos) tiene el resto.
+
 `on_chat_sync` / `ChatSyncEvent` no existen. El evento se retiró y ningún
 SDK tiene el método; si estás portando código que lo usaba, usa
 `is_client()` más `on_conversation_event`.
@@ -328,10 +348,6 @@ capabilities. Ese no le importa en qué lenguaje se escribió el plugin.
   sirve; no existe punto de llamada en el daemon. Impleméntalo si quieres
   — nada lo llamará hasta que
   [la tabla de paridad](../reference/parity.md) diga `live`.
-- **`AiGetModels` está obsoleto** (0.6, eliminado en 0.8) y nadie lo llama:
-  el selector de modelo tiene codificado
-  `supports_model_discovery = false`. No hay reemplazo; `AiComplete` lleva
-  el modelo elegido en la petición.
 - **La superficie de trait de 0.5 sigue viva como
   `astra_plugin_sdk::compat`**, obsoleta en 0.6 y eliminada en 0.8.
   Consulta [migración a 0.6](../migration-0.6.md).

@@ -154,29 +154,246 @@ pub fn generate_plugin_py(name: &str, capabilities: &[&str]) -> String {
     }
 
     if capabilities.contains(&"ai_provider") {
-        imports.push("AiChunk");
+        imports.extend(["AiChunk", "AiModelHints", "AiModelInfo", "AiModelList"]);
         methods.push_str(
             r#"
+    async def ai_get_models(self):
+        # The models Astra's model picker offers. The one the person picks
+        # arrives on `request.model` ("" = `default_model`). A model's hints say
+        # how it wants to be driven: `demo-vision` reads pictures, so Astra
+        # sends the conversation's images to it on `message.images`; it can
+        # write up to 16k tokens in one reply, and the person picks one of three
+        # reasoning levels for it. Only a daemon built with
+        # `plugin-provider-slots` reads hints.
+        return AiModelList(
+            models=[
+                AiModelInfo("demo-1", "Demo Model"),
+                AiModelInfo(
+                    "demo-vision",
+                    "Demo Vision",
+                    hints=AiModelHints(
+                        accepts_images=True,
+                        context_window=128_000,
+                        max_output_tokens=16_384,
+                        reasoning_efforts=["low", "medium", "high"],
+                    ),
+                ),
+            ],
+            default_model="demo-1",
+        )
+
     async def ai_complete(self, request):
         # The whole of the `ai_provider` capability, and an async GENERATOR:
         # yield deltas as the model produces them. The SDK appends the
         # terminating `done` chunk when you return, so the last thing you yield
         # can be content.
-        # TODO: stream from your model instead of echoing.
+        # TODO: stream from your model instead of echoing. `request.max_tokens`
+        # is 0 when the person set no limit (see the method below): leave
+        # `max_tokens` out of the upstream request then, never send 0.
         last = request.messages[-1].content if request.messages else ""
         yield AiChunk.delta(f"You said: {last}")
+
+    def ai_max_tokens_zero_is_default(self):
+        # This plugin reads `request.max_tokens == 0` as "use the provider's
+        # default limit" and never sends 0 upstream, so Astra sends 0 when the
+        # person set no limit, instead of 4096. Keep it only while
+        # `ai_complete` does.
+        return True
 "#,
         );
     }
 
-    let ui = capabilities.contains(&"ui_contributions") || capabilities.contains(&"dom_access");
+    if capabilities.contains(&"web_search") {
+        imports.extend(["WebSearchErrorCode", "WebSearchResponse"]);
+        methods.push_str(
+            r#"
+    async def web_search(self, request):
+        # The whole of the `web_search` capability: answer ONE query for the
+        # assistant's `web_search` tool. Call your search API with
+        # `request.query` and return at most `request.count` hits, e.g.
+        #     return [WebSearchHit(title=r.title, url=r.url, snippet=r.text)
+        #             for r in rows]
+        # A refusal you mean (missing key, spent allowance, rate limit) is an
+        # answer, as below; raising reports the plugin as broken. Keep the API
+        # key in `[config]` — the user sets it on the Plugins page.
+        return WebSearchResponse.refuse(
+            WebSearchErrorCode.NOT_CONFIGURED,
+            "this search provider is a scaffold: implement web_search",
+        )
+"#,
+        );
+    }
+
+    if capabilities.contains(&"image_provider") {
+        imports.extend([
+            "ImageErrorCode",
+            "ImageModelInfo",
+            "ImageModelList",
+            "ImageResponse",
+        ]);
+        methods.push_str(
+            r#"
+    async def image_generate(self, request):
+        # The whole of the `image_provider` capability: draw ONE picture for the
+        # assistant's `generate_image` tool. Call your image API with
+        # `request.prompt` (and `request.aspect_ratio`, `request.model`) and
+        # return the PNG, JPEG or WEBP bytes, e.g.
+        #     return ImageResponse.drawn(png_bytes)
+        # A refusal you mean (missing key, spent allowance, a declined prompt)
+        # is an answer, as below: REFUSED ends the call, any other code lets
+        # Astra try the person's own image provider; raising reports the plugin
+        # as broken. Keep the API key in `[config]`.
+        return ImageResponse.refuse(
+            ImageErrorCode.NOT_CONFIGURED,
+            "this image provider is a scaffold: implement image_generate",
+        )
+
+    async def image_get_models(self):
+        # The image models Astra's picker offers. Optional, but without it
+        # Astra never sends a picture to edit: only a model with
+        # `accepts_input_images=True` receives the ones the person attached, on
+        # `request.input_images`.
+        return ImageModelList(
+            models=[ImageModelInfo("demo-image", "Demo Image")],
+            default_model="demo-image",
+        )
+"#,
+        );
+    }
+
+    if capabilities.contains(&"music_provider") {
+        imports.extend(["MusicErrorCode", "MusicRefusal"]);
+        methods.push_str(
+            r#"
+    async def music_control(self, request):
+        # `music_provider`: report what your services play with
+        #     self.music.publish([MusicService(...)], [MusicSession(...)])
+        # (from `on_start` and whenever it changes — every publish is the whole
+        # set), and carry out `request.action` on `request.session_key` here.
+        # A refusal you mean is an answer, as below; raising reports the plugin
+        # as broken. `music_get_queue`, `music_search` and `music_play` are the
+        # optional rest.
+        raise MusicRefusal(
+            MusicErrorCode.NOT_CONFIGURED,
+            "this music provider is a scaffold: implement music_control",
+        )
+"#,
+        );
+    }
+
+    if capabilities.contains(&"native_widgets") {
+        imports.extend([
+            "Widget",
+            "clock",
+            "div",
+            "icon",
+            "linear_gradient",
+            "progress",
+            "text",
+        ]);
+        // `r##` because the trees name colours: `"#ff…` would end an `r#` string.
+        methods.push_str(
+            r##"
+    # The widgets this plugin draws on Astra's taskbar — `[[native_widgets]]` in
+    # plugin.toml lists them. Publish the WHOLE set whenever anything in it
+    # changes; the SDK serves it to Astra.
+    running = False
+
+    async def on_start(self):
+        self.native_widgets.publish([self.timer()])
+
+    async def native_widget_action(self, action):
+        # A click on the timer (`on_click("toggle")`): start or stop it, and
+        # draw it again. A wheel turn (`on_wheel`) carries `action.value`.
+        if action.widget_id == "timer" and action.action == "toggle":
+            self.running = not self.running
+            self.native_widgets.publish([self.timer()])
+
+    def timer(self):
+        # The timer's trees: GPUI's names, drawn by Astra. A `progress` with a
+        # rate runs on by itself, so nothing is sent while it counts.
+        minutes = 25
+        # The round button starts and stops the timer; a click anywhere else on
+        # the bar opens the flyout (`flyout` is Astra's own action). The
+        # innermost element takes a click.
+        button = (
+            div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(28)
+            .flex_none()
+            .rounded_full()
+            .bg("#ffffff33")
+            .hover(lambda s: s.bg("#ffffff59"))
+            .on_click("toggle")
+            .child(icon("media-pause" if self.running else "media-play").size(14).text_color("#ffffff"))
+        )
+        bar = (
+            div()
+            .flex()
+            .items_center()
+            .gap(10)
+            .px(10)
+            .size_full()
+            .bg(linear_gradient(120, "#ff7a59", "#f2416b"))
+            .hover(lambda s: s.opacity(0.92))
+            .on_click("flyout")
+            .child(button)
+            .child(
+                div()
+                .flex_col()
+                .gap(4)
+                .flex_1()
+                .child(text("Focus").text_size(13).font_weight(600).text_color("#ffffff"))
+                .child(
+                    progress(1.0)
+                    .per_second(-1 / (minutes * 60) if self.running else 0)
+                    .fill("#ffffff")
+                    .bg("#ffffff40")
+                    .h(3)
+                    .w_full()
+                    .rounded_full()
+                )
+            )
+        )
+        flyout = (
+            div()
+            .flex_col()
+            .gap(12)
+            .p(16)
+            .h(160)
+            .child(text("Focus timer").text_size(16).font_weight(600))
+            .child(clock("%H:%M").text_size(32).font_mono())
+            .child(text("The round button on the bar starts and stops it.").text_color("ink_muted"))
+        )
+        return Widget("timer").bar_m(bar).flyout(flyout)
+"##,
+        );
+    }
+
+    // A frame of either kind gets the `@ui_call` handler; only the page gets
+    // the `@ui_page` class decorator below.
+    let ui = super::contributes_ui(capabilities);
+    let page = super::contributes_ui_page(capabilities);
+    let desktop = capabilities.contains(&crate::commands::create::DESKTOP_WIDGET_MARKER);
+    if desktop {
+        imports.extend([
+            "UiContribution",
+            "DesktopWidget",
+            "WidgetFormat",
+            "WidgetSurface",
+            "Field",
+        ]);
+        methods.push_str(super::desktop_widget::PYTHON);
+    }
     if ui {
         imports.push("ui_call");
         methods.push_str(
             r#"
     @ui_call
-    async def ping(self):
-        # Reachable from the iframe as `astra.call("ping", {})`. Push data the
+    async def ping(self, **params):
+        # Reachable from the iframe as `astra.callBackend("ping", {})`. Push data the
         # other way with `await self.host.push_to_ui(...)`, which needs the
         # `push_to_ui` permission in plugin.toml.
         return {"ok": True}
@@ -203,9 +420,9 @@ pub fn generate_plugin_py(name: &str, capabilities: &[&str]) -> String {
         methods.push_str(
             r#"
     def is_client(self) -> bool:
-        # Asks the daemon for a client session, so `on_daemon_client_ready` gets
-        # a DaemonClient and this plugin can drive chat, voice and commands
-        # rather than only answer.
+        # Asks the daemon for a client session. The DaemonClient that
+        # `on_daemon_client_ready` gets is deprecated (Astra refuses a plugin's
+        # token there); drive chat and speech through `self.host` instead.
         return True
 
     async def on_daemon_client_ready(self, client):
@@ -220,12 +437,22 @@ pub fn generate_plugin_py(name: &str, capabilities: &[&str]) -> String {
     // The UI contributions themselves are declared with a CLASS decorator —
     // `@ui_page` registers, it does not return something to be plumbed. That is
     // the whole point of §5.8's change, so the scaffold has to show it.
-    let class_decorator = if ui {
-        "@ui_page(\"main\", \"My Plugin\", \"web/index.html\")\n"
+    //
+    // It is also why this decorator was once believed not to exist: it IS the
+    // contribution, but reading the generated Python for the word
+    // "contribution" finds nothing — which is how `uses_declared_plane` came to
+    // leave the page label out on the grounds that Python declared no page.
+    // Its label is a `$key` like every other label the daemon renders.
+    let class_decorator = if page {
+        "# The page this plugin puts in Astra's window. DECLARED plane, like every\n\
+         # label Astra shows for a plugin: the DAEMON resolves this key, per request,\n\
+         # in the user's language, so it must be in locales/en.json. `i18n.key(\"…\")`\n\
+         # builds the same string; a literal is clearer in a decorator.\n\
+         @ui_page(\"main\", \"$ui.main.label\", \"index.html\")\n"
     } else {
         ""
     };
-    let ui_page_import = if ui { ", ui_page" } else { "" };
+    let ui_page_import = if page { ", ui_page" } else { "" };
 
     format!(
         r#""""{class_name} — Astra plugin."""

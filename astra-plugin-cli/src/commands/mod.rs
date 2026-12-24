@@ -8,6 +8,7 @@ pub mod keygen;
 pub mod locale;
 pub mod logs;
 pub mod publish;
+pub mod release;
 pub mod sign;
 pub mod test;
 pub mod validate;

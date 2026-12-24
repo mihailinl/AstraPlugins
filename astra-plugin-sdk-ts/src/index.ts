@@ -62,6 +62,7 @@ export type {
   TtsDefinition,
   SttDefinition,
   AiDefinition,
+  ImageDefinition,
   UiDefinition,
   EventsDefinition,
   ToolOutcome,
@@ -85,8 +86,22 @@ export type {
 export { PluginContextImpl, NoHostError } from "./context.js";
 export { currentInvocation } from "./invocation.js";
 export type { Invocation } from "./invocation.js";
+export { currentAttachments } from "./attachments.js";
 export type { PluginContext, ContextSource } from "./context.js";
-export type { Host, DaemonInfo } from "./host.js";
+export type {
+  Host,
+  DaemonInfo,
+  AiSettings,
+  SpeechOutcome,
+  SpeakResult,
+  UserIdentity,
+  SettingChange,
+  SettingsChangeOutcome,
+  SettingsChangeResult,
+  CommandOfferOutcome,
+  CommandOfferResult,
+} from "./host.js";
+export { commandsFromAstraFile } from "./command-offer.js";
 export { HostClient, RegistrationError } from "./host-client.js";
 export type { RegisterResponse, RegisterErrorDetail } from "./host-client.js";
 export {
@@ -130,7 +145,55 @@ export {
 export type { LogLevel } from "./logging.js";
 export { DaemonClient } from "./daemon-client.js";
 export { I18n, key, PLUGIN_DIR_ENV } from "./i18n.js";
-export { Field, UiContrib } from "./types.js";
+export { Field, ImageGeneration, UiContrib, WebSearch } from "./types.js";
+export { MUSIC_CONTROLS, MusicPublisher, MusicRefusal } from "./music.js";
+export type {
+  MusicControlRequest,
+  MusicErrorCode,
+  MusicItem,
+  MusicPlayRequest,
+  MusicPlayed,
+  MusicQueue,
+  MusicQueueRequest,
+  MusicSearchRequest,
+  MusicService,
+  MusicSession,
+} from "./music.js";
+// The `native_widgets` builders are flat — `div()`, `text()`, `new Widget(id)` —
+// because a tree is written with dozens of them. The element classes (`Div`,
+// `Text`, `Clock`…) and the two constants are on the `nativeWidget` namespace
+// too: `Text` flat would shadow the DOM's in a plugin's UI code, and a bare
+// `VERSION` / `FLYOUT` would not say what they version or open.
+export {
+  auto,
+  canvas,
+  clock,
+  div,
+  icon,
+  img,
+  linearGradient,
+  progress,
+  relative,
+  text,
+  NativeWidgetPublisher,
+  Style,
+  Styled,
+  Widget,
+  WidgetNode,
+  FLYOUT as NATIVE_WIDGET_FLYOUT,
+  VERSION as NATIVE_WIDGET_VERSION,
+} from "./native-widget.js";
+export type {
+  Gradient,
+  Length,
+  NativeWidgetFormat,
+  NativeWidgetWire,
+  NativeWidgetsWire,
+  Paint,
+  Relative,
+  WidgetAction,
+} from "./native-widget.js";
+export * as nativeWidget from "./native-widget.js";
 export type {
   ToolDef,
   ToolResult,
@@ -138,11 +201,15 @@ export type {
   AudioData,
   SttEvent,
   AiModelInfo,
+  AiModelHints,
+  AiReasoningEffort,
+  AiModelList,
   ActionResult,
   FieldDef,
   ActionTypeDef,
   TriggerTypeDef,
   UiContribution,
+  DesktopWidget, WidgetFormat, WidgetSurface, WidgetContext,
   UiCallResult,
   UiPanel,
   AudioChunk,
@@ -151,10 +218,21 @@ export type {
   SttLoadStatus,
   SttLoadRequest,
   AiToolCall,
+  AiImage,
   AiMessage,
   AiCompleteRequest,
   AiChunk,
   ThemeContribution,
+  WebSearchFreshness,
+  WebSearchRequest,
+  WebSearchHit,
+  WebSearchErrorCode,
+  WebSearchResponse,
+  ImageErrorCode,
+  ImageModelInfo,
+  ImageModelList,
+  ImageRequest,
+  ImageResponse,
   ChatChunk,
   StateChangedEvent,
   CommandTriggeredEvent,

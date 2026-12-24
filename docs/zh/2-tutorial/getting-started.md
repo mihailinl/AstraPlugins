@@ -15,28 +15,28 @@
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
-./astra-plugin-0.2.1-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
+./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
 ```
 
 把解压出来的 `astra-plugin` 放到 `PATH` 中的某个位置，比如
 `~/.local/bin`。任何 Linux 上都用 **musl** 那个归档 —— gnu 那个需要
 glibc 2.39 或更新版本，而 Ubuntu 22.04、Debian 12、RHEL 9 都没有。
-Windows 上用 `astra-plugin-0.2.1-windows-x64.zip`。`--ignore-missing`
-很重要：`SHA256SUMS.txt` 列出了全部三个归档文件，没有它，`sha256sum`
-会因为你没下载的那两个而以退出码 1 结束。
+Windows 上用 `astra-plugin-0.6.0-windows-x64.zip`。`--ignore-missing`
+很重要：`SHA256SUMS.txt` 列出了全部四个归档文件，没有它，`sha256sum`
+会因为你没下载的那三个而以退出码 1 结束。
 
 <!-- doctest: output from="astra-plugin --version" -->
 ```
 astra-plugin <version>
 ```
 
-下载的 `0.2.1` 二进制文件会打印出 `astra-plugin 0.2.1`。
+下载的 `0.6.0` 二进制文件会打印出 `astra-plugin 0.6.0`。
 
-**或者从源码构建** —— 这是 macOS 和 ARM Linux 上的路，那里还没有
+**或者从源码构建** —— 这是 ARM Linux 和 Intel Mac 上的路，那里还没有
 归档文件。需要几分钟：
 
 <!-- doctest: cli -->
@@ -50,7 +50,7 @@ astra-plugin --version
 如果是从克隆开始，`cargo install --path astra-plugin-cli --locked`
 效果一样。
 
-**从源码构建需要 Rust 1.85 或更新版本，以及 `PATH` 中的 `protoc`。**
+**从源码构建需要 Rust 1.88 或更新版本，以及 `PATH` 中的 `protoc`。**
 没有 `protoc`，构建会停在 ``Could not find `protoc` `` 处。用
 `apt install protobuf-compiler`、`pacman -S protobuf`、
 `brew install protobuf`，或 `winget install Google.Protobuf` 安装它，
@@ -74,11 +74,7 @@ https://github.com/mihailinl/AstraPlugins.git refs/tags/plugin-release/v1
 版本见
 [安装 CLI](../install-cli.md#会破坏第一次发布的那个-bug以及如何判断你的构建是否包含修复)。
 
-顺带一提，这不会阻碍你继续：CLI 不在 crates.io 上，所以
-`cargo install astra-plugin-cli` 会失败 —— 它依赖一个以路径方式引入的
-vendor 依赖，而 cargo 不会把它打包。下载一个归档文件，或者从 git 构建。
-完整细节，包括如何用 Sigstore 包核对下载内容：
-[安装 CLI](../install-cli.md)。
+如何用 Sigstore 包校验下载的文件，见[安装 CLI](../install-cli.md)。
 
 在怀疑代码之前，先检查一下这台机器：
 
@@ -129,7 +125,7 @@ dice-roller/
 `README.md` 和 `icon.svg` 不是装饰：打包器按名字把这两个文件收进去，注册表
 再从校验过的 bundle 里把它们读出来，用于构建你这条listing的卡片和页面。它们
 是别人在决定是否安装你之前会看到的东西，所以发布前请替换掉它们 ——
-[让插件被收录](../5-publish/get-listed.md) 说明了各自的要求。
+[让插件被收录](../publishing.md) 说明了各自的要求。
 
 `--lang` 接受 `rust`、`python` 或 `typescript`；`--template` 决定使用
 哪些能力和示例代码，`--capabilities tools,triggers` 会覆盖模板隐含的
@@ -139,9 +135,9 @@ dice-roller/
 
 | 语言 | 脚手架固定的版本 | 已发布版本 |
 |---|---|---|
-| Rust | `astra-plugin-sdk = "0.7"` | crates.io 0.7.1 |
-| Python | `astra-plugin-sdk>=0.6,<0.7` | PyPI 0.6.1 |
-| TypeScript | `"astra-plugin-sdk": "^0.7.0"` | npm 0.7.0 |
+| Rust | `astra-plugin-sdk = "0.7"` | crates.io 0.7.7 |
+| Python | `astra-plugin-sdk>=0.6,<0.7` | PyPI 0.6.6 |
+| TypeScript | `"astra-plugin-sdk": "^0.7.0"` | npm 0.7.5 |
 
 这些版本号能从各自的注册表解析成功，所以在一个全新项目里，`cargo build`、
 `pip install -r requirements.txt` 和 `bun install` 不需要任何额外配置就
@@ -440,29 +436,45 @@ astra-plugin version 0.1.1
 然后只需要一次性提交一次，此后每一次发布都是零接触的。
 
 **在这次提交之前有一件事要做**，因为缺了这一步是唯一会让一个正确的
-插件被拒绝的原因：把包含你 GitHub 登录名的 `.well-known/astra-plugin-owner`
-提交到你仓库的默认分支上。这正是注册表用来确立你控制着你正在上架的
-这个仓库的方式 —— 构建证明能证明这个包来自哪里，却不能证明你是谁。
-只需要两行，跟你的第一次 push 一起做：
+插件被拒绝的原因：把仓库绑定到你的 Minice 账户。在
+https://astra.minice.ai/plugins 的面板里铸造一个令牌，一条命令就会把它写进
+`.well-known/astra-plugin-owner`，再把它提交到默认分支：
 
-<!-- doctest: illustrative reason="shell against the author's own repository; `cli` blocks must contain an astra-plugin command, and this one is deliberately shell-only" -->
+<!-- doctest: cli -->
 ```bash
-mkdir -p .well-known
-echo 'your-github-login' > .well-known/astra-plugin-owner
+astra-plugin init-ci --binding <token>
 ```
 
-详情，以及为什么自动检查无法替你回答这一点：
-[申请上架 §2](../5-publish/get-listed.md#2--证明你控制着这个仓库)。
+这正是注册表用来知道由哪个账户代表你正在上架的仓库发言的方式 —— 构建证明
+能证明这个包来自哪里，却不能证明你是谁。详情：
+[申请上架 —— 绑定你的仓库](../publishing.md#绑定你的仓库)。
 
-请注意发布**不是**什么：把这个仓库推送到 GitHub 并不会发布你的插件，
-把你刚刚构建出的 `.astraplugin` 发给别人也不会。注册表固定的是 CI 生成
-的那份文件的摘要，并读取附加在它上面的构建证明，而在你笔记本上构建出的
-文件两样都没有。
+请注意发布**不是**什么：把这个仓库推到 GitHub 并不会发布你的插件，把刚构建的
+`.astraplugin` 发给别人也不会。
 
-**→ [发布插件](../publishing.md)** —— 从这里到一个已上架插件的完整
-流程，一页讲完，附带每条命令及其预期输出。它背后的分层页面：
-[用 CI 发布](../5-publish/release-with-ci.md) ·
-[申请上架](../5-publish/get-listed.md)
+**→ [发布插件](../publishing.md)**：完整路径一页讲完。
+
+## 添加界面
+
+插件页面、设置中的分区或主页网格上的卡片不应自己绘制按钮、输入框和列表。从 Astra 0.2.7 起，所有插件都可以使用 **Plugin UI Kit**：即 Astra 自身使用的控件，无需编写 CSS 就会跟随用户的语言、配色和玻璃效果设置。需要 CLI 0.5.1 或更高版本。
+
+<!-- doctest: illustrative reason="scaffold commands for UI plugins; the tool scaffold in step 2 is the one this page runs" -->
+```bash
+astra-plugin new my-panel --template ui                # vanilla JavaScript frontend
+astra-plugin new my-panel --template ui --ui react     # React frontend
+astra-plugin new my-widget --template desktop-widget   # a card on the Home grid
+```
+
+前端与后端无关：加上 `--lang python` 或 `--lang typescript`，界面保持不变。在页面中先等待 Kit 加载，再挂载其控件：
+
+<!-- doctest: illustrative reason="runs only inside the Astra window, where the host provides astra.loadUi" -->
+```js
+const ui = await astra.loadUi({apiVersion: 1});
+ui.mount(document.getElementById('app'),
+  ui.h(ui.Button, {onClick: () => console.log('clicked')}, 'Hello'));
+```
+
+[Plugin UI Kit 指南](../4-sdk/ui-kit.md) 列出了全部组件，[桌面小组件](../4-sdk/desktop-widgets.md) 介绍小组件。仍然可以使用自己的 HTML 和 CSS，但只用于 Kit 中没有的控件。
 
 ## 用 Python 做同样的事
 
@@ -547,6 +559,6 @@ if (require.main === module) app.run();
 | 完整的 Rust API | [Rust SDK](../4-sdk/rust.md) |
 | 每一个 `plugin.toml` 键 | [清单参考手册](../reference/manifest.md) |
 | 每个 SDK 中的每一个钩子 | [对照表](../reference/parity.md) |
-| 想要把它发布出去 | [用 CI 发布](../5-publish/release-with-ci.md) |
+| 想要把它发布出去 | [用 CI 发布](../publishing.md) |
 | 有什么东西坏了 | [故障排查](../6-operate/troubleshooting.md) |
 | 一个完整的实例 | [示例](../7-examples/README.md) —— 共十一个 |

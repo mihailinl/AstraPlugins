@@ -1,0 +1,175 @@
+{
+  "trees": {
+    "bar.m": {
+      "active": {
+        "opacity": 0.8
+      },
+      "children": [
+        {
+          "name": "play",
+          "spin": 1200,
+          "style": {
+            "h": 16.0,
+            "text_color": "#ffffff",
+            "w": 16.0
+          },
+          "type": "icon"
+        },
+        {
+          "children": [
+            {
+              "style": {
+                "font_weight": 600,
+                "line_height": 16.0,
+                "text_color": "info",
+                "text_size": 13.0,
+                "truncate": true
+              },
+              "text": "Focus",
+              "type": "text"
+            },
+            {
+              "pulse": 900,
+              "style": {
+                "italic": true,
+                "line_clamp": 2,
+                "text_color": "ink_muted",
+                "text_size": 11.0
+              },
+              "text": "25 minutes left",
+              "type": "text"
+            },
+            {
+              "fill": "success",
+              "per_second": -0.001,
+              "style": {
+                "bg": "#ffffff40",
+                "h": 3.0,
+                "rounded": 999.0,
+                "w": "50%"
+              },
+              "type": "progress",
+              "value": 0.3
+            }
+          ],
+          "style": {
+            "direction": "col",
+            "flex_1": true,
+            "min_w": 0.0
+          },
+          "type": "div"
+        },
+        {
+          "fit": "cover",
+          "key": "cover",
+          "src": "art",
+          "style": {
+            "h": 28.0,
+            "rounded": 6.0,
+            "w": 28.0
+          },
+          "type": "img"
+        },
+        {
+          "paths": [
+            {
+              "color": "info",
+              "d": "M0 0 L28 0 L28 28 Z"
+            },
+            {
+              "color": "#ffffff",
+              "d": "M14 2 A12 12 0 1 1 13.9 2",
+              "stroke": 3.0
+            },
+            {
+              "color": "ink_muted",
+              "d": "M0 27 L28 27",
+              "dash": [
+                2.0,
+                2.0
+              ],
+              "stroke": 1.0
+            }
+          ],
+          "style": {
+            "h": 28.0,
+            "w": 28.0
+          },
+          "type": "canvas"
+        },
+        {
+          "format": "%H:%M",
+          "style": {
+            "font": "mono",
+            "text_align": "right"
+          },
+          "type": "clock"
+        }
+      ],
+      "hover": {
+        "opacity": 0.9
+      },
+      "key": "root",
+      "on_click": "toggle",
+      "on_wheel": "volume",
+      "style": {
+        "bg": {
+          "angle": 120.0,
+          "from": "#ff7a59",
+          "to": "#f2416b"
+        },
+        "border": 1.0,
+        "border_color": "#ffffff33",
+        "direction": "row",
+        "gap": 8.0,
+        "h": "full",
+        "items": "center",
+        "justify": "between",
+        "opacity": 0.95,
+        "overflow_hidden": true,
+        "px": 12.0,
+        "py": 4.0,
+        "rounded": 10.0,
+        "shadow": "md",
+        "w": "full"
+      },
+      "type": "div"
+    },
+    "flyout": {
+      "children": [
+        {
+          "style": {
+            "font_weight": 600,
+            "text_align": "center",
+            "text_size": 16.0
+          },
+          "text": "Focus timer",
+          "type": "text"
+        },
+        {
+          "children": [
+            {
+              "name": "x",
+              "type": "icon"
+            }
+          ],
+          "style": {
+            "position": "absolute",
+            "right": 8.0,
+            "top": 8.0
+          },
+          "type": "div"
+        }
+      ],
+      "style": {
+        "direction": "col",
+        "gap": 12.0,
+        "h": 160.0,
+        "p": 16.0,
+        "position": "relative"
+      },
+      "type": "div"
+    }
+  },
+  "v": 1
+}

@@ -78,11 +78,16 @@ impl BootstrapHostClient {
     ///
     /// Returns the authenticated [`HostClient`] together with the raw response
     /// (config, language, `client_session_token` for `DaemonClient`).
+    ///
+    /// `max_tokens_zero_is_default` is the plugin author's own answer
+    /// ([`PluginCapability::ai_max_tokens_zero_is_default`](crate::PluginCapability::ai_max_tokens_zero_is_default)),
+    /// never this SDK's.
     pub(crate) async fn register(
         self,
         port: u16,
         capabilities: Vec<String>,
         auth_token: String,
+        max_tokens_zero_is_default: bool,
     ) -> Result<(HostClient, proto::PluginRegisterResponse)> {
         let mut bootstrap = PluginHostServiceClient::new(self.channel.clone());
 
@@ -98,6 +103,10 @@ impl BootstrapHostClient {
                 protocol_version: crate::protocol::PROTOCOL_VERSION,
                 sdk_name: crate::protocol::SDK_NAME.to_string(),
                 sdk_version: crate::protocol::SDK_VERSION.to_string(),
+                // The daemon sends `max_tokens` 0 ("your provider's default") only to
+                // a plugin that says it reads it so; any other keeps getting 4096.
+                // Only the author can say it: the request reaches their own code.
+                max_tokens_zero_is_default,
             })
             .await
             .map_err(|s| rpc_failed("Register", s))?
@@ -167,6 +176,8 @@ impl HostClient {
     }
 
     /// Fire a trigger (for trigger plugins). Permission: `fire_trigger`.
+    ///
+    /// A plugin fires only its own triggers: a bare name means this plugin's `plugin__<id>__<name>`, and a built-in type (`text`, `hotkey`, `reminder`, `calendar_event`, `schedule`, `random_result`) or another plugin's `plugin__<other>__…` name is refused by the daemon.
     pub async fn fire_trigger(&self, trigger_type: &str, payload_json: &str) -> Result<()> {
         self.fire_trigger_caused_by(trigger_type, payload_json, None)
             .await
@@ -249,7 +260,14 @@ impl HostClient {
         Ok(resp.into_inner().config_json)
     }
 
-    /// Get daemon info (version, state, port). Permission: none.
+    /// Get daemon info (version, state, port, language, core state).
+    /// Permission: none.
+    ///
+    /// `state` is the daemon process and is always `"running"`; the voice
+    /// core's state is `core_state` — empty unless the plugin is granted
+    /// `state_changed` in its `subscribe_events` types, and empty while Astra
+    /// is locked. From Astra 0.2.9; on 0.2.8 the field is absent and reads as
+    /// `""`. See [`Host::get_daemon_info`](crate::Host::get_daemon_info).
     pub async fn get_daemon_info(&self) -> Result<proto::PluginDaemonInfoResponse> {
         let resp = self
             .client
@@ -260,7 +278,155 @@ impl HostClient {
         Ok(resp.into_inner())
     }
 
+    /// The user's chat provider, model and endpoint — never a key.
+    /// Permission: `read_ai_settings`.
+    ///
+    /// What a plugin that calls the user's model needs, so it never reads
+    /// Astra's own files for it. An Astra older than this RPC answers
+    /// `UNIMPLEMENTED`.
+    pub async fn get_ai_settings(&self) -> Result<proto::PluginAiSettings> {
+        let resp = self
+            .client
+            .clone()
+            .get_ai_settings(proto::GetAiSettingsRequest {})
+            .await
+            .map_err(|s| rpc_failed("GetAiSettings", s))?;
+        Ok(resp.into_inner())
+    }
+
+    /// Say `text` aloud in Astra's voice and wait until it has been said.
+    /// Permission: `speak` (high-risk).
+    ///
+    /// See [`Host::speak`] for the three outcomes and what the `error` of a
+    /// `NotSpoken` answer means. The daemon is the authority on the limits: at
+    /// most [`limits::SPEAK_TEXT_MAX_CHARS`](crate::limits::SPEAK_TEXT_MAX_CHARS)
+    /// characters, refused (never cut), and a speaking-time budget whose
+    /// refusal carries `retry_after_ms`. This client checks neither, so it can
+    /// never disagree with the Astra it talks to.
+    ///
+    /// An `Err` is the gates, not the speech: no `speak` grant, an account
+    /// that does not open Astra, or an Astra older than this RPC
+    /// (`UNIMPLEMENTED`).
+    pub async fn speak(&self, text: &str) -> Result<proto::PluginSpeakResponse> {
+        let resp = self
+            .client
+            .clone()
+            .speak(proto::PluginSpeakRequest {
+                text: text.to_string(),
+            })
+            .await
+            .map_err(|s| rpc_failed("Speak", s))?;
+        Ok(resp.into_inner())
+    }
+
+    /// Stop everything this plugin asked to be said, sounding and queued.
+    /// Permission: `speak`. Never touches anything else Astra is saying.
+    pub async fn stop_speaking(&self) -> Result<()> {
+        self.client
+            .clone()
+            .stop_speaking(proto::Empty {})
+            .await
+            .map_err(|s| rpc_failed("StopSpeaking", s))?;
+        Ok(())
+    }
+
+    /// Pseudonyms for this installation and the signed-in account, made for
+    /// this plugin alone. Permission: `read_user_identity`.
+    ///
+    /// See [`Host::get_user_identity`]. An Astra older than this RPC answers
+    /// `UNIMPLEMENTED`.
+    pub async fn get_user_identity(&self) -> Result<proto::PluginUserIdentity> {
+        let resp = self
+            .client
+            .clone()
+            .get_user_identity(proto::Empty {})
+            .await
+            .map_err(|s| rpc_failed("GetUserIdentity", s))?;
+        Ok(resp.into_inner())
+    }
+
+    /// Ask the person to change some of Astra's settings, on a card they
+    /// answer, and wait for what became of it. Permission:
+    /// `request_settings_change`.
+    ///
+    /// See [`Host::request_settings_change`] for the five outcomes and the
+    /// words a `Refused` answer's `code` carries. The daemon is the authority
+    /// on the limits — at most
+    /// [`limits::SETTINGS_CHANGE_MAX_CHANGES`](crate::limits::SETTINGS_CHANGE_MAX_CHANGES)
+    /// changes, each path once, and a reason of at most
+    /// [`limits::SETTINGS_CHANGE_REASON_MAX_CHARS`](crate::limits::SETTINGS_CHANGE_REASON_MAX_CHARS)
+    /// characters, refused (never cut) — so this client checks none of them.
+    ///
+    /// No deadline: the call lasts until the person answers (Astra's card has
+    /// no timeout), and a deadline here would cut a request the person was
+    /// still reading.
+    ///
+    /// An `Err` is the gates, not the answer: no `request_settings_change`
+    /// grant, an account that does not open Astra, or an Astra older than
+    /// this RPC (`UNIMPLEMENTED`).
+    pub async fn request_settings_change(
+        &self,
+        changes: &[proto::PluginSettingChange],
+        reason: &str,
+    ) -> Result<proto::PluginSettingsChangeResponse> {
+        let resp = self
+            .client
+            .clone()
+            .request_settings_change(proto::PluginSettingsChangeRequest {
+                changes: changes.to_vec(),
+                reason: reason.to_string(),
+            })
+            .await
+            .map_err(|s| rpc_failed("RequestSettingsChange", s))?;
+        Ok(resp.into_inner())
+    }
+
+    /// Offer the person one command to keep, on a card they answer, and wait
+    /// for what became of it. Permission: `propose_commands` (high-risk).
+    ///
+    /// See [`Host::propose_command`] for the five outcomes and the words a
+    /// `Refused` answer's `code` carries. The daemon is the authority on the
+    /// limits — a key of 1 to 64 plain characters, at most
+    /// [`limits::PROPOSE_COMMAND_MAX_BYTES`](crate::limits::PROPOSE_COMMAND_MAX_BYTES)
+    /// bytes of JSON, and a reason of at most
+    /// [`limits::PROPOSE_COMMAND_REASON_MAX_CHARS`](crate::limits::PROPOSE_COMMAND_REASON_MAX_CHARS)
+    /// characters, refused (never cut) — so this client checks none of them.
+    ///
+    /// No deadline: the call lasts until the person answers (Astra's card has
+    /// no timeout) or a newer offer from this plugin replaces it, and a
+    /// deadline here would cut an offer the person was still reading.
+    ///
+    /// An `Err` is the gates, not the answer: no `propose_commands` grant, an
+    /// account that does not open Astra, or an Astra older than this RPC
+    /// (`UNIMPLEMENTED`).
+    pub async fn propose_command(
+        &self,
+        key: &str,
+        command_json: &str,
+        reason: &str,
+    ) -> Result<proto::PluginProposeCommandResponse> {
+        let resp = self
+            .client
+            .clone()
+            .propose_command(proto::PluginProposeCommandRequest {
+                key: key.to_string(),
+                command_json: command_json.to_string(),
+                reason: reason.to_string(),
+            })
+            .await
+            .map_err(|s| rpc_failed("ProposeCommand", s))?;
+        Ok(resp.into_inner())
+    }
+
     /// Subscribe to daemon events. Permission: `subscribe_events`.
+    ///
+    /// **From Astra 0.2.9; on 0.2.8 the stream starts silent — wait for
+    /// events.** From 0.2.9 the stream opens with a snapshot, not with silence: first
+    /// `lock_state_changed` (`locked`, `passcode_set`), then `state_changed`
+    /// with `previous == current` — the voice core's state now, which is not a
+    /// transition. Both pass the filters a live event passes (the granted
+    /// `types`, `event_types`, the lock filter), so while Astra is locked only
+    /// the lock event arrives. Every call, a reconnect included, opens this way.
     ///
     /// `exclude_source_id` — if non-empty, ChatMessageSync events from this
     /// source are filtered out server-side.
@@ -436,6 +602,39 @@ impl Host for HostClient {
         HostClient::get_daemon_info(self).await
     }
 
+    async fn get_ai_settings(&self) -> Result<proto::PluginAiSettings> {
+        HostClient::get_ai_settings(self).await
+    }
+
+    async fn speak(&self, text: &str) -> Result<proto::PluginSpeakResponse> {
+        HostClient::speak(self, text).await
+    }
+
+    async fn stop_speaking(&self) -> Result<()> {
+        HostClient::stop_speaking(self).await
+    }
+
+    async fn get_user_identity(&self) -> Result<proto::PluginUserIdentity> {
+        HostClient::get_user_identity(self).await
+    }
+
+    async fn request_settings_change(
+        &self,
+        changes: &[proto::PluginSettingChange],
+        reason: &str,
+    ) -> Result<proto::PluginSettingsChangeResponse> {
+        HostClient::request_settings_change(self, changes, reason).await
+    }
+
+    async fn propose_command(
+        &self,
+        key: &str,
+        command_json: &str,
+        reason: &str,
+    ) -> Result<proto::PluginProposeCommandResponse> {
+        HostClient::propose_command(self, key, command_json, reason).await
+    }
+
     async fn set_variable(&self, name: &str, value: &str, scope: &str) -> Result<()> {
         HostClient::set_variable(self, name, value, scope).await
     }
@@ -484,6 +683,18 @@ mod tests {
         /// The Register request as it arrived, so a test can assert what the
         /// SDK actually put on the wire.
         registered: Arc<Mutex<Option<proto::PluginRegisterRequest>>>,
+        /// Every `Speak` text as it arrived.
+        spoken: Arc<Mutex<Vec<String>>>,
+        /// What `Speak` answers; `None` = it was heard.
+        speak_answer: Option<proto::PluginSpeakResponse>,
+        /// Every `RequestSettingsChange` as it arrived.
+        asked: Arc<Mutex<Vec<proto::PluginSettingsChangeRequest>>>,
+        /// What `RequestSettingsChange` answers; `None` = applied.
+        settings_answer: Option<proto::PluginSettingsChangeResponse>,
+        /// Every `ProposeCommand` as it arrived.
+        offered: Arc<Mutex<Vec<proto::PluginProposeCommandRequest>>>,
+        /// What `ProposeCommand` answers; `None` = saved, switched on.
+        offer_answer: Option<proto::PluginProposeCommandResponse>,
     }
 
     impl FakeDaemon {
@@ -609,6 +820,80 @@ mod tests {
             Ok(tonic::Response::new(proto::PluginDaemonInfoResponse::default()))
         }
 
+        async fn get_ai_settings(
+            &self,
+            req: tonic::Request<proto::GetAiSettingsRequest>,
+        ) -> Result<tonic::Response<proto::PluginAiSettings>, tonic::Status> {
+            require_token(&req, &self.seen)?;
+            Ok(tonic::Response::new(proto::PluginAiSettings::default()))
+        }
+
+        async fn speak(
+            &self,
+            req: tonic::Request<proto::PluginSpeakRequest>,
+        ) -> Result<tonic::Response<proto::PluginSpeakResponse>, tonic::Status> {
+            require_token(&req, &self.seen)?;
+            self.spoken.lock().unwrap().push(req.into_inner().text);
+            Ok(tonic::Response::new(self.speak_answer.clone().unwrap_or(
+                proto::PluginSpeakResponse {
+                    outcome: proto::PluginSpeechOutcome::Spoken as i32,
+                    error: None,
+                },
+            )))
+        }
+
+        async fn stop_speaking(
+            &self,
+            req: tonic::Request<proto::Empty>,
+        ) -> Result<tonic::Response<proto::Empty>, tonic::Status> {
+            require_token(&req, &self.seen)?;
+            Ok(tonic::Response::new(proto::Empty {}))
+        }
+
+        async fn get_user_identity(
+            &self,
+            req: tonic::Request<proto::Empty>,
+        ) -> Result<tonic::Response<proto::PluginUserIdentity>, tonic::Status> {
+            require_token(&req, &self.seen)?;
+            Ok(tonic::Response::new(proto::PluginUserIdentity {
+                install_id: "install-pseudonym".into(),
+                signed_in: true,
+                authorized: true,
+                account_id: "account-pseudonym".into(),
+            }))
+        }
+
+        async fn request_settings_change(
+            &self,
+            req: tonic::Request<proto::PluginSettingsChangeRequest>,
+        ) -> Result<tonic::Response<proto::PluginSettingsChangeResponse>, tonic::Status> {
+            require_token(&req, &self.seen)?;
+            self.asked.lock().unwrap().push(req.into_inner());
+            Ok(tonic::Response::new(
+                self.settings_answer
+                    .clone()
+                    .unwrap_or(proto::PluginSettingsChangeResponse {
+                        outcome: proto::PluginSettingsChangeOutcome::Applied as i32,
+                        ..Default::default()
+                    }),
+            ))
+        }
+
+        async fn propose_command(
+            &self,
+            req: tonic::Request<proto::PluginProposeCommandRequest>,
+        ) -> Result<tonic::Response<proto::PluginProposeCommandResponse>, tonic::Status> {
+            require_token(&req, &self.seen)?;
+            self.offered.lock().unwrap().push(req.into_inner());
+            Ok(tonic::Response::new(self.offer_answer.clone().unwrap_or(
+                proto::PluginProposeCommandResponse {
+                    outcome: proto::PluginProposeCommandOutcome::Saved as i32,
+                    enabled: true,
+                    ..Default::default()
+                },
+            )))
+        }
+
         async fn set_variable(
             &self,
             req: tonic::Request<proto::PluginSetVariableRequest>,
@@ -678,7 +963,7 @@ mod tests {
             .await
             .expect("bootstrap connect");
         let (host, resp) = bootstrap
-            .register(1234, vec!["tools".into()], "spawn-token".into())
+            .register(1234, vec!["tools".into()], "spawn-token".into(), false)
             .await
             .expect("register");
         assert_eq!(resp.client_session_token, TOKEN);
@@ -689,6 +974,234 @@ mod tests {
         host.set_variable("k", "v", "session").await.expect("SetVariable");
         host.push_to_ui("ev", "{}").await.expect("PushToUi");
         host.get_config().await.expect("GetPluginSelfConfig");
+        // Through the trait: HostClient's `impl Host` must override the
+        // defaulted `get_ai_settings`, or this is the default's error.
+        let as_host: &dyn crate::Host = &host;
+        as_host
+            .get_ai_settings()
+            .await
+            .expect("Host::get_ai_settings must reach GetAiSettings, not the default");
+
+        // The same for the three defaulted speech and identity methods: each
+        // must reach its RPC, carrying the token, through the trait.
+        *seen.lock().unwrap() = None;
+        let said = as_host
+            .speak("hello")
+            .await
+            .expect("Host::speak must reach Speak, not the default");
+        assert_eq!(said.outcome(), proto::PluginSpeechOutcome::Spoken);
+        assert_eq!(seen.lock().unwrap().as_deref(), Some(TOKEN));
+        *seen.lock().unwrap() = None;
+        as_host
+            .stop_speaking()
+            .await
+            .expect("Host::stop_speaking must reach StopSpeaking, not the default");
+        assert_eq!(seen.lock().unwrap().as_deref(), Some(TOKEN));
+        *seen.lock().unwrap() = None;
+        let who = as_host
+            .get_user_identity()
+            .await
+            .expect("Host::get_user_identity must reach GetUserIdentity, not the default");
+        assert_eq!(seen.lock().unwrap().as_deref(), Some(TOKEN));
+        assert_eq!(who.install_id, "install-pseudonym");
+        assert!(who.signed_in && who.authorized);
+        assert_eq!(who.account_id, "account-pseudonym");
+
+        // And the defaulted settings request.
+        *seen.lock().unwrap() = None;
+        let asked = as_host
+            .request_settings_change(&[proto::PluginSettingChange::new("ai.model", "m")], "why")
+            .await
+            .expect(
+                "Host::request_settings_change must reach RequestSettingsChange, not the default",
+            );
+        assert_eq!(asked.outcome(), proto::PluginSettingsChangeOutcome::Applied);
+        assert_eq!(seen.lock().unwrap().as_deref(), Some(TOKEN));
+
+        // And the defaulted command offer.
+        *seen.lock().unwrap() = None;
+        let offered = as_host
+            .propose_command("k", r#"{"name":"x"}"#, "why")
+            .await
+            .expect("Host::propose_command must reach ProposeCommand, not the default");
+        assert_eq!(offered.outcome(), proto::PluginProposeCommandOutcome::Saved);
+        assert!(offered.enabled);
+        assert_eq!(seen.lock().unwrap().as_deref(), Some(TOKEN));
+
+        handle.abort();
+    }
+
+    /// A `Refused` answer is an `Ok` that carries everything the daemon said —
+    /// the code word, the setting it is about, and the `PluginError` with its
+    /// `retry_after_ms` — and the request reaches the daemon exactly as
+    /// written: the changes in order, each value as JSON, the reason whole.
+    /// Nothing is checked or trimmed on the way: nine changes and a 200-
+    /// character reason go out as they are, and the daemon's refusal of them
+    /// is what the plugin reads.
+    #[tokio::test]
+    async fn a_refused_settings_request_carries_its_code_path_and_wait() {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let server = FakeDaemon {
+            asked: asked.clone(),
+            settings_answer: Some(proto::PluginSettingsChangeResponse {
+                outcome: proto::PluginSettingsChangeOutcome::Refused as i32,
+                refused_path: "ai.model".into(),
+                code: "rate_limited".into(),
+                error: Some(proto::PluginError {
+                    code: proto::PluginErrorCode::PluginErrorRateLimited as i32,
+                    message: "this plugin asked too often".into(),
+                    retry_after_ms: 90_000,
+                    ..Default::default()
+                }),
+            }),
+            ..Default::default()
+        };
+        let (addr, handle, _) = server.serve().await;
+
+        let bootstrap = super::HostClient::connect_bootstrap(&addr, "test".into())
+            .await
+            .expect("bootstrap connect");
+        let (host, _) = bootstrap
+            .register(1234, vec!["tools".into()], "spawn-token".into(), false)
+            .await
+            .expect("register");
+
+        let changes: Vec<_> = (0..9)
+            .map(|i| proto::PluginSettingChange::new(format!("path.{i}"), i))
+            .chain([proto::PluginSettingChange::new("ai.model", "gpt-4.1")])
+            .collect();
+        let reason = "é".repeat(200);
+        let answer = host
+            .request_settings_change(&changes, &reason)
+            .await
+            .expect("an answer, not an Err");
+        assert_eq!(
+            answer.outcome(),
+            proto::PluginSettingsChangeOutcome::Refused
+        );
+        assert_eq!(answer.code, "rate_limited");
+        assert_eq!(answer.refused_path, "ai.model");
+        let why = answer.error.expect("Refused carries the PluginError");
+        assert_eq!(why.code(), proto::PluginErrorCode::PluginErrorRateLimited);
+        assert_eq!(why.retry_after_ms, 90_000);
+        assert_eq!(why.message, "this plugin asked too often");
+
+        let arrived = asked.lock().unwrap().clone();
+        assert_eq!(arrived.len(), 1);
+        assert_eq!(
+            arrived[0].changes, changes,
+            "every change, in order, unchecked"
+        );
+        assert_eq!(arrived[0].changes[9].value_json, r#""gpt-4.1""#);
+        assert_eq!(arrived[0].reason, reason, "the reason whole, never cut");
+
+        handle.abort();
+    }
+
+    /// A `Refused` offer is an `Ok` that carries everything the daemon said —
+    /// the code word and the `PluginError` with its `retry_after_ms` — and the
+    /// offer reaches the daemon exactly as written. Nothing is checked or
+    /// trimmed on the way: a key the daemon refuses, JSON that is not a
+    /// command and a 200-character reason go out as they are, and the
+    /// daemon's refusal of them is what the plugin reads.
+    #[tokio::test]
+    async fn a_refused_command_offer_carries_its_code_and_wait() {
+        let offered = Arc::new(Mutex::new(Vec::new()));
+        let server = FakeDaemon {
+            offered: offered.clone(),
+            offer_answer: Some(proto::PluginProposeCommandResponse {
+                outcome: proto::PluginProposeCommandOutcome::Refused as i32,
+                code: "rate_limited".into(),
+                error: Some(proto::PluginError {
+                    code: proto::PluginErrorCode::PluginErrorRateLimited as i32,
+                    message: "too many command offers".into(),
+                    retry_after_ms: 120_000,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let (addr, handle, _) = server.serve().await;
+
+        let bootstrap = super::HostClient::connect_bootstrap(&addr, "test".into())
+            .await
+            .expect("bootstrap connect");
+        let (host, _) = bootstrap
+            .register(1234, vec!["tools".into()], "spawn-token".into(), false)
+            .await
+            .expect("register");
+
+        let key = "not a key / far too long ".repeat(4);
+        let json = "[1, 2, 3]";
+        let reason = "é".repeat(200);
+        let answer = host
+            .propose_command(&key, json, &reason)
+            .await
+            .expect("an answer, not an Err");
+        assert_eq!(
+            answer.outcome(),
+            proto::PluginProposeCommandOutcome::Refused
+        );
+        assert_eq!(answer.code, "rate_limited");
+        assert!(!answer.enabled);
+        let why = answer.error.expect("Refused carries the PluginError");
+        assert_eq!(why.code(), proto::PluginErrorCode::PluginErrorRateLimited);
+        assert_eq!(why.retry_after_ms, 120_000);
+        assert_eq!(why.message, "too many command offers");
+
+        let arrived = offered.lock().unwrap().clone();
+        assert_eq!(
+            arrived,
+            vec![proto::PluginProposeCommandRequest {
+                key,
+                command_json: json.into(),
+                reason,
+            }],
+            "the key, the JSON and the reason whole, unchecked"
+        );
+
+        handle.abort();
+    }
+
+    /// A `NotSpoken` answer is an `Ok` that carries the daemon's `PluginError`
+    /// whole — code, message and `retry_after_ms` — not a transport error, and
+    /// not an error with the code flattened into a sentence: a plugin that
+    /// was rate-limited needs the number to wait.
+    #[tokio::test]
+    async fn a_not_spoken_answer_carries_the_plugin_error() {
+        let spoken = Arc::new(Mutex::new(Vec::new()));
+        let server = FakeDaemon {
+            spoken: spoken.clone(),
+            speak_answer: Some(proto::PluginSpeakResponse {
+                outcome: proto::PluginSpeechOutcome::NotSpoken as i32,
+                error: Some(proto::PluginError {
+                    code: proto::PluginErrorCode::PluginErrorRateLimited as i32,
+                    message: "this plugin has used its speaking time".into(),
+                    hint: "wait `retry_after_ms`; what was refused is not queued".into(),
+                    retry_after_ms: 1500,
+                    ..Default::default()
+                }),
+            }),
+            ..Default::default()
+        };
+        let (addr, handle, _) = server.serve().await;
+
+        let bootstrap = super::HostClient::connect_bootstrap(&addr, "test".into())
+            .await
+            .expect("bootstrap connect");
+        let (host, _) = bootstrap
+            .register(1234, vec!["tools".into()], "spawn-token".into(), false)
+            .await
+            .expect("register");
+
+        let said = host.speak("The kettle has boiled.").await.expect("an answer, not an Err");
+        assert_eq!(said.outcome(), proto::PluginSpeechOutcome::NotSpoken);
+        let why = said.error.expect("NotSpoken carries the reason");
+        assert_eq!(why.code(), proto::PluginErrorCode::PluginErrorRateLimited);
+        assert_eq!(why.retry_after_ms, 1500);
+        assert_eq!(why.message, "this plugin has used its speaking time");
+        assert_eq!(spoken.lock().unwrap().as_slice(), ["The kettle has boiled."]);
 
         handle.abort();
     }
@@ -709,7 +1222,7 @@ mod tests {
             .await
             .expect("bootstrap connect");
         bootstrap
-            .register(1234, vec!["tools".into()], "spawn-token".into())
+            .register(1234, vec!["tools".into()], "spawn-token".into(), true)
             .await
             .expect("register");
 
@@ -717,6 +1230,9 @@ mod tests {
         assert_eq!(req.protocol_version, crate::protocol::PROTOCOL_VERSION);
         assert_eq!(req.sdk_name, crate::protocol::SDK_NAME);
         assert_eq!(req.sdk_version, crate::protocol::SDK_VERSION);
+        // The author's opt-in (`ai_max_tokens_zero_is_default`) reaches the wire: the daemon
+        // sends `max_tokens` 0 only to a plugin that said it reads 0 as its provider's default.
+        assert!(req.max_tokens_zero_is_default);
 
         handle.abort();
     }
@@ -744,7 +1260,7 @@ mod tests {
         // `match`, not `expect_err`: the Ok half is `(HostClient, …)`, which is
         // not `Debug` — deliberately, it holds a session token.
         let err = match bootstrap
-            .register(1234, vec!["tools".into()], "spawn-token".into())
+            .register(1234, vec!["tools".into()], "spawn-token".into(), false)
             .await
         {
             Ok(_) => panic!("a daemon at floor 2 must refuse an SDK at 1"),
@@ -789,7 +1305,7 @@ mod tests {
             .await
             .expect("bootstrap connect");
         let (host, resp) = bootstrap
-            .register(1234, vec!["tools".into()], "spawn-token".into())
+            .register(1234, vec!["tools".into()], "spawn-token".into(), false)
             .await
             .expect("a pre-handshake daemon must be served, not refused");
         assert_eq!(resp.protocol_version, 0, "it reported no protocol");

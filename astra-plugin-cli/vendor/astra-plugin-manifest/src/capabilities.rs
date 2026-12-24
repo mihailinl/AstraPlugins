@@ -31,7 +31,33 @@ pub struct Capabilities {
     #[serde(default)]
     pub stt: bool,
     #[serde(default)]
+    pub wakeword: bool,
+    #[serde(default)]
     pub ai_provider: bool,
+    /// The plugin answers `PluginCapabilityService.WebSearch`: it is a web
+    /// search provider the user can choose for the `web_search` AI tool.
+    /// Declaring it makes a manifest unreadable by a daemon older than the one
+    /// that introduced it (`deny_unknown_fields`), so set `min_astra_version`.
+    #[serde(default)]
+    pub web_search: bool,
+    /// The plugin answers `PluginCapabilityService.ImageGenerate` (and, optionally,
+    /// `ImageGetModels`): it draws pictures for the `generate_image` AI tool —
+    /// chosen as the image provider, or preferred while the plugin is the chat's
+    /// AI provider — in an Astra built with the `plugin-provider-slots` feature.
+    /// Set `min_astra_version`, for the reason `web_search` gives.
+    #[serde(default)]
+    pub image_provider: bool,
+    /// The plugin answers the `PluginCapabilityService.Music*` hooks: it reports
+    /// what music services play and drives them, so the music widget, the
+    /// island and the AI media tools reach those services through the media
+    /// hub. Set `min_astra_version`, for the reason `web_search` gives.
+    #[serde(default)]
+    pub music_provider: bool,
+    /// The plugin draws widgets on Astra's bar and the island (`PluginCapabilityService.
+    /// NativeWidgetSubscribe`): GPUI's building blocks as data, each widget declared in
+    /// `[[native_widgets]]`. Set `min_astra_version`, for the reason `web_search` gives.
+    #[serde(default)]
+    pub native_widgets: bool,
     #[serde(default)]
     pub client: bool,
     #[serde(default)]
@@ -56,7 +82,12 @@ pub const CAPABILITY_NAMES: &[&str] = &[
     "tools",
     "tts",
     "stt",
+    "wakeword",
     "ai_provider",
+    "web_search",
+    "image_provider",
+    "music_provider",
+    "native_widgets",
     "client",
     "actions",
     "triggers",
@@ -108,8 +139,23 @@ impl Capabilities {
         if self.stt {
             list.push("stt".into());
         }
+        if self.wakeword {
+            list.push("wakeword".into());
+        }
         if self.ai_provider {
             list.push("ai_provider".into());
+        }
+        if self.web_search {
+            list.push("web_search".into());
+        }
+        if self.image_provider {
+            list.push("image_provider".into());
+        }
+        if self.music_provider {
+            list.push("music_provider".into());
+        }
+        if self.native_widgets {
+            list.push("native_widgets".into());
         }
         if self.client {
             list.push("client".into());

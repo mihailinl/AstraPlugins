@@ -90,6 +90,46 @@ pub enum Permission {
     /// Act as a client front-end (its own chat surface, its own session).
     /// **High risk.**
     Client,
+    /// `PluginHostService.GetAiSettings` — read the user's chat provider, model
+    /// and endpoint (never a key). Not high-risk and not refused at Tier 2: it
+    /// is what lets a plugin that calls the user's model learn where it is
+    /// WITHOUT reading Astra's files, so pricing it high would push an honest
+    /// plugin back to `settings.json`.
+    ReadAiSettings,
+    /// `PluginHostService.Speak` / `StopSpeaking` — say the plugin's own words
+    /// aloud in Astra's voice. **High risk:** they are heard as Astra's. Not
+    /// refused at Tier 2: an announcement is an ordinary thing for a plugin to
+    /// want, and the checkbox is the decision.
+    Speak,
+    /// `PluginHostService.GetUserIdentity` — pseudonyms for this installation
+    /// and the signed-in account, made for this plugin alone (never the
+    /// account's own id, a name or a hardware serial). Not high-risk and not
+    /// refused at Tier 2: it is the honest alternative to a machine serial, and
+    /// pricing it high would push a plugin that limits use per person back to
+    /// one.
+    ReadUserIdentity,
+    /// The pictures the person attached to the message a turn answers, handed
+    /// to this plugin's tools that declare `wants_attachments`
+    /// (`PluginCallToolRequest.attachments`). Not a host RPC: the daemon sends
+    /// them, and only on a call a conversation caused. **High risk:** a
+    /// person's photos reach third-party code. Not refused at Tier 2: the
+    /// checkbox is the decision, as for `speak`.
+    ReceiveAttachments,
+    /// `PluginHostService.RequestSettingsChange` — ASK the person to change
+    /// some of Astra's settings (only the ones the assistant itself may change).
+    /// Every request is a card they answer, showing each setting, what it is and
+    /// what it would become, and the plugin's reason; nothing changes without
+    /// their Allow. Not high-risk and not refused at Tier 2: the card is the
+    /// consent, each time, and a plugin that rewrote `settings.json` instead
+    /// asked nobody.
+    RequestSettingsChange,
+    /// `PluginHostService.ProposeCommand` — OFFER the person a command to keep
+    /// (a portable command, read as a Workshop command is). Every offer is a
+    /// card, and the command is kept only from its sheet, which shows every
+    /// trigger and every step. **High risk:** a kept command runs later, on its
+    /// triggers, with Astra's authority — worth its own checkbox at install.
+    /// Not refused at Tier 2: the sheet is the decision, each time.
+    ProposeCommands,
 }
 
 /// Every permission id, in [`Permission`]'s declaration order.
@@ -107,9 +147,19 @@ pub const PERMISSION_NAMES: &[&str] = &[
     "set_theme_contribution",
     "dom_access",
     "client",
+    "read_ai_settings",
+    "speak",
+    "read_user_identity",
+    "receive_attachments",
+    "request_settings_change",
+    "propose_commands",
 ];
 
-/// The five §5.6 marks *"high-risk, each its own consent checkbox"*.
+/// The five §5.6 marks *"high-risk, each its own consent checkbox"*, `speak`
+/// (2026-11-12): a plugin's words heard in Astra's voice,
+/// `receive_attachments` (2026-11-12): a person's photos in a plugin's hands,
+/// and `propose_commands` (2026-11-13): commands that run with Astra's
+/// authority.
 ///
 /// §4.3 spells four checkboxes and omits `push_to_ui`; §5.6 lists five. This is
 /// the union, because the disagreement is between a UI paragraph and the
@@ -122,6 +172,9 @@ pub const HIGH_RISK_PERMISSIONS: &[Permission] = &[
     Permission::SetThemeContribution,
     Permission::DomAccess,
     Permission::Client,
+    Permission::Speak,
+    Permission::ReceiveAttachments,
+    Permission::ProposeCommands,
 ];
 
 /// The four §5.5 refuses **outright** to a Tier-2 import — *"refused outright,
@@ -154,6 +207,12 @@ impl Permission {
             Permission::SetThemeContribution => "set_theme_contribution",
             Permission::DomAccess => "dom_access",
             Permission::Client => "client",
+            Permission::ReadAiSettings => "read_ai_settings",
+            Permission::Speak => "speak",
+            Permission::ReadUserIdentity => "read_user_identity",
+            Permission::ReceiveAttachments => "receive_attachments",
+            Permission::RequestSettingsChange => "request_settings_change",
+            Permission::ProposeCommands => "propose_commands",
         }
     }
 
@@ -185,6 +244,12 @@ pub const ALL_PERMISSIONS: &[Permission] = &[
     Permission::SetThemeContribution,
     Permission::DomAccess,
     Permission::Client,
+    Permission::ReadAiSettings,
+    Permission::Speak,
+    Permission::ReadUserIdentity,
+    Permission::ReceiveAttachments,
+    Permission::RequestSettingsChange,
+    Permission::ProposeCommands,
 ];
 
 /// What an author wrote for one permission id.
@@ -398,8 +463,30 @@ mod tests {
                 p.id()
             );
         }
-        assert_eq!(HIGH_RISK_PERMISSIONS.len(), 5);
+        assert_eq!(HIGH_RISK_PERMISSIONS.len(), 8);
         assert_eq!(TIER2_REFUSED_PERMISSIONS.len(), 4);
+        // Reading the chat's endpoint is the honest alternative to reading
+        // `settings.json`; a checkbox or a Tier-2 refusal would price the
+        // honest path above the dishonest one.
+        assert!(!Permission::ReadAiSettings.is_high_risk());
+        assert!(!Permission::ReadAiSettings.refused_at_tier2());
+        // A plugin's words in Astra's voice get their own checkbox, and are not
+        // refused to an import: the checkbox is the decision.
+        assert!(Permission::Speak.is_high_risk());
+        assert!(!Permission::Speak.refused_at_tier2());
+        // The pseudonyms are the honest alternative to a machine serial.
+        assert!(!Permission::ReadUserIdentity.is_high_risk());
+        assert!(!Permission::ReadUserIdentity.refused_at_tier2());
+        // A person's photos in a plugin's tools: a checkbox of their own.
+        assert!(Permission::ReceiveAttachments.is_high_risk());
+        assert!(!Permission::ReceiveAttachments.refused_at_tier2());
+        // Each request is its own card: the consent is asked every time.
+        assert!(!Permission::RequestSettingsChange.is_high_risk());
+        assert!(!Permission::RequestSettingsChange.refused_at_tier2());
+        // A kept command runs with Astra's authority: a checkbox of its own, and
+        // the sheet each time — not a refusal to an import.
+        assert!(Permission::ProposeCommands.is_high_risk());
+        assert!(!Permission::ProposeCommands.refused_at_tier2());
     }
 
     /// The section as §5.6 writes it, parsed.

@@ -32,7 +32,19 @@ name = "astra-plugin-cli"
 # line (B_BINDING_MALFORMED): a script pinned to "astra-plugin check succeeds"
 # on a tree 0.3.0 passed can fail on the upgrade. `init-ci --binding`, `check
 # --tag` and the panel link for a bound repository are additions.
-version = "0.4.0"
+#
+# 0.5.0, release B of the registry's cutover. `publish` no longer opens a GitHub
+# issue for anybody: the registry closed its issue channel, so every submission
+# is the panel's page, and `--notify` is a stub for this one minor (FLOW-47). A
+# script that parsed the issue URL `publish --print-url` printed breaks, and a
+# removed behaviour is the minor slot. This release also carries the
+# wakeword/icon-cap/Kazakh/web_search/x-astra-advanced/music_provider/UI-kit
+# work master shipped under the same unreleased version number; see
+# CHANGELOG.md's 0.5.0 section for the merged list.
+# 0.6.0, the minor slot: `publish` tags, pushes and waits where it used to
+# print a link, and refuses runs that 0.5.2 let through (CHANGELOG.md's 0.6.0
+# "Compatibility changes").
+version = "0.6.0"
 edition = "2024"
 description = "CLI tool for developing Astra plugins"
 license = "GPL-3.0-or-later"
@@ -54,13 +66,14 @@ documentation = "https://github.com/mihailinl/AstraPlugins/tree/master/docs/en"
 # — it is the install instructions, and it is also shipped inside every binary
 # archive `.github/workflows/release-cli.yml` builds.
 readme = "README.md"
-# The graph's own floor, not a guess: `edition = "2024"` requires Rust 1.85, and
-# the highest `rust-version` declared by anything in Cargo.lock is also 1.85
-# (hashbrown 0.17.1, clap 4.6.1, indexmap 2.14.0 — `cargo metadata --locked`).
-# Without this field, an author on an older toolchain gets a parse error inside a
-# dependency; with it, cargo says which version is needed before compiling
-# anything.
-rust-version = "1.85"
+# The graph's own floor, not a guess: `cargo metadata --locked` names the
+# highest `rust-version` of anything in Cargo.lock. `edition = "2024"` itself
+# only needs 1.85 (hashbrown 0.17.1, clap 4.6.1, indexmap 2.14.0 sit there),
+# but the zip 9 bump that closes the "zip cloaking" CVE raised the real floor
+# to 1.88 (zip 9.2.0's own `rust-version`). Without this field, an author on
+# an older toolchain gets a parse error inside a dependency; with it, cargo
+# says which version is needed before compiling anything.
+rust-version = "1.88"
 # crates.io search. Five is the maximum; `astra` and `plugin` are what someone
 # who has been handed a plugin to fix would actually type.
 keywords = ["astra", "plugin", "cli", "scaffold", "sdk"]
@@ -74,11 +87,23 @@ path = "src/main.rs"
 [dependencies]
 # `plugin.toml`, parsed by the daemon's own code. VENDORED from
 # Astra/astra-rs/astra-plugin-manifest — see that crate's README for why it is
-# copied rather than published, and tools/check-manifest-crate.sh for the check
-# that fails when the copy drifts. This CLI used to keep its own struct; it grew
-# a `ui_panels` capability the daemon has never had, serde dropped the unknown
-# key, and three shipped examples declared no capabilities at all.
-astra-plugin-manifest = { path = "vendor/astra-plugin-manifest" }
+# copied, and tools/check-manifest-crate.sh for the check that fails when the
+# copy drifts. This CLI used to keep its own struct; it grew a `ui_panels`
+# capability the daemon has never had, serde dropped the unknown key, and three
+# shipped examples declared no capabilities at all.
+#
+# The `version` is what lets this crate reach crates.io at all. With `path`
+# alone, `cargo publish` refuses before uploading anything ("all dependencies
+# must have a version requirement specified"), and that is how `cli-v0.4.0`
+# released its binaries and failed its crates.io job (2026-09-24, run
+# 35969044932). Cargo strips the `path` from the published manifest, so the
+# copy a `cargo install` builds against is the one on crates.io:
+# `release-cli.yml` publishes the vendored crate first, from this tree, and the
+# CLI after it. C37 (`tools/check-crates-publish.py`) holds this requirement to
+# the vendored crate's own `version`, the publish order, and the crates.io copy
+# of that version to the vendored bytes. A sync that changes the vendored
+# `src/` bumps the vendored `version`, and this requirement with it.
+astra-plugin-manifest = { version = "0.1.3", path = "vendor/astra-plugin-manifest" }
 # `astra-plugin test` is the SDK's own level-2 harness pointed at a process
 # instead of at a type. It reuses `astra_plugin_sdk::testing::MockDaemon` — the
 # same PluginHostService, the same session-token gate, the same permission gate
@@ -89,7 +114,7 @@ astra-plugin-manifest = { path = "vendor/astra-plugin-manifest" }
 #
 # `default-features = false` drops `schemars`: the CLI reads JSON Schema, it
 # never derives one.
-astra-plugin-sdk = { version = "0.7.2", path = "../astra-plugin-sdk", default-features = false }
+astra-plugin-sdk = { version = "0.7.5", path = "../astra-plugin-sdk", default-features = false }
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -99,7 +124,26 @@ toml = "0.8"
 # author's comments, ordering and formatting.
 toml_edit = "0.22"
 anyhow = "1"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+# >= 9.0.5: below that, Dependabot flags CRITICAL "zip cloaking" — a crafted
+# archive whose local file headers disagree with its central directory makes
+# a validator and an extractor see different entries. 9.x does not refuse
+# this on its own (`by_index` still reads off the central directory); the
+# fix is `Bundle::open` calling `ZipArchive::validate_header_consistency()`
+# explicitly before trusting anything it reads. See bundle.rs.
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+# `Bundle::open`'s second cloaking fix: a Deflated entry's declared
+# compressed_size can legally run past where its real deflate stream ends
+# ("slack"), hiding another entry's local header in the gap — `by_index`
+# alone never notices, because it stops decoding at the real stream's end
+# and never checks whether the declared size agreed. `verify_no_deflate_slack`
+# in bundle.rs re-inflates `by_index_raw`'s undecoded bytes itself and insists
+# the real stream consumes every declared byte. Both crates are already
+# resolved transitively through `zip`'s own "deflate" feature (flate2 via
+# `deflate-flate2-zlib-rs`, crc32fast as zip's own CRC dependency) — these
+# entries make that pinned version directly callable instead of adding a
+# second, independent resolution of either.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+crc32fast = "1"
 walkdir = "2"
 notify = { version = "8", default-features = false, features = ["macos_kqueue"] }
 tokio = { version = "1", features = ["full"] }
@@ -129,3 +173,14 @@ which = "8"
 # dependencies emit went nowhere.
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# The only HTTP in this crate, and C26 holds it to these two files: the agent
+# key's two calls (src/agent_key.rs, contract ID-78) and `publish`'s reads of a
+# GitHub release and its workflow runs (src/github.rs). Blocking, because both
+# run one call after another inside a command with nothing else to do. rustls
+# with webpki roots, never native-tls: the release builds a musl binary and a
+# Windows one, and neither may depend on a system OpenSSL. `json` for request
+# bodies and answers.
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+
+[dev-dependencies]
+yaml-rust2 = "0.13.2"

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Water Tracker">
+  <title>Water Tracker</title>
+  <!-- The widget's row of glasses, five of eight filled, on its pale blue.
+       Plain static markup: no script, no external references, no embedded
+       fonts. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#e6f7ff"/>
+      <stop offset="1" stop-color="#bfe4fb"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4cc3ff"/>
+      <stop offset="1" stop-color="#1d8fe1"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <g fill="url(#water)">
+    <rect x="38" y="78" width="16" height="100" rx="8"/>
+    <rect x="62" y="78" width="16" height="100" rx="8"/>
+    <rect x="86" y="78" width="16" height="100" rx="8"/>
+    <rect x="110" y="78" width="16" height="100" rx="8"/>
+    <rect x="134" y="78" width="16" height="100" rx="8"/>
+  </g>
+  <g fill="#0b3a5b" fill-opacity="0.12">
+    <rect x="158" y="78" width="16" height="100" rx="8"/>
+    <rect x="182" y="78" width="16" height="100" rx="8"/>
+    <rect x="206" y="78" width="16" height="100" rx="8"/>
+  </g>
+</svg>

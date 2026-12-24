@@ -33,7 +33,7 @@
 id: retired-tag-object
 path: *
 token: dc1a044876926e9cf1170f034e2eab533ec07641
-min: 24
+min: 17
 why: The tag OBJECT of `plugin-release/v1` while the tag was annotated, from
   2026-08-11 to 2026-08-19. `init-ci` pinned it where GitHub needs a commit and
   every author's first release died on it. Twenty-four pages carried that SHA
@@ -45,7 +45,7 @@ why: The tag OBJECT of `plugin-release/v1` while the tag was annotated, from
 id: init-ci-fix-commit
 path: *
 token: 5b8ab22
-min: 24
+min: 17
 why: The commit that taught `init-ci` to ask for `refs/tags/<t>^{}` as well as
   `refs/tags/<t>` and to prefer the peeled line. It is history in the same
   sentence as `dc1a044…` — a commit in this repository, never a pin, and older
@@ -69,3 +69,32 @@ why: The `#[cfg(test)]` fixture `commit_shas_are_recognised_and_tags_are_not`
   asserts on, at full and at abbreviated length. A test about the SHAPE of a
   commit SHA that used the real pin would go red every time the tag moved,
   which is the opposite of what it is for.
+
+id: init-ci-reusable-golden-single
+path: astra-plugin-cli/tests/golden/init-ci-reusable-single.yml
+token: 4f1a9c2e6b8d3057af21e94c7b0d6a58e3c1f902
+min: 1
+why: What `astra-plugin init-ci --reusable --ref <sha>` wrote on 2026-12-20, from
+  the binary built from master before the default became the author-owned
+  workflow, kept byte for byte so a test can show `--reusable` still writes it.
+  The SHA is the invented one the unit tests pass as `--ref`, not a pin anybody
+  can run, and the file is a frozen specimen: it must not follow the tag.
+
+id: init-ci-reusable-golden-monorepo
+path: astra-plugin-cli/tests/golden/init-ci-reusable-monorepo.yml
+token: 4f1a9c2e6b8d3057af21e94c7b0d6a58e3c1f902
+min: 1
+why: The monorepo twin of `init-ci-reusable-golden-single`, same origin, same
+  invented `--ref`, same reason it is frozen.
+
+id: registry-withdrawal-latch
+path: *
+token: 654b942d4e47ef28ac3cd1f110a1a70ea3633eaa
+min: 8
+why: An astra-registry commit, not a pin of this repository's workflow: the one
+  that added `policy/pages-withdrawal-list.json` on 2026-10-05, from which
+  Pages serves the signed withdrawal list (contract ROLL-14; RC-R1-11). The
+  pages that say so name it in the same paragraph as `plugin-release/v1`,
+  because both are links of the one chain those paragraphs walk through.
+  Nobody compares a build against it, and it never moves: the flag cannot
+  be edited or removed once committed.

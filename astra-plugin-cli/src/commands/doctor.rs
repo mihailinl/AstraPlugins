@@ -417,6 +417,17 @@ fn project(dir: &Path, manifest_path: &Path) -> Vec<Finding> {
             )];
         }
     };
+    // Asked first, as the daemon asks it: the struct parse below never calls
+    // `validate()`, and answered "yes" for an item the daemon refuses.
+    if let Some(why) = crate::commands::validate::reserved_key_refusal(&text) {
+        return vec![Finding::fail(
+            "project.manifest",
+            "Does my plugin.toml parse?",
+            format!("no: {why}"),
+            "`kind` and `requires` are reserved top-level keys, and a plugin leaves both out. \
+             An item that is not a plugin needs an Astra and an astra-plugin that know its kind.",
+        )];
+    }
     let manifest: astra_plugin_manifest::PluginManifest = match toml::from_str(&text) {
         Ok(m) => m,
         Err(e) => {
@@ -609,42 +620,65 @@ fn platform(manifest: &astra_plugin_manifest::PluginManifest) -> Finding {
     }
 }
 
+/// Workflows are the repository's, not the plugin directory's: in a monorepo
+/// they are two or three levels up.
 fn release_workflow(dir: &Path) -> Finding {
-    const Q: &str = "Is my release workflow set up, and pinned?";
-    let path = dir.join(".github/workflows/release.yml");
-    if !path.exists() {
-        return Finding::warn(
-            "project.ci",
-            Q,
-            "no .github/workflows/release.yml",
-            "Run `astra-plugin init-ci`. The registry reads attested bundles off a GitHub \
-             Release; without a workflow producing them there is nothing to list.",
-        );
+    use crate::commands::init_ci::{self, WorkflowKind};
+    const Q: &str = "Is my release workflow set up?";
+    const FIX: &str = "Run `astra-plugin init-ci`. The registry reads the bundles off a GitHub \
+                       Release; without a workflow producing them there is nothing to list.";
+
+    let found = match init_ci::find_release_workflow(dir) {
+        Ok(found) => found,
+        Err(e) => return Finding::warn("project.ci", Q, format!("{e:#}"), FIX),
+    };
+    let prefix = init_ci::tag_prefix_for(dir);
+    let Some((path, wf)) = found.filter(|(_, wf)| init_ci::builds(dir, wf)) else {
+        // Any workflow may build a release, not only one `init-ci` wrote.
+        return if init_ci::some_workflow_starts_on(dir, &prefix) {
+            Finding::ok(
+                "project.ci",
+                Q,
+                format!("a workflow of your own starts on `{prefix}*` tags"),
+            )
+        } else {
+            Finding::warn(
+                "project.ci",
+                Q,
+                format!("no workflow in .github/workflows releases this plugin on a `{prefix}*` tag"),
+                FIX,
+            )
+        };
+    };
+    if wf.kind() == WorkflowKind::AuthorOwned {
+        return Finding::ok("project.ci", Q, format!("{} is yours and builds this plugin", path.display()));
     }
     let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let unpinned: Vec<&str> = text
+    let unpinned = text
         .lines()
         .map(str::trim)
         .filter(|l| l.starts_with("uses:"))
         .filter(|l| match l.rsplit_once('@') {
             // The ref runs to the end of the line or to a trailing YAML
             // comment, whichever comes first. `init-ci` writes exactly such a
-            // comment — `…@<sha>  # default branch` — so without this the only
-            // file this CLI produces fails this CLI's own check, and the fix it
+            // comment — `…@<sha>  # default branch` — so without this the file
+            // this CLI produces fails this CLI's own check, and the fix it
             // suggests (`init-ci`) regenerates the identical file.
-            Some((_, r)) => !crate::commands::init_ci::is_commit_sha(
-                r.split('#').next().unwrap_or(r).trim(),
-            ),
+            Some((_, r)) => !init_ci::is_commit_sha(r.split('#').next().unwrap_or(r).trim()),
             None => true,
         })
-        .collect();
-    if unpinned.is_empty() {
-        Finding::ok("project.ci", Q, format!("{} exists and every `uses:` is pinned to a commit", path.display()))
+        .count();
+    if unpinned == 0 {
+        Finding::ok(
+            "project.ci",
+            Q,
+            format!("{} exists and every `uses:` is pinned to a commit", path.display()),
+        )
     } else {
         Finding::warn(
             "project.ci",
             Q,
-            format!("{} has {} `uses:` line(s) not pinned to a commit SHA", path.display(), unpinned.len()),
+            format!("{} has {unpinned} `uses:` line(s) not pinned to a commit SHA", path.display()),
             "Run `astra-plugin init-ci` to repin. A tag can be moved by whoever owns the \
              repository it names; a commit cannot.",
         )
@@ -763,5 +797,74 @@ fire_trigger = { reason = "so commands can react" }
         )
         .unwrap();
         assert_eq!(permissions(&granted).level, Level::Ok);
+    }
+
+    /// **`doctor` says the daemon will refuse it, and why.** It parsed the
+    /// struct and never called `validate()`, so it answered "yes" to "Does my
+    /// plugin.toml parse?" for a game integration the daemon will not install.
+    #[test]
+    fn doctor_names_the_reserved_key_refusal() {
+        use crate::commands::validate::reserved_key_fixtures::{
+            FUTURE_ITEM, KIND_REFUSAL, REQUIRES_REFUSAL, dir_with, plugin_with,
+        };
+        for (tag, manifest, want) in [
+            ("doctor-kind", plugin_with("kind = \"game-integration\""), KIND_REFUSAL),
+            ("doctor-item", FUTURE_ITEM.to_string(), KIND_REFUSAL),
+            (
+                "doctor-requires",
+                plugin_with("requires = [{ id = \"x\", range = \"^1\" }]"),
+                REQUIRES_REFUSAL,
+            ),
+        ] {
+            let dir = dir_with(tag, &manifest);
+            let findings = project(&dir, &dir.join("plugin.toml"));
+            let _ = std::fs::remove_dir_all(&dir);
+            let first = &findings[0];
+            assert_eq!(first.id, "project.manifest", "{tag}");
+            assert_eq!(first.level, Level::Fail, "{tag}: {}", first.answer);
+            assert!(first.answer.contains(want), "{tag}: {}", first.answer);
+        }
+        let dir = dir_with("doctor-pass", &plugin_with("kind = \"plugin\""));
+        let findings = project(&dir, &dir.join("plugin.toml"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(findings[0].level, Level::Ok, "{}", findings[0].answer);
+    }
+
+    #[test]
+    fn a_monorepo_plugin_finds_the_workflow_at_the_repository_root() {
+        let root = std::env::temp_dir().join(format!("astra-doctor-ci-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let plugin = root.join("plugins/dice");
+        let workflows = root.join(".github/workflows");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::create_dir_all(&workflows).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(
+            plugin.join("plugin.toml"),
+            "[plugin]\nid = \"dice\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+        let ci = || release_workflow(&plugin);
+        let passes = || matches!(ci().level, Level::Ok);
+        assert!(!passes(), "no workflow at all");
+
+        // What `init-ci` writes by default.
+        let owned = crate::commands::init_ci::render_author_owned("plugins/dice", "", "dice-v", "0.5.2");
+        std::fs::write(workflows.join("release-dice.yml"), owned).unwrap();
+        assert!(passes(), "{}", ci().answer);
+
+        // One that builds another directory is not this plugin's.
+        let other = crate::commands::init_ci::render_author_owned("plugins/other", "", "other-v", "0.5.2");
+        std::fs::write(workflows.join("release-dice.yml"), other).unwrap();
+        assert!(!passes(), "{}", ci().answer);
+
+        // The author's own, whatever it is called.
+        std::fs::write(
+            workflows.join("build.yml"),
+            "on:\n  push:\n    tags: [\"dice-v*\"]\n",
+        )
+        .unwrap();
+        assert!(passes(), "{}", ci().answer);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

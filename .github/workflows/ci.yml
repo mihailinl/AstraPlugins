@@ -97,8 +97,9 @@ on:
   # and both of them can break without a commit here:
   #
   #   * the proto slice. `tools/sync-proto.sh` treats proto/plugin.proto as
-  #     canonical and propagates it inward; the hop OUT of
-  #     astra-rs/astra-proto/generated/plugin.proto into this repo is a manual
+  #     canonical and propagates it inward; the hop OUT of Astra's
+  #     astra-proto/generated/plugin.proto (astra-rs/astra-proto/generated/
+  #     plugin.proto through v0.2.7) into this repo is a manual
   #     `cp`. `gen-proto-lock.sh --check` and the byte-for-byte regeneration
   #     below catch a stale copy — and only in full mode.
   #   * spec/{limits,wire}.yaml -> the daemon. The `couplings` job runs
@@ -142,6 +143,18 @@ on:
   # release-sdks.yml gates the publish on this whole matrix by calling it, so
   # the release cannot run a weaker CI than a PR does.
   workflow_call:
+    inputs:
+      live_astra_ref:
+        description: >-
+          Compare proto-upstream against Astra's LIVE main, never the pinned
+          commit proto/ASTRA_PROTO.lock names. An ordinary pull_request/push
+          run of this workflow pins (see "decide which Astra ref..." in the
+          proto-upstream job) so that an upstream commit landing between
+          resyncs does not turn every open PR red; a release must not inherit
+          that concession — it has to know about drift that happened AFTER
+          the last resync, not just before it. release-sdks.yml sets this true.
+        type: boolean
+        default: false
     secrets:
       ASTRA_REPO_TOKEN:
         description: >-
@@ -174,6 +187,73 @@ env:
   PROTOC_VERSION: "27.x"
 
 jobs:
+  ui-kit-scaffolds:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [rust, python, typescript]
+        frontend: [vanilla, react]
+        template: [ui, desktop-widget]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.4"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # protoc from the GitHub release, not apt: this job's `apt-get install
+      # protobuf-compiler` went red on every leg when azure.archive.ubuntu.com
+      # stopped resolving (run 43037132256). Same pinned action and version as
+      # plugin-release.yml's protoc step.
+      - uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3
+        with:
+          version: "27.5"
+          repo-token: ${{ github.token }}
+      - run: cargo install --path astra-plugin-cli --locked
+      - name: Scaffold and build every backend/frontend pair
+        shell: bash
+        env:
+          BACKEND: ${{ matrix.backend }}
+          FRONTEND: ${{ matrix.frontend }}
+          TEMPLATE: ${{ matrix.template }}
+        run: |
+          set -euo pipefail
+          astra-plugin new kit-demo --template "$TEMPLATE" --lang "$BACKEND" --ui "$FRONTEND"
+          case "$BACKEND" in
+            rust) printf '\n[patch.crates-io]\nastra-plugin-sdk = { path = "../astra-plugin-sdk" }\n' >> kit-demo/Cargo.toml ;;
+            python) python3 -m venv kit-demo/.venv; source kit-demo/.venv/bin/activate; pip install ./astra-plugin-sdk-python ;;
+            typescript) (cd astra-plugin-sdk-ts && bun install --frozen-lockfile && bun run build); node -e 'const fs=require("fs"),p="kit-demo/package.json",j=JSON.parse(fs.readFileSync(p));j.dependencies["astra-plugin-sdk"]="file:../astra-plugin-sdk-ts";fs.writeFileSync(p,JSON.stringify(j,null,2));'; (cd kit-demo && bun install && bun install --frozen-lockfile) ;;
+          esac
+          if [ "$FRONTEND" = react ]; then (cd kit-demo/frontend && bun install --frozen-lockfile); fi
+          (cd kit-demo && astra-plugin build . --no-sign --reproducible)
+          first=$(sha256sum kit-demo/*.astraplugin | cut -d' ' -f1)
+          (cd kit-demo && astra-plugin build . --no-sign --reproducible)
+          second=$(sha256sum kit-demo/*.astraplugin | cut -d' ' -f1)
+          test "$first" = "$second"
+
+  ui-kit-contract:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.4"
+      - run: node tools/sync-ui-kit.mjs --check
+      - run: node tools/gen-ui-docs.mjs --check
+      - run: bun test tools/ui-kit.test.mjs
+      # Host Save may close a widget editor before deferred field writes run.
+      - run: node --test tools/desktop-widget.test.mjs
+
   # A YAML parser is not a GitHub parser. `yaml.safe_load` accepts every file
   # in this directory, and GitHub rejected one of them at parse time — a
   # zero-second failure with no job to open, no annotation to read, and nothing
@@ -201,7 +281,10 @@ jobs:
           curl -sSL -o al.tar.gz \
             "https://github.com/rhysd/actionlint/releases/download/v${ver}/actionlint_${ver}_linux_amd64.tar.gz"
           tar xzf al.tar.gz actionlint
-          ./actionlint -color .github/workflows/*.yml
+          # The template `astra-plugin init-ci` writes into authors' repositories
+          # is a workflow like these, and its placeholders sit inside quoted
+          # scalars and comments, so it reads as one without being rendered.
+          ./actionlint -color .github/workflows/*.yml astra-plugin-cli/resources/init-ci/author-owned.yml
 
   # ══ PROTO ══════════════════════════════════════════════════════════════════
 
@@ -327,8 +410,10 @@ jobs:
       # it only when this is `yes`, so no step is handed the token.
       #
       # Every other trigger evaluates exactly as before: push, pull_request,
-      # the daily cron, a plain dispatch, and release-sdks.yml's call. ci.yml
-      # declares no workflow_call inputs, so `inputs.degraded` is unset there.
+      # the daily cron, a plain dispatch, and release-sdks.yml's call. ci.yml's
+      # only workflow_call input is `live_astra_ref` (see `on.workflow_call`
+      # above) — it declares no `degraded` input there, so `inputs.degraded`
+      # is still unset on release-sdks.yml's call.
       HAVE_TOKEN: ${{ (inputs.degraded || github.event.schedule == '43 18 * * 1') && 'withheld' || secrets.ASTRA_REPO_TOKEN != '' && 'yes' || 'no' }}
     steps:
       - uses: actions/checkout@v4
@@ -392,7 +477,22 @@ jobs:
       # 107 began. This holds the two together on every run, in both modes.
       # A misspelt `inputs.<name>` is the `actionlint` job's to catch; it
       # checks every `inputs` property against the declared inputs.
-      - name: the weekly degraded run's schedule is one this workflow fires
+      #
+      # The second assertion below guards a DIFFERENT regression this same
+      # job already lived through once: the "checkout Astra" step's `ref:`
+      # used to be `vars.ASTRA_REF || 'main'` — always Astra's live main, on
+      # every trigger, which is exactly how an unrelated upstream commit
+      # turned every open pull request red on 2026-11-07 (three resync PRs,
+      # two `gh pr update-branch` rounds on #154/#155 in one day). The fix
+      # moved that step's `ref:` behind `env.ASTRA_CHECKOUT_REF`, a value the
+      # "decide which Astra ref to compare against" step computes from the
+      # event name and only resolves to live `main` for `schedule`,
+      # `workflow_dispatch`, `inputs.live_astra_ref` (a release) or an
+      # explicit `vars.ASTRA_REF`. Nothing stops a future edit from putting
+      # the literal fallback back — this reads ci.yml's own checked-out text
+      # the same way the cron check above does, and fails loudly if the
+      # Astra checkout's `ref:` is anything but that one expression.
+      - name: the weekly degraded run's schedule is one this workflow fires, and the PR path is pinned
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -402,6 +502,30 @@ jobs:
           crons = re.findall(r'^\s*- cron: "([^"]*)"\s*$', text, re.M)
           named = re.findall(r"github\.event\.schedule == '([^']*)'", text)
           bad = []
+
+          # An ordinary pull_request/push must compare against the commit
+          # ASTRA_PROTO.lock pins, not live main — see the block comment
+          # above. Built by concatenation, not written as one literal: GitHub
+          # scans this whole run: block's TEXT for its own expression syntax
+          # before python ever sees it, even inside a python comment, so the
+          # literal four characters dollar-brace-brace-space must never
+          # appear verbatim anywhere in this step.
+          expected_ref_expr = "$" + "{{ env.ASTRA_CHECKOUT_REF }}"
+          # ALL of them, not the first: `re.search` used to stop at the first
+          # match, so a second checkout of mihailinl/Astra added anywhere
+          # later in this file (a new job, a copy-pasted step) could carry a
+          # literal `main` forever with this self-check still green, because
+          # it never looked past the one it already found.
+          checkouts = list(re.finditer(r"repository: mihailinl/Astra\n\s*ref: (.+)\n", text))
+          if not checkouts:
+              bad.append("no 'repository: mihailinl/Astra' checkout step found in ci.yml to "
+                         "check its ref: against")
+          for m in checkouts:
+              if m.group(1).strip() != expected_ref_expr:
+                  line_no = text.count("\n", 0, m.start()) + 1
+                  bad.append(f"ci.yml line {line_no}'s Astra checkout ref is {m.group(1).strip()!r}, "
+                             f"not {expected_ref_expr!r} — an ordinary pull_request/push would "
+                             f"compare against live main again, the exact bug this pin exists to fix.")
           if len(named) != 1:
               bad.append(f"{path} compares github.event.schedule with {len(named)} string(s) "
                          f"{named}; HAVE_TOKEN compares it with exactly one, the weekly cron.")
@@ -422,6 +546,8 @@ jobs:
           full = [c for c in crons if c not in named]
           print(f"ok    the weekly degraded run's cron '{named[0]}' is in on.schedule, "
                 f"and {full} still run full")
+          print(f"ok    all {len(checkouts)} 'repository: mihailinl/Astra' checkout(s) in this "
+                f"file use {expected_ref_expr!r}, not a literal 'main'")
           PY
 
       # ── degraded mode ────────────────────────────────────────────────────
@@ -516,7 +642,7 @@ jobs:
           astra.proto, confirm it is byte-identical to proto/plugin.proto, and
           rewrite proto/ASTRA_PROTO.lock. Two ways, same code:
 
-              tools/gen-proto-lock.sh --astra-dir ../Astra/astra-rs
+              tools/gen-proto-lock.sh --astra-dir ../Astra
 
           from a maintainer's checkout, or re-run this job with the token, which
           runs that script with --check.
@@ -533,7 +659,7 @@ jobs:
       # degraded equivalent of the comparison — no lock file records the daemon's
       # language list — so this prints what was not verified and exits 0. A skip
       # that looks like a pass is the failure mode this whole job is arranged
-      # around; the script names the ten codes it took on trust, and names the
+      # around; the script names every code it took on trust, and names the
       # two checks that DID run without a checkout, so the line is usable rather
       # than merely present.
       - name: C12 the locale vocabulary was NOT compared (degraded mode)
@@ -550,21 +676,113 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # spec/content/schemas/portable-command-v1.schema.json is a byte-for-byte
+      # vendor of Astra's own astra-core/schemas/portable-command.schema.json
+      # (tools/resync-astra.sh copies it in); this repo is a fork PR here, with
+      # no Astra checkout to diff against, so the only thing checkable is
+      # whether the vendored file still matches the lock a FULL-mode run wrote
+      # the last time it was confirmed against a real Astra tree. A hand-edit
+      # to the schema (instead of running tools/resync-astra.sh) changes the
+      # file without updating the lock, and this catches exactly that — the
+      # same shape as `verify proto/ASTRA_PROTO.lock (degraded mode)` above,
+      # much simpler because there is no surface to extract: the whole file is
+      # the vendored copy.
+      - name: command schema matches its lock (degraded mode)
+        if: env.MODE == 'degraded'
+        run: |
+          set -euo pipefail
+          cd spec/content/schemas
+          if ! sha256sum -c PORTABLE_COMMAND_SCHEMA.lock; then
+            echo "::error::spec/content/schemas/portable-command-v1.schema.json does not match" >&2
+            echo "::error::PORTABLE_COMMAND_SCHEMA.lock. If you edited the schema by hand, don't —" >&2
+            echo "::error::it is generated. Run tools/resync-astra.sh --astra-dir <path-to-Astra> and commit both files it touches." >&2
+            exit 1
+          fi
+          echo
+          echo "NOTE: upstream was NOT contacted. This is the degraded check."
+
       # ── full mode ────────────────────────────────────────────────────────
       #
-      # `ref` is a repository variable, not a hard-coded branch. The slicer
-      # (`astra-rs/tools/proto-slice`) and the surface file it reads land in
-      # Astra on `feat/plugin-production` and reach `main` only when that merges
-      # — so between the two events, a checkout pinned to `main` gives this job
-      # a tree with no slicer in it. Set `vars.ASTRA_REF` to the branch during
-      # that window and DELETE the variable once it is on main; the default is
-      # `main`, which is where this must end up.
+      # Astra's main moves independently of this repository: a commit there
+      # that touches the plugin proto or the UI Kit used to turn EVERY open
+      # pull request red at once, over drift that PR had nothing to do with
+      # (2026-11-07: three resync PRs and two `gh pr update-branch` rounds
+      # on #154/#155 in one day, astra-plugins-ops register). An ordinary
+      # pull_request or push now compares against the commit
+      # `proto/ASTRA_PROTO.lock`'s `astra_commit` names instead — the commit
+      # a resync last actually confirmed everything against — so upstream
+      # moving between resyncs cannot do that again. `schedule` and
+      # `workflow_dispatch` exist to CATCH that drift (see "WHY A CRON"
+      # above), so they keep comparing against live `main`;
+      # `inputs.live_astra_ref` is release-sdks.yml asking for the same
+      # thing on behalf of a release, which must not inherit a PR's
+      # concession — it has to see drift that happened AFTER the last
+      # resync, not just before it. `vars.ASTRA_REF` still overrides
+      # everything: the escape hatch for testing against a branch that
+      # moved the slicer before it reached `main` (unchanged from before
+      # this pin existed).
+      - name: decide which Astra ref to compare against
+        if: env.MODE == 'full'
+        env:
+          ASTRA_REF_VAR: ${{ vars.ASTRA_REF }}
+          LIVE_ASTRA_REF: ${{ inputs.live_astra_ref }}
+        run: |
+          set -euo pipefail
+          is_pin=false
+          if [ -n "$ASTRA_REF_VAR" ]; then
+            ref="$ASTRA_REF_VAR"
+            why="vars.ASTRA_REF override"
+          elif [ "$LIVE_ASTRA_REF" = "true" ] || [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            ref="main"
+            if [ "$LIVE_ASTRA_REF" = "true" ]; then
+              why="inputs.live_astra_ref (a release)"
+            else
+              why="$GITHUB_EVENT_NAME: upstream drift is what this run exists to catch"
+            fi
+          else
+            ref="$(sed -n 's/^astra_commit=//p' proto/ASTRA_PROTO.lock | head -n1)"
+            if [ -z "$ref" ]; then
+              echo "::error::proto/ASTRA_PROTO.lock has no astra_commit= line. Regenerate with" >&2
+              echo "::error::tools/resync-astra.sh --astra-dir <path-to-Astra> (runs tools/gen-proto-lock.sh)." >&2
+              exit 1
+            fi
+            why="$GITHUB_EVENT_NAME: pinned to the last resync, not live main"
+            is_pin=true
+          fi
+          # Empty would check out Astra's default branch — silently, no error —
+          # which is exactly live main again by a different door. Every branch
+          # above sets $ref to something non-empty or exits already; this is
+          # the belt the "resolve the Astra checkout to a concrete commit" step
+          # wears too, after this value has round-tripped through GITHUB_ENV.
+          if [ -z "$ref" ]; then
+            echo "::error::decide which Astra ref to compare against: resolved an empty ref." >&2
+            exit 1
+          fi
+          # `$ref` goes into GITHUB_ENV below, read back as `${{ env.ASTRA_CHECKOUT_REF }}`
+          # by the "checkout Astra" step's `ref:`. GITHUB_ENV is a plain
+          # `KEY=VALUE` file GitHub appends to and parses back; a value
+          # containing a newline can forge a second `KEY=VALUE` line after it
+          # and set an env var this step never named. `vars.ASTRA_REF` is the
+          # one branch above that is not already constrained — "main", the
+          # pin (a 40-hex SHA from our own lock file), or nothing — so a
+          # maintainer repository variable is the only route an unexpected
+          # character could take. A real git ref name never needs anything
+          # outside this set.
+          if ! [[ "$ref" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::Astra ref '$ref' ($why) contains characters outside" >&2
+            echo "::error::[A-Za-z0-9._/-] — refusing to write it into GITHUB_ENV." >&2
+            exit 1
+          fi
+          echo "ASTRA_CHECKOUT_REF=$ref" >> "$GITHUB_ENV"
+          echo "ASTRA_REF_IS_PIN=$is_pin" >> "$GITHUB_ENV"
+          echo "comparing against Astra@$ref ($why)"
+
       - name: checkout Astra
         if: env.MODE == 'full'
         uses: actions/checkout@v4
         with:
           repository: mihailinl/Astra
-          ref: ${{ vars.ASTRA_REF || 'main' }}
+          ref: ${{ env.ASTRA_CHECKOUT_REF }}
           # Only when HAVE_TOKEN is `yes`, which is also the only value under
           # which this step runs. A run that withholds the token hands it to
           # no step at all, even if this step's `if:` is ever loosened.
@@ -573,6 +791,240 @@ jobs:
           # The slicer reads astra.proto and plugin-surface.toml only; no history
           # is needed and the repo is large.
           fetch-depth: 1
+
+      # Astra c703cabb6 (2026-10-23), "Flatten astra-rs/ into the repository
+      # root" — confirmed final, nothing else is moving — put every file this
+      # job reads at the top of the checkout instead of under astra-rs/.
+      # `vars.ASTRA_REF` can still name a ref from before that commit (a
+      # release branch, or a maintainer testing against an old tag), so the
+      # layout is a fact about the CHECKOUT, decided once, here, rather than
+      # assumed by every later step. `ASTRA_ROOT` is exported for the rest of
+      # this job; nothing after this step repeats the `-d astra-rs` test.
+      - name: locate the daemon's tree in that checkout
+        if: env.MODE == 'full'
+        run: |
+          set -euo pipefail
+          if [ -d "_astra/astra-rs" ]; then
+            root="_astra/astra-rs"
+          else
+            root="_astra"
+          fi
+          echo "ASTRA_ROOT=$root" >> "$GITHUB_ENV"
+          echo "the daemon's tree is at $root"
+
+      # `env.ASTRA_CHECKOUT_REF` is "main", a pinned SHA, or whatever
+      # `vars.ASTRA_REF` named — a BRANCH name only gets an `origin/<branch>`
+      # tracking ref from `actions/checkout`; a SHA gets none (there is
+      # nothing to call it). `git show <ref>:<path>` below (C12, C22) needs a
+      # ref that resolves either way, so this step resolves the checkout to
+      # its own concrete commit ONCE, here, rather than have the C12/C22 step
+      # guess whether to prepend `origin/`.
+      #
+      # Two assertions guard the "checkout Astra" step above from a value
+      # that round-tripped through GITHUB_ENV wrong: an empty `ref:` checks
+      # out Astra's own default branch with no error from `actions/checkout`
+      # at all — live main again, silently, the exact bug the pin exists to
+      # fix, just reached through GITHUB_ENV losing the value instead of a
+      # hard-coded fallback. And on the pinned path specifically, the ref we
+      # asked for WAS the pin itself (the "decide which Astra ref" step reads
+      # it straight out of proto/ASTRA_PROTO.lock), so what got checked out
+      # had better resolve to that exact commit — if it does not, `actions/checkout`
+      # silently gave us something else (a short SHA colliding with a tag, a
+      # ref GitHub resolved differently than expected) and every downstream
+      # comparison in this job would be against the wrong Astra entirely.
+      - name: resolve the Astra checkout to a concrete commit
+        if: env.MODE == 'full'
+        env:
+          ASTRA_CHECKOUT_REF: ${{ env.ASTRA_CHECKOUT_REF }}
+          ASTRA_REF_IS_PIN: ${{ env.ASTRA_REF_IS_PIN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ASTRA_CHECKOUT_REF" ]; then
+            echo "::error::ASTRA_CHECKOUT_REF is empty — 'decide which Astra ref to compare" >&2
+            echo "::error::against' should have set it or failed outright. Refusing to let" >&2
+            echo "::error::'checkout Astra' fall back to Astra's own default branch silently." >&2
+            exit 1
+          fi
+          sha="$(git -C _astra rev-parse HEAD)"
+          echo "ASTRA_RESOLVED_SHA=$sha" >> "$GITHUB_ENV"
+          echo "_astra is at $sha"
+          if [ "$ASTRA_REF_IS_PIN" = "true" ] && [ "$sha" != "$ASTRA_CHECKOUT_REF" ]; then
+            echo "::error::asked actions/checkout for the pin $ASTRA_CHECKOUT_REF, but _astra" >&2
+            echo "::error::resolved to $sha instead. Every comparison in this job would be" >&2
+            echo "::error::against the wrong Astra commit." >&2
+            exit 1
+          fi
+
+      # Nothing above asks whether `astra_commit` is real Astra history. The
+      # byte-for-byte slice diff and the header hashes prove the SLICE is
+      # right for whatever commit this pins to — they say nothing about
+      # whether that commit is reachable from Astra's main, a detached
+      # commit nobody can see any more, or a branch that got force-pushed
+      # away. The GitHub compare API answers exactly that: for `BASE...HEAD`,
+      # `status` is `ahead` when HEAD contains BASE plus more commits,
+      # `identical` when they are the same commit, and `behind`/`diverged`
+      # otherwise — the four states that matter here.
+      #
+      #   * PINNED path (env.ASTRA_REF_IS_PIN == 'true', an ordinary
+      #     pull_request/push): load-bearing. The pin is what a fork PR's
+      #     degraded mode trusts without ever contacting upstream, so if it
+      #     is not really on Astra's main, that trust is void. An API
+      #     failure here (rate limit, network, a revoked token) fails the
+      #     same way — a check that silently skips on API trouble is worse
+      #     than no check.
+      #   * Every other path: this run already compares against something
+      #     OTHER than the pin on purpose (the step above's --live), so
+      #     there is nothing to gate here. This is purely informative: how
+      #     far behind main is the pin a maintainer last resynced against.
+      #     An API failure is noted and ignored.
+      - name: the pin is on Astra main
+        if: env.MODE == 'full'
+        env:
+          GH_TOKEN: ${{ secrets.ASTRA_REPO_TOKEN }}
+          ASTRA_REF_IS_PIN: ${{ env.ASTRA_REF_IS_PIN }}
+          ASTRA_RESOLVED_SHA: ${{ env.ASTRA_RESOLVED_SHA }}
+        run: |
+          set -euo pipefail
+          pin="$(sed -n 's/^astra_commit=//p' proto/ASTRA_PROTO.lock | head -n1)"
+          if [ -z "$pin" ]; then
+            echo "::error::proto/ASTRA_PROTO.lock has no astra_commit= line to check against Astra main." >&2
+            exit 1
+          fi
+          if [ "$ASTRA_REF_IS_PIN" = "true" ]; then
+            target="main"
+          else
+            target="$ASTRA_RESOLVED_SHA"
+          fi
+          if [ "$pin" = "$target" ]; then
+            echo "ok   pin $pin is exactly what this run compares against — nothing to ask upstream"
+            exit 0
+          fi
+          if ! resp="$(gh api "repos/mihailinl/Astra/compare/${pin}...${target}" 2>&1)"; then
+            if [ "$ASTRA_REF_IS_PIN" = "true" ]; then
+              echo "::error::could not reach the GitHub compare API for mihailinl/Astra@${pin}...${target}:" >&2
+              echo "::error::$resp" >&2
+              exit 1
+            fi
+            echo "note  could not reach the GitHub compare API ($resp) — skipping the informational pin-vs-main distance"
+            exit 0
+          fi
+          status="$(printf '%s' "$resp" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')"
+          ahead="$(printf '%s' "$resp" | python3 -c 'import json,sys; print(json.load(sys.stdin)["ahead_by"])')"
+          behind="$(printf '%s' "$resp" | python3 -c 'import json,sys; print(json.load(sys.stdin)["behind_by"])')"
+          if [ "$ASTRA_REF_IS_PIN" = "true" ]; then
+            case "$status" in
+              ahead|identical)
+                echo "ok   pin $pin is on Astra main ($status, main is $ahead commit(s) ahead of it)" ;;
+              *)
+                echo "::error::proto/ASTRA_PROTO.lock's astra_commit=$pin is NOT on Astra main" >&2
+                echo "::error::(compare status: $status, ahead_by=$ahead, behind_by=$behind). A pin must" >&2
+                echo "::error::be real Astra history. Re-run tools/resync-astra.sh against a checkout" >&2
+                echo "::error::that is actually on main." >&2
+                exit 1 ;;
+            esac
+          else
+            echo "note  pin $pin vs this run's Astra@$target: $status (main is $ahead commit(s) ahead, $behind behind) — informational only"
+          fi
+
+      # The pin above being on main is not enough by itself: it still lets a
+      # pull request MOVE the pin BACKWARD relative to its base branch — to
+      # an older commit still technically on main — and stay green, because
+      # "on main" says nothing about direction. A PR that does that would
+      # make the merged master's pin regress the moment it lands, undoing
+      # whatever the base branch's last resync actually confirmed. This
+      # compares the base branch's own committed pin against the PR's pin
+      # with the same compare API, in the same base...head order, so
+      # `ahead`/`identical` means the PR's pin is the base's pin or newer.
+      # pull_request only: push and schedule/dispatch/release have no "base"
+      # to regress against.
+      - name: the pin did not move backward from the PR's base
+        if: env.MODE == 'full' && github.event_name == 'pull_request'
+        # SECURITY: through `env`, never interpolated into the script — see
+        # "the Astra checkout carries the slicer" above. A branch name is not
+        # restricted to the character set that comment assumes for a repository
+        # VARIABLE; git ref names permit `$`, backticks and quotes.
+        env:
+          GH_TOKEN: ${{ secrets.ASTRA_REPO_TOKEN }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          base_ref="$BASE_REF"
+          git fetch -q origin "$base_ref"
+          base_lock="$(git show "origin/${base_ref}:proto/ASTRA_PROTO.lock" 2>/dev/null || true)"
+          if [ -z "$base_lock" ]; then
+            echo "::error::could not read proto/ASTRA_PROTO.lock from origin/${base_ref}." >&2
+            exit 1
+          fi
+          pr_pin="$(sed -n 's/^astra_commit=//p' proto/ASTRA_PROTO.lock | head -n1)"
+          if [ -z "$pr_pin" ]; then
+            echo "::error::this PR's own proto/ASTRA_PROTO.lock has no astra_commit= line." >&2
+            exit 1
+          fi
+          # Reproduced on #158 itself: `astra_commit` is this same pin's own
+          # first appearance in the lock format, so ${base_ref}'s lock
+          # (master, before #158 merges) carries none yet. That is not a
+          # backward move — there is no earlier pin to regress from — so
+          # this is informative, not a failure, for exactly as long as the
+          # base branch predates the field.
+          base_pin="$(printf '%s\n' "$base_lock" | sed -n 's/^astra_commit=//p' | head -n1)"
+          if [ -z "$base_pin" ]; then
+            echo "note  ${base_ref}'s proto/ASTRA_PROTO.lock has no astra_commit= line yet (it predates the pin) — nothing to regress from"
+            exit 0
+          fi
+          if [ "$base_pin" = "$pr_pin" ]; then
+            echo "ok   this PR's pin is unchanged from ${base_ref}'s ($pr_pin)"
+            exit 0
+          fi
+          if ! resp="$(gh api "repos/mihailinl/Astra/compare/${base_pin}...${pr_pin}" 2>&1)"; then
+            echo "::error::could not reach the GitHub compare API for ${base_pin}...${pr_pin}:" >&2
+            echo "::error::$resp" >&2
+            exit 1
+          fi
+          status="$(printf '%s' "$resp" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')"
+          case "$status" in
+            ahead|identical)
+              echo "ok   this PR's pin $pr_pin is ahead of or equal to ${base_ref}'s pin $base_pin ($status)" ;;
+            *)
+              echo "::error::this PR's astra_commit=$pr_pin is not a descendant of ${base_ref}'s" >&2
+              echo "::error::astra_commit=$base_pin (compare status: $status). The pin must only move" >&2
+              echo "::error::forward; re-run tools/resync-astra.sh from a checkout that includes" >&2
+              echo "::error::${base_ref}'s resync." >&2
+              exit 1 ;;
+          esac
+
+      # The real check the degraded-mode lock above stands in for: Astra is
+      # checked out right here, so this compares the vendored schema against
+      # astra-core/schemas/portable-command.schema.json byte-for-byte, not
+      # against a hash recorded at some earlier commit. Deliberately ahead of
+      # the slicer/toolchain steps below, same reasoning as C12 a few lines
+      # up: an unrelated protocol drift must not take this check out too.
+      # `$ASTRA_ROOT` is this job's checkout of `env.ASTRA_CHECKOUT_REF` —
+      # the pin on an ordinary pull_request/push, live `main` on
+      # schedule/dispatch/release — so this compares against whatever ref
+      # was actually resolved and checked out above, never an independent
+      # `main`. `ASTRA_RESOLVED_SHA` (set by the step just above) names it
+      # in the log for the same reason "C12, C22 (full)" below takes it
+      # through `env` rather than recomputing its own answer.
+      - name: the vendored portable-command schema matches Astra's (full)
+        if: env.MODE == 'full'
+        env:
+          ASTRA_REF: ${{ env.ASTRA_RESOLVED_SHA }}
+        run: |
+          set -euo pipefail
+          src="$ASTRA_ROOT/astra-core/schemas/portable-command.schema.json"
+          dst="spec/content/schemas/portable-command-v1.schema.json"
+          [ -f "$src" ] || { echo "::error::$src not found in this Astra checkout — astra-core/schemas moved or was renamed." >&2; exit 1; }
+          if ! diff -q "$src" "$dst" >/dev/null; then
+            echo "::error::spec/content/schemas/portable-command-v1.schema.json has drifted from" >&2
+            echo "::error::Astra's astra-core/schemas/portable-command.schema.json. Fix:" >&2
+            echo "::error::tools/resync-astra.sh --astra-dir <path-to-Astra>" >&2
+            diff -u "$dst" "$src" >&2 || true
+            exit 1
+          fi
+          echo "ok   spec/content/schemas/portable-command-v1.schema.json matches Astra@$ASTRA_REF"
+          cat >> "$GITHUB_STEP_SUMMARY" <<'MSG'
+          ### command schema: **full** — the vendored portable-command schema was compared byte-for-byte with Astra's own
+          MSG
 
       # C22 below reads a RELEASE — `git show <newest v* tag>:<path>` — and the
       # checkout above brings no tags. That is why C22 has never once read one:
@@ -601,6 +1053,28 @@ jobs:
       # exists there>` returns the file. That last clause is the one C22's
       # verdict rests on, and `_tag_tree_readable` re-asserts it at the point of
       # use rather than trusting this comment.
+      # 1.3.4's fs.cpSync uses copy_file_range unconditionally: when the
+      # syscall returns EINVAL (as it does on this runner's filesystem for
+      # the copy build-plugin-ui.ts makes from Bun.build's temp output into
+      # dist/plugin-ui/v1), 1.3.4 throws instead of falling back to a plain
+      # read/write copy like Node does. Two runs (37992043672, 37992919625)
+      # failed identically on that EINVAL — not flaky. oven-sh/bun#24097: the
+      # fallback landed in 1.3.9 and was completed in 1.3.10. 1.3.14 is the
+      # newest release still on the pre-1.4 runtime (1.4 is a from-scratch
+      # Rust rewrite with its own early regressions, not worth taking just
+      # for this).
+      - uses: oven-sh/setup-bun@v2
+        if: env.MODE == 'full'
+        with:
+          bun-version: "1.3.14"
+      - name: UI Kit snapshot matches explicit checked-out commits
+        if: env.MODE == 'full'
+        run: |
+          set -euo pipefail
+          (cd "$ASTRA_ROOT/astra-ui" && bun install --frozen-lockfile)
+          node tools/sync-ui-kit.mjs --check --astra-dir "$ASTRA_ROOT" \
+            --astra-ref "$(git -C _astra rev-parse HEAD)" --plugins-ref "$(git rev-parse HEAD)"
+
       - name: fetch Astra's release tags (C22 reads the newest one)
         if: env.MODE == 'full'
         run: |
@@ -616,26 +1090,27 @@ jobs:
       - name: the Astra checkout carries the slicer
         if: env.MODE == 'full'
         # SECURITY: the ref reaches the shell through `env`, never through `${{ }}`
-        # interpolated into the script. A repository variable is maintainer-set,
-        # but a value containing a quote would still be pasted straight into the
-        # command line, and "it is only a maintainer" is how that class of bug
-        # gets written everywhere.
+        # interpolated into the script. `env.ASTRA_CHECKOUT_REF` is written by
+        # the "decide which Astra ref..." step above, so this names whatever
+        # was ACTUALLY checked out (a pin, live main, or vars.ASTRA_REF) rather
+        # than recomputing a possibly different answer of its own.
         env:
-          ASTRA_REF: ${{ vars.ASTRA_REF || 'main' }}
+          ASTRA_REF: ${{ env.ASTRA_CHECKOUT_REF }}
         run: |
           set -euo pipefail
           ref="$ASTRA_REF"
-          for p in astra-rs/tools/proto-slice/Cargo.toml \
-                   astra-rs/astra-proto/plugin-surface.toml \
-                   astra-rs/astra-proto/src/astra.proto; do
-            [ -f "_astra/$p" ] || {
-              echo "FAIL Astra@$ref has no $p" >&2
+          for p in tools/proto-slice/Cargo.toml \
+                   astra-proto/plugin-surface.toml \
+                   astra-proto/src/astra.proto; do
+            [ -f "$ASTRA_ROOT/$p" ] || {
+              echo "FAIL Astra@$ref has no $p under $ASTRA_ROOT" >&2
               cat >&2 <<MSG
 
           proto/plugin.proto is CUT from Astra's astra.proto by
-          astra-rs/tools/proto-slice, using astra-proto/plugin-surface.toml as
-          the list of what crosses the boundary. This job regenerates that slice
-          and diffs it, so both files must exist in the Astra ref it checks out.
+          tools/proto-slice (astra-rs/tools/proto-slice through v0.2.7), using
+          astra-proto/plugin-surface.toml as the list of what crosses the
+          boundary. This job regenerates that slice and diffs it, so both
+          files must exist in the Astra ref it checks out.
 
           Checked out: mihailinl/Astra@$ref
           If the slicer is not on that branch yet, set the repository variable
@@ -647,7 +1122,7 @@ jobs:
           done
           echo "ok   Astra@$ref carries the slicer and its surface file"
 
-      # C12 — spec/locales.yaml is the ten codes `Settings::validate` accepts.
+      # C12 — spec/locales.yaml is the codes `Settings::validate` accepts.
       #
       # FIRST of the full-mode comparisons, and deliberately ahead of every
       # toolchain and build step: it needs the checkout and a python3, nothing
@@ -656,7 +1131,7 @@ jobs:
       # them out at once — which is exactly what happened on the pull request
       # that added this step, and is why it is not sitting there too.
       #
-      # Those ten strings are the complete set of values that can reach a plugin
+      # Those strings are the complete set of values that can reach a plugin
       # in `PluginRegisterRequest.language` or `LanguageChangedMsg.language`, and
       # therefore the only names a bundle's `locales/<code>.json` may take: the
       # daemon selects with `instance.locales.get(language)` on a HashMap and all
@@ -698,18 +1173,26 @@ jobs:
       # through `env` and never through `${{ }}` interpolated into the script,
       # for the reason the slicer step above states at length.
       #
-      # C22 reads tags from `_astra` only while `_astra/astra-rs` is the
-      # top-level `astra-rs/` of `_astra`'s own checkout. An `_astra` without its
-      # `.git` sits inside this checkout, whose tags C22 once read as Astra's;
-      # it is now exit 2, by name (entry 115; `couplings` proves it on fixtures).
+      # C22 reads tags from `_astra` only while `$ASTRA_ROOT` is the top-level
+      # of `_astra`'s own checkout (flat, since Astra's 2026-10-23 flatten) or
+      # its `astra-rs/` (nested, every ref through v0.2.7) — `daemon_checkout_top`
+      # in tools/checkouts.py tries both. An `_astra` without its `.git` sits
+      # inside this checkout, whose tags C22 once read as Astra's; it is now
+      # exit 2, by name (entry 115; `couplings` proves it on fixtures).
       - name: C12, C22 (full) the vocabulary, and whether the scaffold's flip is due
         if: env.MODE == 'full'
+        # SECURITY: through `env`, never interpolated into the script — see
+        # "the Astra checkout carries the slicer" above. `ASTRA_RESOLVED_SHA`
+        # (not `origin/$ASTRA_REF`): a pinned SHA gets no `origin/<sha>`
+        # tracking ref from actions/checkout, only a branch name does, and
+        # check-locales.py's own `--astra-ref` doc says "never HEAD" for this
+        # anchor — a concrete SHA satisfies both.
         env:
-          ASTRA_REF: ${{ vars.ASTRA_REF || 'main' }}
+          ASTRA_REF: ${{ env.ASTRA_RESOLVED_SHA }}
         run: |
           set -euo pipefail
           python3 tools/check-locales.py --rules C12,C22 --require C22 \
-            --astra-dir _astra/astra-rs --astra-ref "origin/${ASTRA_REF}"
+            --astra-dir "$ASTRA_ROOT" --astra-ref "$ASTRA_REF"
           cat >> "$GITHUB_STEP_SUMMARY" <<'MSG'
           ### locales: **full** — `spec/locales.yaml` was compared with the daemon's own vocabulary, and C22 read a real release tag
           MSG
@@ -727,10 +1210,10 @@ jobs:
         if: env.MODE == 'full'
         with:
           node-version: "20"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: env.MODE == 'full'
         with:
-          workspaces: _astra/astra-rs/tools/proto-slice
+          workspaces: ${{ env.ASTRA_ROOT }}/tools/proto-slice
           key: proto-slice
 
       # The slicer's `--stdout` regenerates the slice in memory, so this compares
@@ -747,9 +1230,26 @@ jobs:
       # checkouts had no supported way to do the work. Phase 3b was stuck on
       # exactly that. The check and the write are now one code path, so they
       # cannot disagree about the file's contents.
+      #
+      # `--live` on every path except the pin itself: `env.ASTRA_REF_IS_PIN`
+      # is 'true' only on an ordinary pull_request/push, where `astra_commit`
+      # IS the ref this job checked out, so strict `--check` is the right
+      # proof. Every other path (`vars.ASTRA_REF`, schedule, dispatch, a
+      # release's `inputs.live_astra_ref`) checks out something that is NOT
+      # the pin on purpose, which used to fail this exact step on
+      # `astra_commit` alone — every single live run, protocol drift or
+      # none, which is how the daily cron stayed red regardless of whether
+      # plugin.proto had actually moved. `--live` drops that one field from
+      # the comparison and reports it as information instead.
       - name: the slice is current, and so is proto/ASTRA_PROTO.lock
         if: env.MODE == 'full'
-        run: bash tools/gen-proto-lock.sh --astra-dir _astra/astra-rs --check
+        run: |
+          set -euo pipefail
+          if [ "$ASTRA_REF_IS_PIN" = "true" ]; then
+            bash tools/gen-proto-lock.sh --astra-dir "$ASTRA_ROOT" --check
+          else
+            bash tools/gen-proto-lock.sh --astra-dir "$ASTRA_ROOT" --check --live
+          fi
 
       # C1 with the other half attached. The `couplings` job runs
       # `gen-limits.mjs --check` WITHOUT an Astra checkout, so it verifies the
@@ -767,7 +1267,7 @@ jobs:
       - name: C1 (full) spec/{limits,wire}.yaml == the daemon's mirror
         if: env.MODE == 'full'
         env:
-          ASTRA_RS_DIR: _astra/astra-rs
+          ASTRA_RS_DIR: ${{ env.ASTRA_ROOT }}
         run: |
           set -euo pipefail
           node tools/gen-limits.mjs --check
@@ -786,7 +1286,7 @@ jobs:
       # cannot see its other half is worse than no rule.
       - name: parity R5, R6 (daemon_calls provenance, permission gates)
         if: env.MODE == 'full'
-        run: python3 tools/parity/check.py --rules R5,R6 --astra-dir _astra/astra-rs
+        run: python3 tools/parity/check.py --rules R5,R6 --astra-dir "$ASTRA_ROOT"
 
       # `plugin.toml` has exactly one definition, and the CLI's copy of it is
       # byte-identical to Astra's.
@@ -816,11 +1316,16 @@ jobs:
       # branch they left it on, and reading that is how it once reported drift
       # that did not exist and advised `--sync` over a constant only the vendored
       # copy had. Here the checkout is `actions/checkout` a dozen lines above, at
-      # `vars.ASTRA_REF || 'main'`, fetched fresh at depth 1 — so HEAD *is* the
-      # named ref, and naming it directly is also what keeps this step correct if
-      # `vars.ASTRA_REF` is ever set again: that fetch refspec brings down only
-      # the requested branch, so `origin/main` would not exist here to compare
-      # against. The script prints the sha and subject it resolved either way.
+      # whatever `env.ASTRA_CHECKOUT_REF` decided (the pin on an ordinary PR,
+      # live `main` on a schedule/dispatch/release, or `vars.ASTRA_REF`),
+      # fetched fresh at depth 1 — so HEAD *is* that ref, whichever one it
+      # was, and naming it directly is also what keeps this step correct for a
+      # pinned SHA: that fetch refspec brings down only the requested commit,
+      # so there is no `origin/<sha>` here to compare against at all (a
+      # branch name at least gets `origin/<branch>`; a SHA gets nothing — see
+      # "resolve the Astra checkout to a concrete commit" above, which exists
+      # for exactly this). The script prints the sha and subject it resolved
+      # either way.
       #
       # `ASTRA_REPO` must be the top of Astra's OWN checkout. An `_astra` that
       # lost its `.git` sits inside this checkout, and the script used to resolve
@@ -838,8 +1343,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import pathlib, sys
-          p = pathlib.Path("_astra/astra-rs/astra-daemon/src/plugins/manifest.rs")
+          import os, pathlib, sys
+          p = pathlib.Path(os.environ["ASTRA_ROOT"]) / "astra-daemon/src/plugins/manifest.rs"
           text = p.read_text()
           if "pub use astra_plugin_manifest::" not in text:
               print("FAIL the daemon's plugins/manifest.rs no longer re-exports", file=sys.stderr)
@@ -926,16 +1431,17 @@ jobs:
       # itself: from #53 until entry 108's fix it printed `HEAD unknown: not a
       # git checkout` on the daemon line of every run of this step, and the
       # step was green over it, because a label is not an input and nothing
-      # compared it with anything. `_astra/astra-rs` is a directory inside the
-      # Astra checkout, never a checkout's top, and the rule had been taught
-      # only the registry's layout. So the step holds each label to the commit
-      # it checked out: a checkout path that moves, or a label rule that
-      # changes, goes red here instead of blank.
+      # compared it with anything. Through v0.2.7, `_astra/astra-rs` was a
+      # directory inside the Astra checkout, never a checkout's top; since
+      # Astra's 2026-10-23 flatten, `_astra` IS the top (`daemon_checkout_top`
+      # in tools/checkouts.py tries both). So the step holds each label to the
+      # commit it checked out: a checkout path that moves, or a label rule
+      # that changes, goes red here instead of blank.
       - name: C35 (full) C32's EMITTED and the daemon's CATALOGUE_ICON_FILES are astra-registry's ICON_FORMATS
         if: env.MODE == 'full'
         run: |
           set -euo pipefail
-          python3 tools/check-registry-mirrors.py --rules C35 --registry-dir _registry --astra-dir _astra/astra-rs \
+          python3 tools/check-registry-mirrors.py --rules C35 --registry-dir _registry --astra-dir "$ASTRA_ROOT" \
             | tee "$RUNNER_TEMP/c35.txt"
           # `--git-dir`, not `-C`: `-C` searches upward, and a checkout that lost
           # its `.git` would be answered for by this repository, which is the
@@ -1003,10 +1509,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import pathlib, re, sys
+          import os, pathlib, re, sys
 
           SPEC = pathlib.Path("spec/icon-formats.yaml")
-          UI = pathlib.Path("_astra/astra-rs/astra-ui/src/lib/listingMedia.ts")
+          UI = pathlib.Path(os.environ["ASTRA_ROOT"]) / "astra-ui/src/lib/listingMedia.ts"
 
           # FLOOR. A guard that reaches nothing must not be able to print PASS, and the
           # cheapest way to reach nothing here is a parser that quietly stops understanding
@@ -1184,6 +1690,10 @@ jobs:
         if: ${{ !cancelled() && steps.registry.outcome == 'success' }}
         run: python3 tools/check-registry-mirrors.py --rules C36 --registry-dir _registry
 
+      - name: C41 the README limit is the registry's own
+        if: ${{ !cancelled() && steps.registry.outcome == 'success' }}
+        run: python3 tools/check-example-pages.py --registry-dir _registry
+
       # C27, C31 — the reserved-id mirror and the binding-line corpus, compared
       # with astra-registry itself: at the commit each copy says it was taken
       # from, and at the registry's head. Both modes, one step: neither rule
@@ -1231,7 +1741,7 @@ jobs:
       # `--registry-dir` is explicit, as it is for C35. A `_registry` that is
       # missing, or that holds the files but is not a git checkout of its own,
       # is exit 2 and never NOT VERIFIED.
-      - name: C27, C28, C31 the reserved-id mirror, the panel page and the binding-line corpus are astra-registry's, at their pins and at head
+      - name: C27, C28, C29, C31, C33 the reserved-id mirror, the panel page, the submission vocabulary, the binding-line corpus and the template list are astra-registry's, at their pins and at head
         if: ${{ !cancelled() && steps.registry.outcome == 'success' }}
         run: |
           set -euo pipefail
@@ -1239,7 +1749,7 @@ jobs:
           # `|| status=1`, never `$(…)` or a bare command: under `set -e` either
           # ends the step at the first red and swallows the rule's own account
           # of it, which is the part a reader needs.
-          python3 tools/check-registry-mirrors.py --rules C27,C28,C31 --pins \
+          python3 tools/check-registry-mirrors.py --rules C27,C28,C29,C31,C33 --pins \
             > "$RUNNER_TEMP/pins.txt" || status=1
           while read -r rule sha file; do
             fetched=no
@@ -1257,13 +1767,13 @@ jobs:
               status=1
             fi
           done < "$RUNNER_TEMP/pins.txt"
-          python3 tools/check-registry-mirrors.py --rules C27,C28,C31 --registry-dir _registry \
+          python3 tools/check-registry-mirrors.py --rules C27,C28,C29,C31,C33 --registry-dir _registry \
             | tee "$RUNNER_TEMP/c27-c31.txt" || status=1
           {
             if [ "$status" = 0 ]; then
-              echo "### registry mirrors: **C27, C28, C31 compared**, pinned and head, against astra-registry@$(git -C _registry rev-parse --short=12 HEAD)"
+              echo "### registry mirrors: **C27, C28, C29, C31, C33 compared**, pinned and head, against astra-registry@$(git -C _registry rev-parse --short=12 HEAD)"
             else
-              echo "### registry mirrors: **C27, C28, C31 RED**. The step log names the leg"
+              echo "### registry mirrors: **C27, C28, C29, C31, C33 RED**. The step log names the leg"
             fi
             echo
             echo '```'
@@ -1367,6 +1877,234 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
+      # C38 — the locale codes the RELEASE CLI packs are the ones the catalogue
+      # accepts, both ways. `ASTRA_TOOLING_REF` in plugin-release.yml is the
+      # commit a plugin release builds `astra-plugin` at, and nothing held its
+      # `LOCALE_CODES` to astra-registry's: from the registry's merge of `kk`
+      # until that pin moved, the release CLI refused an author's
+      # `locales/kk.json` for a language the catalogue took. The
+      # other direction is R12's order — registry first, then this pin — which
+      # nothing enforced either: a pin moved first packs a file that ingest
+      # refuses after the tag.
+      #
+      # The pinned commit is fetched here, one commit deep, because this job's
+      # own checkout is one commit deep and `git show <pin>:…` would otherwise
+      # have nothing to read. `--require C38` turns a missing pin commit or a
+      # missing `_registry` into a red rather than a NOT VERIFIED. The tag
+      # `plugin-release/v1` is NOT read: this is the pin the next tag move
+      # carries, and the one a reviewer of this file can change.
+      - name: C38 the release CLI and astra-registry take the same locale codes, both ways
+        if: ${{ !cancelled() && steps.registry.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          ref=$(grep -oP '^\s*ASTRA_TOOLING_REF:\s*"\K[0-9a-f]{40}' .github/workflows/plugin-release.yml || true)
+          if [ -n "$ref" ] && ! git cat-file -e "$ref^{commit}" 2>/dev/null; then
+            git fetch --quiet --no-tags --depth=1 origin "$ref" || true
+          fi
+          status=0
+          python3 tools/check-locales.py --rules C38 --require C38 --registry-dir _registry \
+            | tee "$RUNNER_TEMP/c38.txt" || status=1
+          {
+            if [ "$status" = 0 ]; then
+              echo "### release CLI locales: **C38 compared** — astra-plugin at ${ref:0:12} against astra-registry@$(git -C _registry rev-parse --short=12 HEAD), both ways"
+            else
+              echo "### release CLI locales: **C38 RED**. The step log names each code and which side to move"
+            fi
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/c38.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  # ══ the release workflow's tooling pin, and its macOS leg ═════════════════
+
+  # `plugin-release.yml` packs every bundle with the CLI built at
+  # ASTRA_TOOLING_REF, not with the CLI in this checkout. A pin older than the
+  # CLI change that added a target means a release leg dies "Unknown target"
+  # in a foreign repository, `publish` is skipped, and the WHOLE release (every
+  # platform) stays a draft. Every job that builds the CLI from the branch
+  # passes while that is true. This builds the CLI at the PIN and requires it
+  # to know every target the workflow's matrix and TARGETS name.
+  release-tooling-pin:
+    name: release workflow's pinned CLI knows every target
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.99.1" # the same exact version plugin-release.yml uses
+      - uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3
+        with:
+          version: ${{ env.PROTOC_VERSION }}
+          repo-token: ${{ github.token }}
+      - name: build the CLI at ASTRA_TOOLING_REF
+        run: |
+          set -euo pipefail
+          ref=$(sed -n 's/^ *ASTRA_TOOLING_REF: *"\([0-9a-f]\{40\}\)".*/\1/p' .github/workflows/plugin-release.yml)
+          test -n "$ref"
+          git worktree add --detach "$RUNNER_TEMP/pinned" "$ref"
+          cargo build --release --locked --manifest-path "$RUNNER_TEMP/pinned/astra-plugin-cli/Cargo.toml" --target-dir "$RUNNER_TEMP/pin-target"
+      - name: it knows every target the workflow builds and indexes
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, subprocess, sys
+          wf = open(".github/workflows/plugin-release.yml").read()
+          want = set(re.findall(r'\{"target": "([a-z0-9-]+)"', wf))
+          m = re.search(r"TARGETS = \(([^)]*)\)", wf)
+          want |= set(re.findall(r'"([a-z0-9-]+)"', m.group(1)))
+          assert {"linux-x64", "windows-x64", "macos-arm64", "noarch"} <= want, want
+          r = subprocess.run([os.environ["RUNNER_TEMP"] + "/pin-target/release/astra-plugin", "build", "/nonexistent", "--target", "bogus"],
+                             capture_output=True, text=True)
+          out = r.stdout + r.stderr
+          m = re.search(r"Valid targets: ([a-z0-9, -]+)", out)
+          if not m:
+              sys.exit(f"could not read the pinned CLI's target list from:\n{out}")
+          have = {t.strip() for t in m.group(1).split(",")}
+          missing = sorted(want - have)
+          if missing:
+              sys.exit(f"::error::the CLI at ASTRA_TOOLING_REF does not know {missing} (it knows {sorted(have)}). "
+                       "A release would fail 'Unknown target' and leave EVERY platform's bundle a draft. Bump the pin.")
+          print("ok: the pinned CLI knows", sorted(want))
+          PY
+
+  # plugin-release.yml's macos-arm64 leg had never run on a macOS runner when it
+  # was written. This runs the leg's own commands on `macos-15` with the PINNED
+  # CLI (the one a release would use): pack one native example, then execute
+  # the very `run:` text of the release workflow's macOS gate, lifted out of
+  # the file, not a copy. If the gate is edited, this runs the edit; if the
+  # step is renamed or removed, the extraction fails loudly.
+  macos-release-leg:
+    name: macos-arm64 release leg (macos-15)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.99.1" # the same exact version plugin-release.yml uses
+      - uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3
+        with:
+          version: ${{ env.PROTOC_VERSION }}
+          repo-token: ${{ github.token }}
+
+      - name: this runner is Apple Silicon
+        run: |
+          set -euo pipefail
+          test "$(uname -sm)" = "Darwin arm64"
+
+      - name: build the CLI at ASTRA_TOOLING_REF (what a release uses)
+        run: |
+          set -euo pipefail
+          ref=$(sed -n 's/^ *ASTRA_TOOLING_REF: *"\([0-9a-f]\{40\}\)".*/\1/p' .github/workflows/plugin-release.yml)
+          test -n "$ref"
+          git worktree add --detach "$RUNNER_TEMP/pinned" "$ref"
+          cargo install --path "$RUNNER_TEMP/pinned/astra-plugin-cli" --locked --force
+
+      # release-cli.yml runs only on a `cli-v*` tag, so its macOS leg is run
+      # here, from its own steps: stage, strip and re-sign, run, archive, check.
+      - name: release-cli.yml's macOS archive steps, on this tree
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target aarch64-apple-darwin \
+            --manifest-path astra-plugin-cli/Cargo.toml
+          python3 - <<'PY'
+          import os, re, subprocess, sys, tomllib
+          ver = tomllib.load(open("astra-plugin-cli/Cargo.toml", "rb"))["package"]["version"]
+          wf = open(".github/workflows/release-cli.yml").read()
+          stem = f"astra-plugin-{ver}-macos-arm64"
+          env = dict(os.environ, VERSION=ver, RUST_TARGET="aarch64-apple-darwin",
+                     EXE="astra-plugin", STEM=stem, ASSET=f"{stem}.tar.gz")
+          for name, cwd in [
+              ("Stage the archive contents", "astra-plugin-cli"),
+              ("Strip and re-sign (macOS)", "."),
+              ("Assert the staged binary reports the version on the tag", "."),
+              ("Archive (tar.gz)", "."),
+              ("Assert the tarball contains what it promises", "."),
+              ("Digest", "."),
+          ]:
+              m = re.search(r"- name: " + re.escape(name) + r"\n(?:        .*\n)*?        run: \|\n((?:          .*\n|\n)+)", wf)
+              if not m:
+                  sys.exit(f"could not lift the step '{name}' out of release-cli.yml")
+              script = "\n".join(line[10:] for line in m.group(1).split("\n"))
+              print(f"── {name}", flush=True)
+              subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=cwd, env=env, check=True)
+          PY
+
+      - name: pack examples/dice-roller for macos-arm64
+        working-directory: examples/dice-roller
+        run: |
+          set -euo pipefail
+          astra-plugin build . --target macos-arm64 --reproducible --no-sign
+          astra-plugin verify ./*-macos-arm64.astraplugin
+
+      - name: lift the release workflow's macOS gate and the noarch gate
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import re, sys, os
+          tmp = sys.argv[1]
+          wf = open(os.environ["GITHUB_WORKSPACE"] + "/.github/workflows/plugin-release.yml").read()
+          def lift(name, out):
+              m = re.search(r"- name: " + re.escape(name) + r"\n(?:        .*\n)*?        run: \|\n((?:          .*\n|\n)+)", wf)
+              if not m:
+                  sys.exit(f"could not lift the step '{name}' out of plugin-release.yml")
+              open(f"{tmp}/{out}", "w").write("\n".join(l[10:] for l in m.group(1).split("\n")))
+          lift("Assert the macOS binaries are signed arm64 Mach-O", "gate.sh")
+          lift("Assert a noarch bundle holds no native binary", "noarch.sh")
+          floor = re.search(r'^\s*MACOS_MIN_OS_MAX: "([0-9.]+)"', wf, re.M).group(1)
+          open(f"{tmp}/gate.env", "w").write(f"export MACOS_MIN_OS_MAX={floor}\n")
+          PY
+          grep -q 'codesign --verify --strict' "$RUNNER_TEMP/gate.sh"
+
+      - name: unpack it and run the gate
+        working-directory: examples/dice-roller
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/unpacked"; mkdir -p "$RUNNER_TEMP/unpacked"
+          python3 -c 'import sys,glob,zipfile; zipfile.ZipFile(glob.glob("*-macos-arm64.astraplugin")[0]).extractall(sys.argv[1])' "$RUNNER_TEMP/unpacked"
+          . "$RUNNER_TEMP/gate.env"
+          bash -e "$RUNNER_TEMP/gate.sh"
+
+      - name: the gate refuses what it should (it is not a rubber stamp)
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/gate.env"
+          t="$RUNNER_TEMP/t.c"; u="$RUNNER_TEMP/unpacked"
+          printf 'int main(void){return 0;}\n' > "$t"
+          printf 'int f(void){return 1;}\n' > "$RUNNER_TEMP/l.c"
+          refuse() { # name, then a command that fills $u with ONE bad file
+            rm -rf "$u"; mkdir -p "$u"; "$@"
+            if bash -e "$RUNNER_TEMP/gate.sh" >/dev/null 2>&1; then
+              echo "::error::the gate accepted: $REFUSE_WHAT"; exit 1
+            fi
+            echo "refused as it should: $REFUSE_WHAT"
+          }
+          x86() { cc -arch x86_64 -o "$u/b" "$t"; }
+          unsigned() { cc -arch arm64 -o "$u/b" "$t"; codesign --remove-signature "$u/b"; }
+          newos() { cc -arch arm64 -mmacosx-version-min=15.0 -o "$u/b" "$t"; }
+          absdylib() { cc -arch arm64 -dynamiclib -o "$RUNNER_TEMP/libabs.dylib" "$RUNNER_TEMP/l.c"; cc -arch arm64 -o "$u/b" "$t" "$RUNNER_TEMP/libabs.dylib"; }
+          missingrpath() { cc -arch arm64 -dynamiclib -install_name @rpath/libgone.dylib -o "$RUNNER_TEMP/libgone.dylib" "$RUNNER_TEMP/l.c"; cc -arch arm64 -o "$u/b" "$t" "$RUNNER_TEMP/libgone.dylib"; }
+          REFUSE_WHAT="an x86_64 binary";            refuse x86
+          REFUSE_WHAT="an unsigned arm64 binary";    refuse unsigned
+          REFUSE_WHAT="a binary needing macOS 15 (floor $MACOS_MIN_OS_MAX)"; refuse newos
+          REFUSE_WHAT="a binary loading a dylib by absolute path"; refuse absdylib
+          REFUSE_WHAT="a binary loading an @rpath dylib that is not in the bundle"; refuse missingrpath
+
+      - name: the noarch gate refuses a Mach-O
+        run: |
+          set -euo pipefail
+          u="$RUNNER_TEMP/unpacked"; rm -rf "$u"; mkdir -p "$u"
+          printf 'int main(void){return 0;}\n' > "$RUNNER_TEMP/t.c"
+          cc -arch arm64 -o "$u/addon.node" "$RUNNER_TEMP/t.c"
+          if bash -e "$RUNNER_TEMP/noarch.sh" >/dev/null 2>&1; then
+            echo "::error::the noarch gate accepted a Mach-O"; exit 1
+          fi
+
   # ══ SDKs ═══════════════════════════════════════════════════════════════════
 
   sdk-rust:
@@ -1386,7 +2124,7 @@ jobs:
         with:
           version: ${{ env.PROTOC_VERSION }}
           repo-token: ${{ github.token }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: astra-plugin-sdk
           key: sdk-rust-${{ matrix.os }}
@@ -1650,7 +2388,7 @@ jobs:
         with:
           version: ${{ env.PROTOC_VERSION }}
           repo-token: ${{ github.token }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: astra-plugin-sdk
           key: examples-${{ matrix.os }}
@@ -1668,9 +2406,9 @@ jobs:
       # uses WASAPI, so windows-2022 needs nothing installed here.
       - name: "apt: pkg-config libasound2-dev libssl-dev"
         if: matrix.os == 'ubuntu-24.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libssl-dev
+        uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev libssl-dev
 
       # E3 — a committed lockfile that nothing resolves against is not a record
       # of anything.
@@ -1811,12 +2549,12 @@ jobs:
         with:
           python-version: "3.10"
 
-      # Both examples depend on an SDK version that is not published yet
-      # (json-tools asks for ^0.1.1, text-utils for any). Building them against
-      # the registry would test a stale SDK or fail outright, so they are built
-      # against the SDKs in THIS tree — which is also the only way this job can
-      # catch an SDK change that breaks an example. See the same note in
-      # scaffold-roundtrip for the general problem.
+      # Every example here is built against the SDKs in THIS tree, not the
+      # registries. The registries hold the last release (json-tools' bun.lock
+      # takes its SDK from npm), so building against them would test that
+      # release instead of the SDK this change touches; this is the only way
+      # this job can catch an SDK change that breaks an example. See the same
+      # note in scaffold-roundtrip for the general problem.
       - name: pack the in-repo SDKs
         run: |
           set -euo pipefail
@@ -1853,6 +2591,29 @@ jobs:
           bun run test
           echo "ok   json-tools' reference suite passes against the in-repo SDK"
 
+      - name: examples/system-load (TypeScript)
+        working-directory: examples/system-load
+        run: |
+          set -euo pipefail
+          # As json-tools above: `overrides` points the declared range at the
+          # in-repo SDK, in this disposable checkout only.
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            p.overrides = { "astra-plugin-sdk": "file:" + process.env.SDK_TGZ };
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
+          '
+          bun install
+          bunx tsc --noEmit
+          bun run build
+          test -f dist/index.js
+          echo "ok   system-load type-checks and bundles against the in-repo SDK"
+          # The native widget through the SDK's harness (the first set Astra
+          # reads, then a second of real sampling), and the trees for a fixed
+          # reading against the design and Astra's limits.
+          bun run test
+          echo "ok   system-load's suite passes against the in-repo SDK"
+
       - name: examples/text-utils (Python)
         run: |
           set -euo pipefail
@@ -1888,6 +2649,24 @@ jobs:
           python -m pip install --disable-pip-version-check pytest
           (cd examples/text-utils && python -m pytest tests -q)
           echo "ok   text-utils' reference suite passes against the in-repo SDK"
+
+      - name: examples/duckduckgo-search (Python, offline)
+        run: |
+          set -euo pipefail
+          # The parser on hand-written fixtures and the web_search hook through
+          # the SDK's Harness, with the HTTP layer replaced — no request reaches
+          # DuckDuckGo, so this cannot flake on the network or on their markup.
+          (cd examples/duckduckgo-search && python -m pytest tests -q)
+          echo "ok   duckduckgo-search's offline suite passes against the in-repo SDK"
+
+      - name: examples/water-tracker (Python)
+        run: |
+          set -euo pipefail
+          # The native widget through the SDK's Harness: the first set Astra
+          # reads, clicks and wheel turns through the real servicer, and a date
+          # the test moves by hand — no clock, no daemon.
+          (cd examples/water-tracker && python -m pytest tests -q)
+          echo "ok   water-tracker's suite passes against the in-repo SDK"
 
   # ══ THE AUTHOR'S FIRST FIVE MINUTES ════════════════════════════════════════
 
@@ -1971,7 +2750,7 @@ jobs:
         with:
           version: ${{ env.PROTOC_VERSION }}
           repo-token: ${{ github.token }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: astra-plugin-cli
           key: scaffold-${{ matrix.os }}
@@ -2479,7 +3258,7 @@ jobs:
         with:
           version: ${{ env.PROTOC_VERSION }}
           repo-token: ${{ github.token }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: astra-plugin-cli
           key: scaffold-registries
@@ -2554,6 +3333,60 @@ jobs:
               raise SystemExit("\n".join(bad))
           PY
 
+  # C37 — every crate this tree uploads to crates.io publishes, in the order the
+  # releases upload them: astra-plugin-macros, astra-plugin-sdk (release-sdks.yml),
+  # astra-plugin-manifest, astra-plugin-cli (release-cli.yml).
+  #
+  # Nothing on a pull request ever ran `cargo publish`, so the CLI named its
+  # vendored manifest crate by `path` alone from the day it was vendored
+  # (ee0390a, 2026-08-10) through three release tags. `cli-v0.2.1`, `cli-v0.3.0` and `cli-v0.4.0` each released binaries and
+  # then died in release-cli.yml's crates.io job on "all dependencies must have a
+  # version requirement specified" — after the GitHub Release was public, which
+  # is the worst place to learn it. `sdk-rust`'s `cargo package --list` step
+  # could not have seen it: `--list` exits 0 on that manifest.
+  #
+  # So this runs `cargo publish --dry-run` for each crate, as its release does,
+  # with any in-tree dependency the same release uploads first pointed at the
+  # tree's copy (`--config patch.crates-io`); a requirement the tree's version
+  # does not meet still fails, because the patch then goes unused. It asks
+  # crates.io what it already holds, prints the order the missing versions must
+  # go up in, and is red if crates.io's `astra-plugin-manifest` at the vendored
+  # version is not the vendored crate — the release skips a version crates.io
+  # has, so a sync without a bump would ship the older parser. It needs the
+  # network, as `scaffold-from-registries` does.
+  crates-publish:
+    name: crates.io dry run (C37)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: arduino/setup-protoc@v3
+        with:
+          version: ${{ env.PROTOC_VERSION }}
+          repo-token: ${{ github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            astra-plugin-cli
+            astra-plugin-sdk
+            astra-plugin-macros
+            astra-plugin-cli/vendor/astra-plugin-manifest
+          key: crates-publish
+
+      # First the breaks, rebuilt from this tree: 0.4.0's dependency line, a
+      # requirement the vendored version does not meet, the licences swapped, the
+      # CLI ordered before its dependency, a crates.io copy that is not the
+      # vendored bytes — and cargo's own refusal of 0.4.0's line, which needs
+      # the toolchain this job has and `couplings` does not.
+      - name: C37 is red on the cli-v0.4.0 line and on each other break
+        run: python3 tools/test_crates_publish.py
+
+      - name: C37 every crate publishes, in order (cargo publish --dry-run x4)
+        run: python3 tools/check-crates-publish.py
+
   # ══ THE SPECS ══════════════════════════════════════════════════════════════
 
   parity:
@@ -2616,7 +3449,7 @@ jobs:
         with:
           version: ${{ env.PROTOC_VERSION }}
           repo-token: ${{ github.token }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: astra-plugin-cli
           key: docgen
@@ -2711,7 +3544,7 @@ jobs:
           version: ${{ env.PROTOC_VERSION }}
           repo-token: ${{ github.token }}
       - uses: oven-sh/setup-bun@v2
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: astra-plugin-cli
           key: docs
@@ -2785,12 +3618,12 @@ jobs:
   # out loud, because a coverage gap nobody names becomes a coverage gap
   # everybody assumes is filled.
   #
-  # Python and TypeScript are not here either. Their examples need an SDK that
-  # is not published (see scaffold-roundtrip's UNPUBLISHED-SDK note), and a
-  # conformance job that half-installs an SDK reports on the installation
-  # rather than on the plugin. When the SDKs publish, add them: `astra-plugin
-  # test` drives a process and does not care what language wrote it, which is
-  # the whole reason it spawns instead of linking.
+  # Python and TypeScript are not here either. The reason this note gave was
+  # that their SDKs were not published; all three are now (README's
+  # Publication state, which C23b holds to the registries), and nobody has
+  # added them since. `astra-plugin test` drives a process and does not care
+  # what language wrote it, which is the whole reason it spawns instead of
+  # linking.
   conformance:
     name: conformance (R7)
     runs-on: ubuntu-24.04
@@ -2808,7 +3641,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
             astra-plugin-cli
@@ -2892,12 +3725,12 @@ jobs:
           # it never named.
           #
           # The floor is not a count. These three loops already enumerate every
-          # expected report — 4 examples, 9 Rust templates, 9 templates in two
+          # expected report — 5 examples, 11 Rust templates, 11 templates in two
           # more languages — so each one asserts its own, by name, and a loss
           # is reported against the thing that failed to produce it rather than
           # as a total lower than some guess. Same reason `docs/tools/doctest.py`
           # checks its roots individually.
-          for example in dice-roller mock-stt tone-tts companion; do
+          for example in dice-roller mock-stt tone-tts companion focus-timer; do
             echo "::group::astra-plugin test examples/$example"
             "$CLI" test "examples/$example" --report "_conformance/$example.json"
             test -s "_conformance/$example.json" || {
@@ -2907,7 +3740,7 @@ jobs:
             echo "::endgroup::"
           done
 
-      # Every template, scaffolded and driven. `astra-plugin new` offers nine
+      # Every template, scaffolded and driven. `astra-plugin new` offers eleven
       # starting points; a starting point that does not pass the project's own
       # conformance suite is a starting point that teaches the wrong thing on
       # day one. The `[patch.crates-io]` is the unpublished-SDK workaround
@@ -2920,7 +3753,7 @@ jobs:
           SDK="$PWD/astra-plugin-sdk"
           MACROS="$PWD/astra-plugin-macros"
           WORK="$(mktemp -d)"
-          for template in tool tts stt stt-streaming ai-provider ui action-trigger client blank; do
+          for template in tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank native-widget; do
             echo "::group::astra-plugin new --template $template"
             "$CLI" new "t-$template" --lang rust --template "$template" --output "$WORK/$template"
             # printf, not a heredoc: a heredoc terminator inside a YAML block
@@ -2934,7 +3767,7 @@ jobs:
             echo "::endgroup::"
           done
 
-      # The same nine templates in the other two languages. `astra-plugin test`
+      # The same templates in the other two languages. `astra-plugin test`
       # drives a PROCESS and does not care what wrote it, so the only reason
       # this was Rust-only was the unpublished SDKs — and the workaround is the
       # one every other job already uses (a `bun pm pack` tarball behind an
@@ -2958,7 +3791,7 @@ jobs:
           set -euo pipefail
           CLI="$PWD/astra-plugin-cli/target/release/astra-plugin"
           WORK="$(mktemp -d)"
-          for template in tool tts stt stt-streaming ai-provider ui action-trigger client blank; do
+          for template in tool tts stt stt-streaming ai-provider ui desktop-widget action-trigger client blank native-widget; do
             for lang in python typescript; do
               echo "::group::astra-plugin new --lang $lang --template $template"
               proj="$WORK/$lang-$template"
@@ -2996,6 +3829,85 @@ jobs:
           name: conformance-reports
           path: _conformance/
           if-no-files-found: warn
+
+  # ── games-spec ───────────────────────────────────────────────────────────
+  #
+  # spec/games/ is lane S of the game-integrations plan (astra-plugins-ops's
+  # dev/game-integrations-plan-merged.md §3.2) — the specs and goldens every
+  # other lane (the launcher, the daemon, the games catalogue) pins by this
+  # repository's SHA. This job is the spec-side half of canaries K11 and K17:
+  # every goldens validates or fails exactly as testdata/games/vectors.json
+  # records, against spec/games/schemas/*.json, using no dependency beyond
+  # Python's stdlib (tools/schemalite.py, the same "no pip install" rule
+  # spec/limits.yaml and spec/wire.yaml already follow for this reason).
+  #
+  # Three steps, each able to fail on its own:
+  #   1. schemalite.py itself is exercised and its self-check confirms every
+  #      schema file in spec/games/schemas/ uses only the keyword subset it
+  #      implements (tools/test_schemalite.py) -- so an unsupported keyword
+  #      added to a schema fails loudly here, not silently the first time a
+  #      golden happens to reach it.
+  #   2. Every golden in testdata/games/ is checked against vectors.json's
+  #      recorded verdict (tools/check-games-goldens.py).
+  #   3. The checker's own rules are proven non-trivial by mutation
+  #      (tools/test_check_games_goldens.py) -- the same shape C40's
+  #      tools/test_attestation_commands.py uses.
+  games-spec:
+    name: games-spec (K11, K17 -- spec side)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: schemalite self-check (every spec/games/schemas/*.json uses only supported keywords)
+        run: python3 tools/test_schemalite.py -v
+
+      - name: every testdata/games/ golden validates or fails as vectors.json says
+        run: python3 tools/check-games-goldens.py
+
+      - name: the checker's rules are not trivially green (mutation self-test)
+        run: python3 tools/test_check_games_goldens.py -v
+
+  # ── content-spec ─────────────────────────────────────────────────────────
+  #
+  # spec/content/ is lane L0 of minice's content catalogue
+  # (docs/architecture/2026-11-01-content-catalogue.md §10): the contract the
+  # plugins service (L1/L2), the registry signer (L4) and the Astra client (L8)
+  # pin by this repository's SHA. Same shape as games-spec, same "installs
+  # nothing" rule -- Ed25519 and JCS are tools/contentlite.py, stdlib only.
+  #
+  #   1. the schemas are what tools/gen-content-schemas.py writes (they are
+  #      generated: eleven near-identical files kept by hand would drift);
+  #   2. every golden byte is what testdata/content/gen.py writes, and
+  #      SHA256SUMS records it;
+  #   3. every golden is accepted, held or refused, with the code
+  #      testdata/content/vectors.json states by hand, derived from its bytes;
+  #   4. each checker rule is broken in turn and the run must turn red
+  #      (tools/test_check_content_goldens.py).
+  # The schemalite keyword self-check (games-spec, step 1) covers
+  # spec/content/schemas/ too.
+  content-spec:
+    name: content-spec (content catalogue L0)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: spec/content/schemas/ is current (generated)
+        run: python3 tools/gen-content-schemas.py --check
+
+      - name: testdata/content/ is what its generator writes, and SHA256SUMS agrees
+        run: python3 testdata/content/gen.py --check
+
+      - name: every testdata/content/ golden gets the verdict vectors.json states
+        run: python3 tools/check-content-goldens.py
+
+      - name: the checker's rules are not trivially green (mutation self-test)
+        run: python3 tools/test_check_content_goldens.py -v
 
   couplings:
     name: couplings
@@ -3279,7 +4191,9 @@ jobs:
       - name: C14, C20 (in-repo legs) the docs locales, and the listing caps parse and name their sources; proto-upstream compares them
         run: python3 tools/check-locales.py --rules C14,C20
 
-      # C22 and C35 read Astra's `astra-rs/`, and both ask git about it. In
+      # C22 and C35 read Astra's daemon tree — flat at the checkout's own top
+      # since Astra's 2026-10-23 flatten (c703cabb6), under `astra-rs/` on
+      # every ref through v0.2.7 — and both ask git about it. In
       # `proto-upstream` Astra is checked out INSIDE this repository, at
       # `_astra`, and `git -C` searches upward: an `_astra` that lost its `.git`
       # is answered for by this checkout. For C35 that was a label naming the
@@ -3289,8 +4203,10 @@ jobs:
       # `astra-rs/` nested inside another Astra checkout read that checkout's
       # tags and went green (entry 115, both measured on fixtures).
       #
-      # `tools/checkouts.py` is now the one rule both call: the tree must be the
-      # top-level `astra-rs/` of its own checkout. This proves it end to end on
+      # `tools/checkouts.py` is now the one rule both call: the tree must be
+      # the top of its own checkout (flat) or its top-level `astra-rs/`
+      # (nested) — `daemon_checkout_top` tries both, so a ref on either side
+      # of the flatten is held to the same rule. This proves it end to end on
       # fixtures, because the case exists nowhere else — no run of
       # `proto-upstream` has had an `_astra` without its `.git` — and it needs
       # no Astra and no token, so it runs here, on every pull request.
@@ -3312,6 +4228,38 @@ jobs:
       # `checkout_top`'s, so the two spellings cannot drift apart.
       - name: C22, C27, C31, C35 and the manifest-crate check read a tree from another repository through its own checkout, never one that encloses it
         run: python3 tools/test_checkouts.py
+
+      # C26 — the scans that keep the agent key's file the CLI's only HTTP and
+      # only environment reads (tools/test_c26_agent_key.py): `pick(name)` and
+      # `use ureq as h;` each got past the first version of the rule.
+      - name: C26 sees the variable behind `pick(name)` and the client behind an alias
+        run: python3 tools/test_c26_agent_key.py
+
+      # install.sh and install.ps1 against a fixture release on localhost
+      # (tools/test_install.py): the version they pick, and that a checksum
+      # mismatch or a truncated download installs nothing.
+      - name: the one-line installers
+        run: python3 tools/test_install.py
+
+      # The release workflow's `plan` step, run as GitHub runs it
+      # (tools/test_plugin_release_plan.py). Its Python lives in a heredoc in
+      # a YAML `run:` block, so nothing could execute it, and it planned all
+      # three native legs for a Windows-only plugin whatever `[platform] os`
+      # said. The test cuts the heredoc out of plugin-release.yml itself, runs
+      # it on scratch plugins, and holds `publish`'s file-set check to the
+      # same legs, so the two cannot disagree about how many there are.
+      - name: the release plan builds the legs `[platform] os` names, and publish accepts exactly those
+        run: python3 tools/test_plugin_release_plan.py
+
+      # The same decision, written a second time. `astra-plugin init-ci` writes
+      # a workflow the author owns by default (astra-plugin-cli/resources/
+      # init-ci/author-owned.yml), and its `plan` step picks the builds a tag
+      # starts exactly as the one above does. Two files that must agree: this
+      # runs the second's heredoc the way GitHub does, then gives both the same
+      # plugins and compares the legs and file names, and holds every action pin
+      # in the new file to the commit plugin-release.yml pins it at.
+      - name: the author-owned workflow plans the legs the reusable one does
+        run: python3 tools/test_init_ci_author_owned.py
 
       # C24 — every documented `plugin-release/v1` SHA is that tag's commit.
       #
@@ -3341,26 +4289,45 @@ jobs:
       - name: C24 the documented workflow pin is the tag's commit
         run: python3 tools/check-registry-mirrors.py --rules C24
 
-      # C25 — no workflow here calls the plugins service.
+      # C25 — the plugins service is called from one place: the reusable
+      # workflow's `notify` job, exactly as contract ID-32 publishes
+      # `author.wake`.
       #
-      # There is no bug behind this one yet, and that is the reason to write
-      # it now. The contract records the author audience, `author.wake`'s path
-      # and its body, so a generated workflow may legally call the service —
-      # and a call added to the template `astra-plugin init-ci` writes is not
-      # a line in this repository, it is a line compiled into every author's
-      # repository, kept working for twelve months after the first CLI release
-      # that stops emitting that template (ID-73), inside a job holding
-      # `contents: write`, `id-token: write` and `attestations: write`. The
-      # notify job is deferred (DEC-3), so at launch there is no call at all,
-      # and FLOW-56 — no service answer, refusal or outage may fail an
-      # author's release run — holds by construction rather than by care.
+      # Until contract 5.8.0 this step said "no workflow here calls the
+      # plugins service", because DEC-3 deferred the notify job. The owner
+      # approved it on 2026-10-17 (OD-29) and ID-72 now permits that one call
+      # from `plugin-release.yml`. The generated caller `astra-plugin init-ci`
+      # writes still names nothing of the service: a line there is compiled
+      # into every author's repository and kept working for twelve months
+      # after the first CLI release that stops emitting it (ID-73), whereas
+      # `notify` reaches an author only through a commit the root ceremony
+      # lists in trust.json, and the next such commit can take it out.
       #
-      # This step is therefore a check on a promise, not a bug: the promise is
-      # only worth anything while something fails when it stops being true.
-      # `rule_C25`'s docstring is what a commit that adds a call must do, and
-      # it is written where the person deleting a clause will read it.
-      - name: C25 no workflow here calls the plugins service
+      # The rule holds the WHOLE job: a closed set of job and step keys,
+      # `needs: publish`, `id-token: write` and nothing else, no action used,
+      # `continue-on-error` on the job and the step, a time bound, an `if:`
+      # equal to exactly the six public/non-fork/tag-push/opt-out clauses
+      # ANDed, one step with exactly ID-32's two env values and body, no
+      # `${{ }}` outside the `if:`, and no other job but `publish` able to
+      # mint an OIDC token (FLOW-54, FLOW-55, FLOW-56).
+      - name: C25 the plugins service is called only from `notify`, as ID-32 publishes it
         run: python3 tools/check-registry-mirrors.py --rules C25
+
+      # FLOW-56 — no service answer, refusal or outage may fail an author's
+      # release run. A rule that reads the YAML cannot show that; this runs
+      # the `notify` job's own script under bash against a local stand-in for
+      # GitHub's token endpoint and the service: every refusal, stated waits,
+      # a broken body, redirects from either endpoint, a server that never
+      # answers, an unreachable port, a job without `id-token`, and a runner
+      # without python3 — all green, one POST and never a retry (ID-72), no
+      # header beyond the wake's own (FLOW-55), the token printed only inside
+      # its mask, and a refusal's message never. Its second class turns each
+      # break of the job's shape into a red C25 — a second step, an env key,
+      # an expression, an `||` or a dropped clause in the `if:` — so the two
+      # halves cannot drift apart. One case waits out the script's 10-second
+      # request timeout, deliberately.
+      - name: FLOW-56 the wake never fails a release, against every answer
+        run: python3 tools/test_author_wake.py
 
       # C26 — the CLI holds no credential and calls no service.
       #
@@ -3378,6 +4345,11 @@ jobs:
       # lockfile is also the stricter reading — it cannot exclude dev- and
       # build-dependencies, and an HTTP client vendored for a test fixture is
       # still one somebody will reach for.
+      #
+      # Amended for the agent key (contract ID-78): with a key the user hands
+      # it, and only then, the CLI exchanges it at minice-id and makes one
+      # mint or one submission. The rule now holds that to one client (ureq,
+      # rustls), one file (src/agent_key.rs), one variable (ASTRA_AGENT_KEY).
       - name: C26 the CLI holds no credential and calls no service
         run: python3 tools/check-registry-mirrors.py --rules C26
 
@@ -3418,6 +4390,31 @@ jobs:
       # checkout. `proto-upstream` compares the entry at the pin and at head.
       - name: C28 (in-repo and docs legs) the panel page parses, names its source, and every docs literal carries its parameters; proto-upstream compares it
         run: python3 tools/check-registry-mirrors.py --rules C28
+
+      # C29 — the author docs carry a keyed row for every live `B_*` code and
+      # submission state in `spec/submission-tokens.yaml`, the token file's
+      # public vocabulary; proto-upstream compares the spec with the token file.
+      # C30 — from the cutover no page, template, README or CLI source sends an
+      # author to the registry's issue channel, and each ROLL-47 promise the
+      # cutover set makes false is gone (read at its pre-fix commit too, which
+      # is why this job keeps `fetch-depth: 0`). What is armed, exempted and
+      # promised is `tools/check-registry-mirrors.c30.yaml`.
+      - name: C29, C30 the submission vocabulary is in the docs, and no door leads to the issue channel
+        run: python3 tools/check-registry-mirrors.py --rules C29,C30
+
+      # C33 — the generated-workflow template list (registry plan AP-24;
+      # contract ID-73). `init-ci` writes a caller into the author's repository
+      # and whatever it calls stays compiled there, so every template version
+      # is listed, with the releases that write it and the one that stopped;
+      # nothing it compiles may be retired until 12 months after that stop.
+      # Here: the in-repo legs, which read every `cli-v` tag's init_ci.rs — this
+      # job's `fetch-depth: 0` is what brings the tags — and the fixture suite
+      # that builds each break the list has never held. proto-upstream compares
+      # the list with the token file at the pin and at head, and runs ID-73.
+      - name: C33 (in-repo legs) the template init-ci writes is listed, and every cli-v release writes the template the list says
+        run: python3 tools/check-registry-mirrors.py --rules C33
+      - name: C33 is red on a bumped constant, a missing release, a stop before its tag, an early retirement and a retired value still compiled
+        run: python3 tools/test_init_ci_templates.py
 
       # C31 — the binding-line corpus is still astra-registry's corpus.
       #
@@ -3497,10 +4494,75 @@ jobs:
       # in `scaffold-from-registries`, which already depends on them; this is
       # the tree half (the docs' restated scaffold pins, which had said
       # `^0.5.0` for two releases), and the fixture suite that rebuilds 151.
+      # Since 2026-10-04 the tree half also holds the three package READMEs —
+      # the pages crates.io, PyPI and npm show — to the scaffold's pins, and
+      # every "X on <registry>" / "published at X" / "not published" sentence
+      # in AGENTS.md, CONTRIBUTING.md, the package READMEs and the English SDK
+      # and troubleshooting pages to README's Published cells: on the day
+      # 0.7.2 / 0.6.2 / 0.7.1 shipped, all of those still described 0.5 and 0.6.
+      # Since 2026-10-05 it also holds every link labelled with a release tag to
+      # open that release: README's "Release [`cli-v0.2.1`][rel]" opened
+      # cli-v0.3.0, and nothing read the label and its `[rel]:` line together.
       - name: C23b (tree legs) the docs restate the scaffold's pins and README's Published cells
         run: python3 tools/check-publication-state.py --tree-only
       - name: C23b the check is red on entry 151's tree and green on this one
         run: python3 tools/test_publication_state.py
+
+      # C39 — what a release says the protocol gained is what it gained. Rust
+      # 0.7.2's CHANGELOG said "37 fields … and 13 new messages", counted on
+      # 2026-09-23 (431b969). Four slices later the numbers were 49 and 25,
+      # and the same 37 sat in docs/*/versioning.md in seven languages as the
+      # worked example of why a new field ships in a patch. Nothing compared
+      # either sentence with the proto. This parses proto/plugin.proto at the
+      # tag a sentence names (this job's `fetch-depth: 0` brings the tags) and
+      # in this tree. The suite holds the parser to protoc's numbers at every
+      # slice since sdk-v0.7.1, and builds the stale 37 to watch it fail.
+      - name: C39 the CHANGELOGs and versioning.md count what the protocol gained
+        run: python3 tools/check-protocol-counts.py
+      - name: C39 is red on the stale 37, a missing sentence, an unmentioned retype and a count nobody can measure
+        run: python3 tools/test_protocol_counts.py
+
+      # C40 — every `gh attestation verify` this tree teaches names the
+      # workflow that signed the file.
+      #
+      # plugin-release.yml writes release notes into every author's GitHub
+      # Release, and they printed a verify command with `--repo` and nothing
+      # else. An author's release.yml only CALLS that shared workflow, so the
+      # certificate's signer is mihailinl/AstraPlugins' plugin-release.yml, and
+      # `gh`, matching the signer against `--repo`, fails a good file: exit 1,
+      # `Error: verifying with issuer "sigstore.dev"`, no reason given. Found on
+      # 2026-10-05 by running the printed command against a real canary release
+      # (astra-registry-canary, run 37327594012). The same command sat in the
+      # README and in two pages in seven languages. The registry bot always
+      # passed the flag, and an ops survey had measured the failure two weeks
+      # earlier; nothing held the pages to it.
+      #
+      # The first step reads every text file in the tree, and needs nothing. The
+      # second rebuilds the bug: the notes text at the commit that shipped it,
+      # and each near miss that fails a good file just as silently (the wrong
+      # case, a ref, `--signer-repo`, `${GITHUB_REPOSITORY}`). The third RUNS
+      # each release workflow's own taught command against that workflow's
+      # newest real release, because a check that the flag is present cannot
+      # tell whether its value is right. It reaches the network on purpose, as
+      # C24 does, and fails rather than skips when it cannot. It verifies with
+      # the release's own `--bundle`: the API lookup needs `attestations: read`,
+      # and this job cannot ask for it, since release-sdks.yml calls ci.yml with
+      # `contents: read` and a called job asking for more fails that release.
+      - name: C40 every `gh attestation verify` this tree teaches names its signer workflow
+        run: python3 tools/check-attestation-commands.py
+      - name: C40 is red on the notes every author got, and on each near miss
+        run: python3 tools/test_attestation_commands.py
+      - name: C40 (live) each release workflow's taught command passes on its newest real release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/check-attestation-commands.py --live
+
+      # C41 — an example plugin's page fits into what the catalogue keeps of it.
+      # telegram-client 0.6.2's notice about a leaked token stood past the cut.
+      - name: C41 no example's README is longer than the catalogue keeps
+        run: python3 tools/check-example-pages.py
+      - name: C41 is red one byte over, on a moved limit and on an empty tree
+        run: python3 tools/test_example_pages.py
 
       - name: C2-C11 the couplings nothing else checks
         run: |
@@ -3607,7 +4669,29 @@ jobs:
                 "defined in Astra's astra-plugin-manifest crate and vendored here; if it moved, "
                 "re-point this check and tools/check-manifest-crate.sh's IDENTICAL list together.")
           vocab = set(re.findall(r'"([a-z_]+)"', m.group(1))) if m else set()
-          check(len(vocab) == 10, f"C5 the CLI knows {len(vocab)} capabilities", repr(sorted(vocab)))
+          # NAMED, not counted. Growth must be deliberate, and so must a rename:
+          # this check used to be `len(vocab) == 10`, which is green over `stt`
+          # respelt `sst` in the vendored file — and on a fork PR, which has no
+          # Astra checkout and so no check-manifest-crate.sh, this line is the
+          # only thing in CI looking at the vocabulary at all. It went red the
+          # day `wakeword` arrived (Astra 5cd994cc, AstraPlugins 05b4c28,
+          # 2026-09-30) and printed `the CLI knows 11 capabilities` as the name
+          # of a FAILURE, which read as a pass and said nothing about which key
+          # was new. The difference is now the message.
+          #
+          # Adding a key is recipe R4 (astra-plugins-ops dev/change-recipes.md):
+          # Astra's crate first, re-vendor, then this set — and astra-registry's
+          # `schema/version-v1.json` capability enum and `KNOWN_AUTHORITY`, or
+          # the catalogue refuses every listing that declares it.
+          CAPABILITIES = {
+              "tools", "tts", "stt", "wakeword", "ai_provider", "web_search",
+              "image_provider", "music_provider", "client", "actions", "triggers",
+              "ui_contributions", "event_handlers", "dom_access", "native_widgets",
+          }
+          check(vocab == CAPABILITIES,
+                f"C5 the CLI knows exactly the {len(CAPABILITIES)} capabilities this check names",
+                f"vendored but not named here: {sorted(vocab - CAPABILITIES)}; "
+                f"named here but not vendored: {sorted(CAPABILITIES - vocab)}")
 
           # The glob is seeded by the examples directory, so the directory IS
           # the enumeration — use it, instead of trusting the glob to have
@@ -3841,13 +4925,55 @@ jobs:
           # produces, and testdata/bundles/SHA256SUMS pins the bytes that all
           # three repositories share. The exemption is a path prefix, so an
           # `.astraplugin` committed anywhere else is still caught.
+          #
+          # testdata/zip-cloaking/*.zip is the second exception, for the same
+          # reason: hand-built hostile archives that every reader of an
+          # installable archive (this CLI, the registry bot, the games
+          # catalogue, minice's content ingest, the daemon) pins by the sha256
+          # in that directory's SHA256SUMS. C10b below is what keeps them
+          # honest: the committed generators must reproduce exactly those bytes.
           VECTORS = "testdata/bundles/"
+          CLOAKING = "testdata/zip-cloaking/"
+          # testdata/games/content/ is the third: hostile and accepted GI
+          # releases whose archives (a renamed bundle, jars) are the input
+          # under test. testdata/games/content/vrm/gen.py writes every one of
+          # them, and test_check_games_goldens runs its --check, so a hand
+          # edit or a stale archive is red in games-spec.
+          GAMES_CONTENT = "testdata/games/content/"
           artifacts = [f for f in tracked
                        if not (f.startswith(VECTORS) and f.endswith(".astraplugin"))
+                       and not (f.startswith(CLOAKING) and f.endswith(".zip"))
+                       and not (f.startswith(GAMES_CONTENT) and f.endswith(".zip"))
                        and (re.search(r"(^|/)(target|node_modules|__pycache__)/", f)
                             or f.endswith((".exe", ".pyc", ".astraplugin", ".zip",
                                            ".crate", ".tgz")))]
           check(not artifacts, "C10 no build artifacts are tracked", repr(artifacts))
+
+          # ── C10b  the zip-cloaking vectors are what their generators make ──
+          # Run each generator in an empty directory and compare every archive
+          # it writes that SHA256SUMS names with both the committed bytes and
+          # the pinned digest. An archive edited by hand, a generator edited
+          # without regenerating, or a SHA256SUMS that drifted from either all
+          # fail here instead of in five other repositories' copies.
+          import hashlib, shutil, tempfile
+          cloak = pathlib.Path(CLOAKING)
+          pinned = dict(reversed(l.split()) for l in (cloak / "SHA256SUMS").read_text().splitlines() if l.strip())
+          committed = sorted(f[len(CLOAKING):] for f in tracked if f.startswith(CLOAKING) and f.endswith(".zip"))
+          check(sorted(pinned) == committed, "C10b SHA256SUMS names exactly the committed zip-cloaking archives",
+                f"pinned {sorted(pinned)}, committed {committed}")
+          made = {}
+          for gen in sorted(cloak.glob("gen*.py")):
+              with tempfile.TemporaryDirectory() as tmp:
+                  shutil.copy(gen, tmp)
+                  subprocess.run([sys.executable, gen.name], cwd=tmp, check=True)
+                  for out in pathlib.Path(tmp).glob("*.zip"):
+                      made[out.name] = out.read_bytes()
+          for name in committed:
+              body = (cloak / name).read_bytes()
+              digest = hashlib.sha256(body).hexdigest()
+              check(digest == pinned.get(name), f"C10b {name} matches its SHA256SUMS pin", f"{digest} vs {pinned.get(name)}")
+              check(made.get(name) == body, f"C10b {name} is what its committed generator writes",
+                    "not written by any gen*.py" if name not in made else "the generator writes different bytes")
 
           # ── C11  the CLI's SDK pins accept the SDKs in this tree ───────────
           # A scaffold resolves its pin against a REGISTRY, so the pin must name
@@ -4003,6 +5129,8 @@ jobs:
     name: ci
     if: always()
     needs:
+      - ui-kit-contract
+      - ui-kit-scaffolds
       - proto-vendored
       - proto-upstream
       - sdk-rust
@@ -4012,11 +5140,16 @@ jobs:
       - examples-node-python
       - scaffold-roundtrip
       - scaffold-from-registries
+      - crates-publish
       - parity
       - docgen
       - docs
       - conformance
+      - games-spec
+      - content-spec
       - couplings
+      - release-tooling-pin
+      - macos-release-leg
     runs-on: ubuntu-24.04
     steps:
       - name: every job succeeded

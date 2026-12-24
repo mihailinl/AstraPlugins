@@ -75,6 +75,7 @@ async fn roll(harness: &WireHarness, cause: Option<&str>) {
         tool_name: "roll_dice".into(),
         arguments_json: "{}".into(),
         invocation: None,
+        attachments: Vec::new(),
     });
     if let Some(cause) = cause {
         request
@@ -187,6 +188,11 @@ async fn a_host_written_before_leases_existed_still_compiles_and_fires() {
         ) -> anyhow::Result<astra_plugin_sdk::proto::PluginDaemonInfoResponse> {
             Ok(Default::default())
         }
+        async fn get_ai_settings(
+            &self,
+        ) -> anyhow::Result<astra_plugin_sdk::proto::PluginAiSettings> {
+            Ok(Default::default())
+        }
         async fn set_variable(&self, _: &str, _: &str, _: &str) -> anyhow::Result<()> {
             Ok(())
         }
@@ -273,6 +279,7 @@ async fn a_lease_and_an_invocation_on_one_call_are_read_back_independently() {
         invocation: Some(astra_plugin_sdk::proto::PluginInvocation {
             conversation_id: "conv-7".into(),
         }),
+        attachments: Vec::new(),
     });
     request
         .metadata_mut()
@@ -323,4 +330,385 @@ async fn an_empty_conversation_id_is_no_conversation_at_all() {
         [None, None],
         "an empty invocation and an absent one are the same answer"
     );
+}
+
+// ── speech and identity, from inside a leased call ──────────────────────────
+//
+// `Speak`, `StopSpeaking` and `GetUserIdentity` are DEFAULTED `Host` methods,
+// and the host a handler holds is the scoped one (`CausalHost`) wrapping the
+// real client. A wrapper that forgot one would compile, and the handler would
+// get "this Host does not implement Speak" while the client underneath speaks
+// perfectly well — so these run the whole chain: leased `CallTool`, scoped
+// context, wrapper, client, session token, mock daemon.
+
+use astra_plugin_sdk::proto::{PluginErrorCode, PluginSpeechOutcome};
+
+/// `announce` says its argument string and reports what Astra answered and
+/// who is using it; `hush` stops its own speech.
+struct Announcer;
+
+#[async_trait::async_trait]
+impl PluginCapability for Announcer {
+    type Config = NoConfig;
+
+    async fn list_tools(&self) -> Vec<ToolDef> {
+        vec![
+            ToolDef::new("announce", "Say something aloud"),
+            ToolDef::new("hush", "Stop saying it"),
+        ]
+    }
+
+    async fn call_tool(
+        &self,
+        ctx: &PluginContext,
+        name: &str,
+        args: &str,
+    ) -> Result<String, ToolError> {
+        if name == "hush" {
+            ctx.host().stop_speaking().await?;
+            return Ok("hushed".into());
+        }
+        let said = ctx.host().speak(args).await?;
+        let who = ctx.host().get_user_identity().await?;
+        let outcome = match said.outcome() {
+            PluginSpeechOutcome::Spoken => "spoken",
+            PluginSpeechOutcome::Stopped => "stopped",
+            PluginSpeechOutcome::NotSpoken => "not_spoken",
+            _ => "unspecified",
+        };
+        let why = said.error.unwrap_or_default();
+        let rate_limited = why.code() == PluginErrorCode::PluginErrorRateLimited;
+        Ok(format!(
+            "{outcome}|rate_limited={rate_limited}|wait={}|{}|{}|{}",
+            why.retry_after_ms, who.install_id, who.authorized, who.account_id
+        ))
+    }
+}
+
+async fn announce(harness: &WireHarness, tool: &str, text: &str) -> astra_plugin_sdk::proto::PluginCallToolResponse {
+    let mut request = harness.request(astra_plugin_sdk::proto::PluginCallToolRequest {
+        tool_name: tool.into(),
+        arguments_json: text.into(),
+        invocation: None,
+        attachments: Vec::new(),
+    });
+    request
+        .metadata_mut()
+        .insert(X_ASTRA_CAUSE, "lease-speak".parse().unwrap());
+    harness
+        .client()
+        .call_tool(request)
+        .await
+        .expect("CallTool answered")
+        .into_inner()
+}
+
+/// The words reach the daemon through the scoped host, with the session
+/// token, and the identity round-trips field for field. Speaking is not a
+/// fire, so nothing about it spends or carries the lease.
+#[tokio::test]
+async fn speech_and_identity_from_a_leased_call_reach_the_daemon() {
+    let harness = WireHarness::start(Announcer).await.unwrap();
+
+    let resp = announce(&harness, "announce", "The kettle has boiled.").await;
+    assert!(resp.success, "{}", resp.error);
+    assert_eq!(
+        resp.result,
+        "spoken|rate_limited=false|wait=0|mock-install-pseudonym|true|mock-account-pseudonym"
+    );
+    assert_eq!(harness.daemon().spoken(), vec!["The kettle has boiled.".to_string()]);
+    assert!(
+        harness.daemon().unauthenticated_calls().is_empty(),
+        "a host call went out without the session token: {:?}",
+        harness.daemon().unauthenticated_calls()
+    );
+    assert!(harness.fired_triggers().is_empty());
+}
+
+/// `NotSpoken` is an ANSWER, not an error: the handler gets the outcome and
+/// the daemon's `PluginError` — the code and the wait — and decides.
+#[tokio::test]
+async fn a_not_spoken_answer_reaches_the_handler_with_its_code_and_wait() {
+    let harness = WireHarness::start(Announcer).await.unwrap();
+    harness
+        .daemon()
+        .set_speak_response(astra_plugin_sdk::proto::PluginSpeakResponse {
+            outcome: PluginSpeechOutcome::NotSpoken as i32,
+            error: Some(astra_plugin_sdk::proto::PluginError {
+                code: PluginErrorCode::PluginErrorRateLimited as i32,
+                message: "this plugin has used its speaking time".into(),
+                retry_after_ms: 1500,
+                ..Default::default()
+            }),
+        });
+    harness.daemon().set_user_identity(astra_plugin_sdk::proto::PluginUserIdentity {
+        install_id: "install-x".into(),
+        signed_in: true,
+        authorized: false,
+        account_id: String::new(),
+    });
+
+    let resp = announce(&harness, "announce", "Again.").await;
+    assert!(resp.success, "{}", resp.error);
+    assert_eq!(resp.result, "not_spoken|rate_limited=true|wait=1500|install-x|false|");
+    // What the plugin asked to say is still on the record.
+    assert_eq!(harness.daemon().spoken(), vec!["Again.".to_string()]);
+}
+
+/// `speak` gates both rpcs, as it does in the daemon: revoke it and Speak and
+/// StopSpeaking are both refused, as `Unauthorized`, which a handler's `?`
+/// passes on with its kind intact.
+#[tokio::test]
+async fn without_the_speak_grant_neither_speak_nor_stop_speaking_is_allowed() {
+    let harness = WireHarness::start(Announcer).await.unwrap();
+    harness.daemon().revoke("speak");
+
+    for tool in ["announce", "hush"] {
+        let resp = announce(&harness, tool, "x").await;
+        assert!(!resp.success, "{tool} must be refused without `speak`");
+        assert_eq!(
+            resp.error_detail.expect("a coded refusal").code(),
+            PluginErrorCode::PluginErrorUnauthorized,
+            "{tool}"
+        );
+    }
+    assert!(harness.daemon().spoken().is_empty());
+}
+
+// ── a settings request, from inside a leased call ───────────────────────────
+//
+// `RequestSettingsChange` is a DEFAULTED `Host` method like `Speak`, so the
+// same whole chain runs for it: leased `CallTool`, scoped context, wrapper,
+// client, session token, mock daemon.
+
+use astra_plugin_sdk::proto::{PluginSettingChange, PluginSettingsChangeOutcome};
+
+/// `tune` asks for `ai.model` = its argument string and reports what Astra
+/// answered: `outcome|code|refused_path|retry_after_ms`.
+struct Tuner;
+
+#[async_trait::async_trait]
+impl PluginCapability for Tuner {
+    type Config = NoConfig;
+
+    async fn list_tools(&self) -> Vec<ToolDef> {
+        vec![ToolDef::new("tune", "Ask for a model")]
+    }
+
+    async fn call_tool(
+        &self,
+        ctx: &PluginContext,
+        _name: &str,
+        args: &str,
+    ) -> Result<String, ToolError> {
+        let asked = ctx
+            .host()
+            .request_settings_change(
+                &[PluginSettingChange::new("ai.model", args)],
+                "tuned for this model",
+            )
+            .await?;
+        let outcome = match asked.outcome() {
+            PluginSettingsChangeOutcome::Applied => "applied",
+            PluginSettingsChangeOutcome::Unchanged => "unchanged",
+            PluginSettingsChangeOutcome::Declined => "declined",
+            PluginSettingsChangeOutcome::TimedOut => "timed_out",
+            PluginSettingsChangeOutcome::Refused => "refused",
+            _ => "unspecified",
+        };
+        let wait = asked.error.map(|e| e.retry_after_ms).unwrap_or_default();
+        Ok(format!(
+            "{outcome}|{}|{}|{wait}",
+            asked.code, asked.refused_path
+        ))
+    }
+}
+
+/// The request reaches the daemon through the scoped host, with the session
+/// token, exactly as written — the value as JSON, the reason whole. Asking is
+/// not a fire, so nothing about it spends or carries the lease.
+#[tokio::test]
+async fn a_settings_request_from_a_leased_call_reaches_the_daemon() {
+    let harness = WireHarness::start(Tuner).await.unwrap();
+
+    let resp = announce(&harness, "tune", "gpt-4.1").await;
+    assert!(resp.success, "{}", resp.error);
+    assert_eq!(resp.result, "applied|||0");
+    let asked = harness.daemon().settings_change_requests();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        asked[0].changes,
+        vec![PluginSettingChange::new("ai.model", "gpt-4.1")]
+    );
+    assert_eq!(asked[0].changes[0].value_json, r#""gpt-4.1""#);
+    assert_eq!(asked[0].reason, "tuned for this model");
+    assert!(harness.daemon().unauthenticated_calls().is_empty());
+    assert!(harness.fired_triggers().is_empty());
+}
+
+/// `Refused` is an ANSWER, not an error: the handler gets the code word, the
+/// setting it is about and the wait, and decides.
+#[tokio::test]
+async fn a_refused_settings_request_reaches_the_handler_with_its_code_path_and_wait() {
+    let harness = WireHarness::start(Tuner).await.unwrap();
+    harness.daemon().set_settings_change_response(
+        astra_plugin_sdk::proto::PluginSettingsChangeResponse {
+            outcome: PluginSettingsChangeOutcome::Refused as i32,
+            refused_path: "ai.model".into(),
+            code: "rate_limited".into(),
+            error: Some(astra_plugin_sdk::proto::PluginError {
+                code: PluginErrorCode::PluginErrorRateLimited as i32,
+                message: "this plugin asked too often".into(),
+                retry_after_ms: 90_000,
+                ..Default::default()
+            }),
+        },
+    );
+
+    let resp = announce(&harness, "tune", "gpt-4.1").await;
+    assert!(resp.success, "{}", resp.error);
+    assert_eq!(resp.result, "refused|rate_limited|ai.model|90000");
+    // What the plugin asked for is still on the record.
+    assert_eq!(harness.daemon().settings_change_requests().len(), 1);
+}
+
+/// Without the grant the request is refused at the gate, as `Unauthorized`,
+/// which a handler's `?` passes on with its kind intact — and nothing reaches
+/// the card.
+#[tokio::test]
+async fn without_the_grant_a_settings_request_is_refused_at_the_gate() {
+    let harness = WireHarness::start(Tuner).await.unwrap();
+    harness.daemon().revoke("request_settings_change");
+
+    let resp = announce(&harness, "tune", "gpt-4.1").await;
+    assert!(!resp.success);
+    assert_eq!(
+        resp.error_detail.expect("a coded refusal").code(),
+        PluginErrorCode::PluginErrorUnauthorized
+    );
+    assert!(harness.daemon().settings_change_requests().is_empty());
+}
+
+// ── a command offer, from inside a leased call ──────────────────────────────
+//
+// `ProposeCommand` is a DEFAULTED `Host` method like `RequestSettingsChange`,
+// so the same whole chain runs for it: leased `CallTool`, scoped context,
+// wrapper, client, session token, mock daemon.
+
+use astra_plugin_sdk::proto::PluginProposeCommandOutcome;
+
+/// `offer` offers the first command of the `.astra` file in its arguments
+/// under the key `morning` and reports what Astra answered:
+/// `outcome|enabled|code|retry_after_ms`.
+struct Offerer;
+
+#[async_trait::async_trait]
+impl PluginCapability for Offerer {
+    type Config = NoConfig;
+
+    async fn list_tools(&self) -> Vec<ToolDef> {
+        vec![ToolDef::new("offer", "Offer a command")]
+    }
+
+    async fn call_tool(
+        &self,
+        ctx: &PluginContext,
+        _name: &str,
+        args: &str,
+    ) -> Result<String, ToolError> {
+        let commands = astra_plugin_sdk::commands_from_astra_file(args)?;
+        let command = serde_json::to_string(&commands[0])?;
+        let offered = ctx
+            .host()
+            .propose_command("morning", &command, "reads you the news")
+            .await?;
+        let outcome = match offered.outcome() {
+            PluginProposeCommandOutcome::Saved => "saved",
+            PluginProposeCommandOutcome::Unchanged => "unchanged",
+            PluginProposeCommandOutcome::Declined => "declined",
+            PluginProposeCommandOutcome::TimedOut => "timed_out",
+            PluginProposeCommandOutcome::Refused => "refused",
+            _ => "unspecified",
+        };
+        let wait = offered.error.map(|e| e.retry_after_ms).unwrap_or_default();
+        Ok(format!(
+            "{outcome}|{}|{}|{wait}",
+            offered.enabled, offered.code
+        ))
+    }
+}
+
+const MORNING_FILE: &str = r#"{"format":"astra-commands","version":1,"commands":[
+    {"name":"Good morning","triggers":[{"type":"text","phrases":["good morning"]}],
+     "actions":[],"enabled":true,"source_id":"6f1c2a9e"}]}"#;
+
+/// The offer reaches the daemon through the scoped host, with the session
+/// token, exactly as the plugin built it — the file's local members gone, the
+/// rest whole. Offering is not a fire, so nothing about it spends or carries
+/// the lease.
+#[tokio::test]
+async fn a_command_offer_from_a_leased_call_reaches_the_daemon() {
+    let harness = WireHarness::start(Offerer).await.unwrap();
+
+    let resp = announce(&harness, "offer", MORNING_FILE).await;
+    assert!(resp.success, "{}", resp.error);
+    assert_eq!(resp.result, "saved|true||0");
+    let offered = harness.daemon().command_offers();
+    assert_eq!(offered.len(), 1);
+    assert_eq!(offered[0].key, "morning");
+    assert_eq!(offered[0].reason, "reads you the news");
+    let sent: serde_json::Value = serde_json::from_str(&offered[0].command_json).unwrap();
+    assert_eq!(
+        sent,
+        serde_json::json!({
+            "name": "Good morning",
+            "triggers": [{"type": "text", "phrases": ["good morning"]}],
+            "actions": [],
+        })
+    );
+    assert!(harness.daemon().unauthenticated_calls().is_empty());
+    assert!(harness.fired_triggers().is_empty());
+}
+
+/// `Refused` is an ANSWER, not an error: the handler gets the code word and
+/// the wait, and decides.
+#[tokio::test]
+async fn a_refused_command_offer_reaches_the_handler_with_its_code_and_wait() {
+    let harness = WireHarness::start(Offerer).await.unwrap();
+    harness.daemon().set_command_offer_response(
+        astra_plugin_sdk::proto::PluginProposeCommandResponse {
+            outcome: PluginProposeCommandOutcome::Refused as i32,
+            code: "rate_limited".into(),
+            error: Some(astra_plugin_sdk::proto::PluginError {
+                code: PluginErrorCode::PluginErrorRateLimited as i32,
+                message: "too many command offers".into(),
+                retry_after_ms: 120_000,
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    );
+
+    let resp = announce(&harness, "offer", MORNING_FILE).await;
+    assert!(resp.success, "{}", resp.error);
+    assert_eq!(resp.result, "refused|false|rate_limited|120000");
+    // What the plugin offered is still on the record.
+    assert_eq!(harness.daemon().command_offers().len(), 1);
+}
+
+/// Without the grant the offer is refused at the gate, as `Unauthorized`,
+/// which a handler's `?` passes on with its kind intact — and nothing reaches
+/// the card.
+#[tokio::test]
+async fn without_the_grant_a_command_offer_is_refused_at_the_gate() {
+    let harness = WireHarness::start(Offerer).await.unwrap();
+    harness.daemon().revoke("propose_command");
+
+    let resp = announce(&harness, "offer", MORNING_FILE).await;
+    assert!(!resp.success);
+    assert_eq!(
+        resp.error_detail.expect("a coded refusal").code(),
+        PluginErrorCode::PluginErrorUnauthorized
+    );
+    assert!(harness.daemon().command_offers().is_empty());
 }

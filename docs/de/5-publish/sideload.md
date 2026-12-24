@@ -9,10 +9,8 @@
 > expliziten Opt-in, und dieses Opt-in senkt die Hürde für **jedes**
 > Plugin auf der Maschine, nicht nur für deines.
 >
-> Nutzer installieren aus Astra heraus. Autoren veröffentlichen mit
-> [`init-ci` und einem Tag](release-with-ci.md) und werden dann
-> [einmal gelistet](get-listed.md) —
-> [der ganze Weg ist eine Seite](../publishing.md).
+> Nutzer installieren aus Astra heraus. Zum Veröffentlichen siehe
+> [Ein Plugin veröffentlichen](../publishing.md).
 >
 > Jemandem zu sagen, er solle dein Repository klonen und sideloaden, ist
 > kein Veröffentlichen. Es bittet ihn, unsignierten Code als er selbst
@@ -99,7 +97,7 @@ maschinenlesbaren Hälften dessen, was es tut.
 | **Signatur** | keine. Nichts bürgt für den Code |
 | **Rechte** | dein volles Benutzerkonto. Es gibt keine Sandbox — [Phase 7 existiert nicht](../1-orientation/security.md) |
 | **Auswirkungsradius des Schalters** | `allow_unsigned_plugins` gilt für jedes Plugin auf der Maschine, einschließlich unsignierter Dateien, die du später importierst |
-| **Auto-Start** | **nie.** Der Entwicklermodus ist zur Ladezeit erforderlich, und ein Neustart lässt ein sideload­etes Plugin gestoppt, bis du es erneut startest |
+| **Auto-Start** | Stellt die gespeicherte Aktivierung wieder her, wenn der Entwicklermodus aktiv ist und der Daemon dieselbe Quelle autorisiert. Fehlender oder unlesbarer Zustand bleibt deaktiviert. |
 | **Permission-Obergrenze** | **keine** — siehe unten |
 | **Dem Nutzer angezeigte Provenienz** | Stufe `sideloaded` — „aus einem Ordner geladen" — im Provenance-Panel |
 
@@ -112,10 +110,7 @@ Entwicklungsschleife für UI-Plugins, und `dom_access` ist genau das, was
 `companion`, `doom` und `bad-apple` brauchen. Stufe 3 zu deckeln würde
 diese unentwickelbar machen.
 
-Der Tausch ist, dass Stufe 3 hinter einer expliziten Einstellung gesperrt
-ist, nie automatisch startet, und ein Verzeichnis ist, auf das du selbst
-gezeigt hast — drei Tatsachen, die Stufe 2 (eine Datei, die irgendwoher
-ankam) nicht für sich beanspruchen kann.
+Stufe 3 erfordert den Entwicklermodus und ein ausdrücklich autorisiertes Quellverzeichnis. Astra behält die Aktivierungsentscheidung nach Neustarts bei; die Quellautorisierung allein aktiviert kein Plugin.
 
 Der Plan verlangt außerdem ein dauerhaftes, nicht wegklickbares
 „DEVELOPER — unverified code from a local directory"-Abzeichen auf der
@@ -144,13 +139,8 @@ statt korrigiert. Der Ersatz ist eine Zeile: `astra-plugin dev`.
 
 ## Wenn du mit der Entwicklung fertig bist
 
-Nichts an diesem Weg erzeugt etwas, das eine andere Person installieren
-kann. Zum Ausliefern:
-
-1. [`astra-plugin init-ci`](release-with-ci.md), dann ein Tag — CI baut es
-   und bezeugt es;
-2. [`astra-plugin publish`](get-listed.md) — einmal, für immer;
-3. Nutzer installieren es aus Astra heraus, mit gepinntem Digest.
+Nichts an diesem Weg erzeugt etwas, das eine andere Person installieren kann.
+Zum Ausliefern siehe [Ein Plugin veröffentlichen](../publishing.md).
 
 `allow_unsigned_plugins` wieder auszuschalten, wenn du nicht entwickelst,
 sind die zwei Klicks wert.

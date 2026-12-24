@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The locale vocabulary, held against the two things that can contradict it.
 
-    python3 tools/check-locales.py                       # all four
+    python3 tools/check-locales.py                       # all five
     python3 tools/check-locales.py --rules C14,C20       # what the couplings job runs
     python3 tools/check-locales.py --rules C12,C22 --require C22 \\
-        --astra-dir _astra/astra-rs --astra-ref origin/main   # proto-upstream, full mode
+        --astra-dir "$ASTRA_ROOT" --astra-ref origin/main   # proto-upstream, full mode
     python3 tools/check-locales.py --rules C20 --require C20 \\
         --registry-dir _registry                         # proto-upstream, both modes
 
@@ -106,17 +106,19 @@ C22 — does the release the scaffold requires actually resolve plugin labels?
     carries the resolver. Read the tag name in the evidence line rather than
     assuming the two agree.
 
-    **The tags come from the checkout whose top-level `astra-rs/` the tree is,
-    and from no other repository.** `git -C <dir>` searches upward, and in CI
-    Astra is checked out INSIDE this repository, at `_astra`. Until entry 115 in
-    the ops register this rule took whatever top-level git found, so (measured on
-    fixtures laid out as `proto-upstream` lays them out) an `_astra` that lost its
-    `.git` had its tags read from the AstraPlugins checkout, which went red for a
-    reason it misnamed — "the Astra checkout has no `origin/main`" — and a copy of
-    `astra-rs/` nested inside another Astra checkout read THAT checkout's tags and
-    went green. `checkout_top` in `tools/checkouts.py`, the rule C35's daemon
-    label is held to, now refuses both before a tag is read: exit 2 for an
-    explicit `--astra-dir`, NOT VERIFIED for `$ASTRA_RS_DIR` or the default.
+    **The tags come from the checkout whose own top the tree is (flat, since
+    Astra's 2026-10-23 flatten) or whose top-level `astra-rs/` it is (every tag
+    through v0.2.7), and from no other repository.** `git -C <dir>` searches
+    upward, and in CI Astra is checked out INSIDE this repository, at `_astra`.
+    Until entry 115 in the ops register this rule took whatever top-level git
+    found, so (measured on fixtures laid out as `proto-upstream` lays them out)
+    an `_astra` that lost its `.git` had its tags read from the AstraPlugins
+    checkout, which went red for a reason it misnamed — "the Astra checkout has
+    no `origin/main`" — and a copy of `astra-rs/` nested inside another Astra
+    checkout read THAT checkout's tags and went green. `daemon_checkout_top` in
+    `tools/checkouts.py`, the rule C35's daemon label is held to, now refuses
+    both before a tag is read, at either depth: exit 2 for an explicit
+    `--astra-dir`, NOT VERIFIED for `$ASTRA_RS_DIR` or the default.
 
 C14 — spec/locales.yaml vs docs/tools/locales.py vs the directories under docs/.
     A translated documentation directory is the most likely place an author
@@ -130,6 +132,35 @@ C14 — spec/locales.yaml vs docs/tools/locales.py vs the directories under docs
     compares the tuple with the filesystem in both directions and floors the
     scan, so a walk that stops finding anything fails as a broken walk instead
     of as a clean bill of health.
+
+C38 — the locale codes the RELEASE CLI packs vs the ones the catalogue accepts.
+    Every plugin release builds `astra-plugin` at `ASTRA_TOOLING_REF` in
+    `.github/workflows/plugin-release.yml`, not at this commit, so the CLI an
+    author's tag is sealed with can be months behind the one C13 checks. This
+    rule reads `LOCALE_CODES` out of `astra-plugin-cli/src/locales.rs` AT that
+    pin, and astra-registry's `LOCALE_CODES` out of `bot/lib/locales.mjs`, and
+    holds the two to one set, both ways — because each direction is a failure
+    an author meets after pushing a tag:
+
+      * the catalogue accepts a code the release CLI refuses: the author's
+        `locales/<code>.json` fails `astra-plugin build` in CI for a language
+        Astra offers and the registry would list. That was `kk` from the
+        registry's merge of it until `ASTRA_TOOLING_REF` moved.
+      * the release CLI packs a code the catalogue refuses: the build is green,
+        the tag is pushed, and ingest answers E_LOCALE_UNKNOWN_CODE. R12's
+        order — registry first, then this pin — exists to prevent exactly this,
+        and until this rule nothing enforced the order.
+
+    It needs the pinned commit's objects and an astra-registry checkout. In CI
+    it runs in `proto-upstream`, both modes, against `_registry` at `main`, after
+    a one-commit fetch of the pin. Without either input it says NOT VERIFIED;
+    `--require C38` makes that a red build.
+
+    It does NOT read the `plugin-release/v1` tag. Authors' callers pin the
+    workflow commit that tag names, and THAT commit's own `ASTRA_TOOLING_REF` is
+    the CLI their releases really build with; this rule checks the pin the NEXT
+    tag move will carry. Moving the tag is an owner's act, and a workflow commit
+    is trusted only once `trust.json`'s `reusable_workflow_shas` names it.
 
 Exit 0 when every rule that could run passed, 1 when any failed. A rule that
 could not run is named on stdout and does not affect the exit code.
@@ -147,7 +178,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # The daemon tree's own-checkout rule, shared with tools/check-registry-mirrors.py's C35.
-from checkouts import DAEMON_IN_REPO, checkout_top  # noqa: E402  (sys.path is set above)
+from checkouts import (  # noqa: E402  (sys.path is set above)
+    astra_dir,
+    checkout_top,
+    daemon_checkout_top,
+    daemon_ref_paths,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "spec" / "locales.yaml"
@@ -157,7 +193,8 @@ DOCS = ROOT / "docs"
 #: treated as a locale directory and must be declared — a new non-locale
 #: directory fails this check rather than being waved through, which is the
 #: direction an enumerating check should be wrong in.
-NOT_A_LOCALE = {"tools"}
+# Maintainer architecture issue drafts are not translated documentation locales.
+NOT_A_LOCALE = {"tools", "issues"}
 
 #: The fewest rows `spec/locales.yaml` may contain before this reader concludes
 #: its own parse has broken rather than that the list shrank. Not the real
@@ -391,7 +428,7 @@ def rule_C12(fails: Fails, astra: Path | None) -> None:
 
 def _default_astra_hint() -> str:
     env = os.environ.get("ASTRA_RS_DIR")
-    return env if env else "../Astra/astra-rs (or $ASTRA_RS_DIR, or --astra-dir)"
+    return env if env else "../Astra (or $ASTRA_RS_DIR, or --astra-dir)"
 
 
 # ── C14 ──────────────────────────────────────────────────────────────────────
@@ -478,7 +515,17 @@ LISTING_LIMITS = ROOT / "spec" / "listing-limits.yaml"
 #: deleting it would still be caught — but over in astra-registry, against a
 #: pinned checkout of this repository, rather than by the reader that runs on
 #: every push here.
-MIN_LIMIT_ROWS = 8
+#:
+#: 8 -> 9 on 2026-10-03 with `max_icon_bytes` (#79), for the same reason and
+#: with the same hole measured rather than argued. The row landed with the
+#: floor still at 8, and with astra-registry's `max_icon_bytes` deleted from
+#: policy/limits.json this rule printed `at least 8 cap(s) were actually
+#: compared (8, …)` and `C20 pass`: the unresolvable row went into
+#: `unreadable` and the floor let the comparison go on without it. The
+#: reverse direction could not save it either, because astra-registry
+#: declares that cap `_mirrored_by` only from the commit that moves its pin
+#: past #79.
+MIN_LIMIT_ROWS = 9
 
 #: The sibling key in `astra-registry/policy/limits.json` by which a cap over
 #: there declares that a copy of it lives HERE.
@@ -846,16 +893,37 @@ def _c20_reverse(fails: Fails, policy: dict, ours: dict[str, int], head: str) ->
 #: Serve-time resolution of a plugin's action labels — `get_config_schema` has
 #: resolved config schemas for far longer, and that is not what this watches.
 RESOLVER_SYMBOL = "resolve_action_type"
-#: Read with `git show <ref>:<path>` from the top of the checkout, so its first
-#: component is where the daemon's tree sits in that checkout — the same fact
-#: `checkout_top` holds `--astra-dir` to, and one constant for both.
-RESOLVER_FILE = f"{DAEMON_IN_REPO}/astra-daemon/src/plugins/i18n.rs"
+#: Read with `git show <ref>:<path>` from the top of the checkout. Given as
+#: it sits on every ref after Astra's 2026-10-23 flatten (c703cabb6); on a
+#: tag through v0.2.7 the same file is one level down, at
+#: `astra-rs/astra-daemon/src/plugins/i18n.rs` — `daemon_ref_paths` is how
+#: every `git show` below tries both without caring which ref it was given.
+RESOLVER_FILE = "astra-daemon/src/plugins/i18n.rs"
 
-#: Why C22 refuses a tree that is not the top-level `astra-rs/` of its own
-#: checkout, where C12 (which reads files) does not: `git -C` searches upward,
-#: so anything else would have C22 read the tags of whatever repository
-#: encloses the tree — in CI, an `_astra` that lost its `.git` is enclosed by
-#: this one.
+
+def _show_daemon_path(
+    top: str, ref: str, relative: str
+) -> tuple[subprocess.CompletedProcess[str] | None, tuple[str, ...]]:
+    """`git show <ref>:<path>` for `relative`, flat then `astra-rs/`-nested.
+
+    Returns the first successful result together with the ONE path that
+    produced it, or `(None, candidates)` naming both paths tried — a ref's
+    layout depends on which side of Astra's 2026-10-23 flatten it is on, not
+    on anything this checkout's working tree looks like.
+    """
+    candidates = daemon_ref_paths(relative)
+    for path in candidates:
+        blob = subprocess.run(["git", "-C", top, "show", f"{ref}:{path}"],
+                              capture_output=True, text=True)
+        if blob.returncode == 0:
+            return blob, (path,)
+    return None, candidates
+
+#: Why C22 refuses a tree that is not — at whichever depth it was found, flat
+#: or `astra-rs/` — the top of its own checkout, where C12 (which reads files)
+#: does not: `git -C` searches upward, so anything else would have C22 read
+#: the tags of whatever repository encloses the tree — in CI, an `_astra`
+#: that lost its `.git` is enclosed by this one.
 C22_NEEDS_GIT = "C22 reads release tags only from the daemon's own checkout"
 
 #: The NAMED ref this rule proves its own anchor against before it believes a
@@ -884,8 +952,11 @@ ANCHOR_REF = "origin/main"
 MIN_RELEASE_TAGS = 1
 
 
-def _anchor_holds(fails: Fails, top: str, ref: str) -> bool:
+def _anchor_holds(fails: Fails, top: str, ref: str) -> str | None:
     """Is `RESOLVER_FILE` still where this rule thinks, with the symbol in it?
+
+    Returns the path that carried it (flat or `astra-rs/`-nested — see
+    `_show_daemon_path`), or `None` on failure.
 
     **This runs BEFORE the tag is read, and its absence is a FAILURE and never a
     skip or a pass** — `rule_C12` above says why in its own words, and C22 is the
@@ -902,7 +973,7 @@ def _anchor_holds(fails: Fails, top: str, ref: str) -> bool:
     have = subprocess.run(["git", "-C", top, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}"],
                           capture_output=True, text=True)
     if have.returncode != 0:
-        return fails.check(
+        fails.check(
             False,
             f"C22 the Astra checkout has `{ref}` to anchor on",
             f"`git rev-parse {ref}` failed in {top}.\n"
@@ -913,14 +984,15 @@ def _anchor_holds(fails: Fails, top: str, ref: str) -> bool:
             "Pass the right one with --astra-ref (CI passes origin/$ASTRA_REF), or fetch\n"
             "it. This is a FAILURE and not a skip: a checkout was supplied.",
         )
+        return None
 
-    blob = subprocess.run(["git", "-C", top, "show", f"{ref}:{RESOLVER_FILE}"],
-                          capture_output=True, text=True)
-    if blob.returncode != 0:
-        return fails.check(
+    blob, tried = _show_daemon_path(top, ref, RESOLVER_FILE)
+    if blob is None:
+        fails.check(
             False,
             f"C22 {RESOLVER_FILE} is still there on {ref}",
-            f"`git show {ref}:{RESOLVER_FILE}` failed.\n"
+            f"`git show {ref}:<path>` failed for every path this rule knows for it:\n"
+            + "\n".join(f"  {p}" for p in tried) + "\n"
             "The path this rule greps a release for has moved, so every verdict it could\n"
             "reach about a tag is about a file that is not the thing under test — and the\n"
             "shape of that mistake is a GREEN one: a `git show` that fails because the\n"
@@ -928,18 +1000,20 @@ def _anchor_holds(fails: Fails, top: str, ref: str) -> bool:
             "Point RESOLVER_FILE at wherever the daemon resolves labels now. Do not\n"
             "silence this by pointing it at something that is still absent.",
         )
+        return None
     if RESOLVER_SYMBOL not in blob.stdout:
-        return fails.check(
+        fails.check(
             False,
             f"C22 `{RESOLVER_SYMBOL}` is still the symbol to watch for, on {ref}",
-            f"{RESOLVER_FILE} exists on {ref} and does not contain `{RESOLVER_SYMBOL}`.\n"
+            f"{tried[0]} exists on {ref} and does not contain `{RESOLVER_SYMBOL}`.\n"
             "Either the daemon renamed it, or serve-time label resolution moved somewhere\n"
             "else. Until RESOLVER_SYMBOL names the real thing, `this tag does not carry\n"
             "it` is a sentence about a string nobody uses, printed as evidence.\n"
             "This is a FAILURE and not a skip: a checkout was supplied, so the anchor\n"
             "moved rather than being absent.",
         )
-    return True
+        return None
+    return tried[0]
 
 
 def _tag_tree_readable(fails: Fails, top: str, tag: str) -> bool:
@@ -1018,10 +1092,12 @@ def rule_C22(fails: Fails, astra: Path | None, anchor_ref: str = ANCHOR_REF,
         fails.skip("C22", "no Astra checkout")
         return
 
-    # Whose tags, BEFORE any are read: the checkout whose top-level astra-rs/
-    # this tree is, and never whatever repository happens to enclose it.
+    # Whose tags, BEFORE any are read: the checkout whose own top this tree
+    # is (Astra's layout since the 2026-10-23 flatten) or whose top-level
+    # astra-rs/ it is (every tag through v0.2.7) — and never whatever
+    # repository happens to enclose it.
     try:
-        found, why = checkout_top(astra, DAEMON_IN_REPO)
+        found, why = daemon_checkout_top(astra)
     except OSError as exc:
         fails.check(False, "C22 the Astra checkout's tags are readable", str(exc))
         return
@@ -1034,9 +1110,10 @@ def rule_C22(fails: Fails, astra: Path | None, anchor_ref: str = ANCHOR_REF,
         print("        so it is not a checkout this rule can read release tags from. `git`")
         print("        searches upward from a directory, and asked about an `_astra` whose")
         print("        `.git` went missing it answers for the AstraPlugins checkout around")
-        print("        it; asked about a copy of astra-rs/ it answers for wherever the copy")
-        print("        sits. Either way the tags would be some other repository's, read as")
-        print("        the daemon's. Point $ASTRA_RS_DIR at the astra-rs/ of an Astra clone.")
+        print("        it; asked about a copy of astra-rs/ (or of a flat checkout) it")
+        print("        answers for wherever the copy sits. Either way the tags would be some")
+        print("        other repository's, read as the daemon's. Point $ASTRA_RS_DIR at an")
+        print("        Astra clone's own top (flat) or its astra-rs/ (through v0.2.7).")
         fails.skip("C22", f"the Astra tree is {why}")
         return
 
@@ -1052,9 +1129,10 @@ def rule_C22(fails: Fails, astra: Path | None, anchor_ref: str = ANCHOR_REF,
     # The anchor FIRST. Everything below reads `git show <tag>:<path>` and asks
     # whether a symbol is in it, and both halves of that question are worthless
     # if the path or the symbol has moved.
-    if not _anchor_holds(fails, top, anchor_ref):
+    anchor_path = _anchor_holds(fails, top, anchor_ref)
+    if anchor_path is None:
         return
-    print(f"        anchor: `{RESOLVER_SYMBOL}` is in {RESOLVER_FILE} on {anchor_ref}, so a tag "
+    print(f"        anchor: `{RESOLVER_SYMBOL}` is in {anchor_path} on {anchor_ref}, so a tag "
           "that lacks it lacks the resolver and not the file.")
 
     if len(tags) < MIN_RELEASE_TAGS:
@@ -1094,14 +1172,13 @@ def rule_C22(fails: Fails, astra: Path | None, anchor_ref: str = ANCHOR_REF,
 
     if not _tag_tree_readable(fails, top, tag):
         return
-    blob = subprocess.run(["git", "-C", top, "show", f"{tag}:{RESOLVER_FILE}"],
-                          capture_output=True, text=True)
-    resolves = blob.returncode == 0 and RESOLVER_SYMBOL in blob.stdout
+    blob, tried = _show_daemon_path(top, tag, RESOLVER_FILE)
+    resolves = blob is not None and RESOLVER_SYMBOL in blob.stdout
 
     fails.check(
         resolves,
         f"C22 the release the scaffold requires resolves plugin labels ({tag})",
-        f"{tag} does NOT carry `{RESOLVER_SYMBOL}` in {RESOLVER_FILE}, and it is the\n"
+        f"{tag} does NOT carry `{RESOLVER_SYMBOL}` in {tried[0]}, and it is the\n"
         f"version {SCAFFOLD_FLOOR_FILE} writes into every scaffolded\n"
         "`min_astra_version`.\n"
         "So `astra-plugin new` currently produces a plugin whose action and trigger\n"
@@ -1125,7 +1202,7 @@ def _as_checkout(candidate: str) -> Path | None:
     p = Path(candidate)
     if not p.is_absolute():
         p = (ROOT / p).resolve()
-    return p if (p / "astra-core").is_dir() else None
+    return astra_dir(p)
 
 
 def resolve_astra(arg: str | None) -> Path | None:
@@ -1133,11 +1210,12 @@ def resolve_astra(arg: str | None) -> Path | None:
 
     An explicit `--astra-dir` is a caller asserting the tree is there, so a bad
     one is a hard error rather than a skip. That distinction is the whole point:
-    the full-mode CI step passes `--astra-dir _astra/astra-rs` after checking
-    Astra out, and if that path ever stops being a checkout the step must go red
-    instead of quietly degrading into the skip it shares a script with. A check
-    that turns itself off when its input moves is the shape this repository has
-    now been bitten by three times.
+    the full-mode CI step passes `--astra-dir "$ASTRA_ROOT"` (resolved once,
+    right after checking Astra out, to whichever of `_astra` or `_astra/astra-rs`
+    really holds it) and if that path ever stops being a checkout the step must
+    go red instead of quietly degrading into the skip it shares a script with. A
+    check that turns itself off when its input moves is the shape this
+    repository has now been bitten by three times.
 
     `$ASTRA_RS_DIR` is the opposite case by convention: `ASTRA_RS_DIR=/nonexistent`
     is how CONTRIBUTING.md tells you to force the skip and see what it prints.
@@ -1156,21 +1234,131 @@ def resolve_astra(arg: str | None) -> Path | None:
         # checkout on a maintainer's machine and quietly not find one in CI —
         # the two runs would print different things for the same command.
         return _as_checkout(env)
-    return _as_checkout("../Astra/astra-rs")
+    return _as_checkout("../Astra")
+
+
+# ── C38 ──────────────────────────────────────────────────────────────────────
+
+#: The reusable release workflow, which pins the CLI every plugin release packs with.
+RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "plugin-release.yml"
+#: The CLI's vocabulary, read AT that pin rather than off this checkout's disk.
+CLI_LOCALES = "astra-plugin-cli/src/locales.rs"
+#: The catalogue's vocabulary, relative to an astra-registry checkout.
+REGISTRY_LOCALES = "bot/lib/locales.mjs"
+
+
+def _tooling_ref() -> str | None:
+    """`ASTRA_TOOLING_REF` in plugin-release.yml, as C0 reads it, or None."""
+    m = re.search(r'^\s*ASTRA_TOOLING_REF:\s*"([0-9a-f]{40})"',
+                  RELEASE_WORKFLOW.read_text(encoding="utf-8"), re.M)
+    return m.group(1) if m else None
+
+
+def _cli_codes_at(ref: str) -> tuple[list[str] | None, str]:
+    """(LOCALE_CODES as the CLI at `ref` declares them, or None; why not)."""
+    have = subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e", f"{ref}^{{commit}}"],
+                          capture_output=True, text=True)
+    if have.returncode != 0:
+        return None, f"commit {ref[:12]} is not in this checkout (a shallow clone? fetch it)"
+    shown = subprocess.run(["git", "-C", str(ROOT), "show", f"{ref}:{CLI_LOCALES}"],
+                           capture_output=True, text=True)
+    if shown.returncode != 0:
+        return None, f"{ref[:12]} has no {CLI_LOCALES}"
+    m = re.search(r"const\s+LOCALE_CODES\s*:\s*&\[&str\]\s*=\s*&\[(.*?)\]\s*;",
+                  shown.stdout, re.S)
+    if not m:
+        return None, f"{CLI_LOCALES} at {ref[:12]} declares no `LOCALE_CODES` this reader can find"
+    return re.findall(r'"([^"]*)"', m.group(1)), ""
+
+
+def _registry_codes(registry: Path) -> list[str] | None:
+    """`export const LOCALE_CODES = [...]` in the registry's bot, or None."""
+    path = registry / REGISTRY_LOCALES
+    if not path.is_file():
+        return None
+    m = re.search(r"export\s+const\s+LOCALE_CODES\s*=\s*\[(.*?)\]\s*;",
+                  path.read_text(encoding="utf-8"), re.S)
+    return re.findall(r'"([^"]*)"', m.group(1)) if m else None
+
+
+def rule_C38(fails: Fails, registry: Path | None) -> None:
+    ref = _tooling_ref()
+    if not fails.check(
+        ref is not None,
+        "C38 plugin-release.yml pins ASTRA_TOOLING_REF to a 40-hex commit",
+        "C0 in the `couplings` job says why that literal matters; this rule has\n"
+        "nothing to read the release CLI at without it.",
+    ):
+        return
+    cli, why = _cli_codes_at(ref)
+    if cli is None and "not in this checkout" in why:
+        print(f"C38 NOT VERIFIED: {why}. The locale codes the release CLI packs were not read.")
+        fails.skip("C38", why)
+        return
+    if not fails.check(
+        cli is not None and len(cli) >= MIN_SPEC_ROWS,
+        f"C38 the release CLI at {ref[:12]} declares its locale codes "
+        f"({len(cli or [])} found, floor {MIN_SPEC_ROWS})",
+        (why or "the parse found fewer codes than any CLI has ever carried") + "\n"
+        "TWO CAUSES. A pin from before `astra-plugin-cli/src/locales.rs` existed packs\n"
+        "every `locales/*.json` unchecked — move ASTRA_TOOLING_REF forward. Otherwise\n"
+        "the declaration's shape changed and THIS READER is what broke.",
+    ):
+        return
+
+    if registry is None:
+        print("C38 NOT VERIFIED: no astra-registry checkout at "
+              "--registry-dir, $ASTRA_REGISTRY_DIR or ../astra-registry.")
+        print(f"        the release CLI at {ref[:12]} packs: " + " ".join(cli))
+        print("        Whether the catalogue accepts the same codes was not asked.")
+        fails.skip("C38", "no astra-registry checkout")
+        return
+
+    theirs = _registry_codes(registry)
+    head = _registry_label(registry, [REGISTRY_LOCALES])
+    if not fails.check(
+        theirs is not None and len(theirs) >= MIN_SPEC_ROWS,
+        f"C38 astra-registry declares its locale codes ({len(theirs or [])} found, {head})",
+        f"{REGISTRY_LOCALES} has no `export const LOCALE_CODES = [...]` this reader can\n"
+        "find. The registry moved the list, or this reader broke; either way nothing\n"
+        "was compared.",
+    ):
+        return
+
+    refused = [c for c in theirs if c not in cli]
+    unlisted = [c for c in cli if c not in theirs]
+    fails.check(
+        not refused,
+        f"C38 every locale the catalogue accepts, the release CLI at {ref[:12]} packs ({head})",
+        f"the catalogue accepts {', '.join(refused)} and the CLI every plugin release builds\n"
+        "with refuses to pack it, so an author's translation dies in `astra-plugin build`\n"
+        "in their own CI for a language Astra offers. Move ASTRA_TOOLING_REF in\n"
+        ".github/workflows/plugin-release.yml to a master commit whose CLI knows it (R12\n"
+        "step 8), and note that authors see it only once the plugin-release/v1 tag moves.",
+    )
+    fails.check(
+        not unlisted,
+        f"C38 every locale the release CLI at {ref[:12]} packs, the catalogue accepts ({head})",
+        f"the release CLI packs {', '.join(unlisted)} and astra-registry refuses it as\n"
+        "E_LOCALE_UNKNOWN_CODE: the build is green, the tag is pushed, and ingest refuses\n"
+        "the listing. The registry half of R12 goes FIRST; move this pin back, or land\n"
+        "the code in astra-registry's LOCALE_CODES and both schema enums before it.",
+    )
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--rules", default="C12,C14,C20,C22",
-                    help="comma-separated subset of C12,C14,C20,C22 (default: all)")
+    ap.add_argument("--rules", default="C12,C14,C20,C22,C38",
+                    help="comma-separated subset of C12,C14,C20,C22,C38 (default: all)")
     ap.add_argument("--astra-dir", default=None,
-                    help="an Astra/astra-rs checkout; else $ASTRA_RS_DIR, else "
-                         "../Astra/astra-rs. C12 says so out loud when there is none. C22 "
-                         "also needs it to be the top-level astra-rs/ of its own git "
-                         "checkout: passed explicitly, one that is not is exit 2, never NOT "
-                         "VERIFIED.")
+                    help="an Astra checkout, flat (since 2026-10-23) or at its astra-rs/ "
+                         "(through v0.2.7) — either shape is accepted; else $ASTRA_RS_DIR, "
+                         "else ../Astra. C12 says so out loud when there is none. C22 also "
+                         "needs it to be, at whichever depth it was found, the top of its "
+                         "own git checkout: passed explicitly, one that is not is exit 2, "
+                         "never NOT VERIFIED.")
     ap.add_argument("--registry-dir", default=None,
-                    help="an astra-registry checkout for C20; else $ASTRA_REGISTRY_DIR, else "
+                    help="an astra-registry checkout for C20 and C38; else $ASTRA_REGISTRY_DIR, else "
                          "../astra-registry. Passed explicitly, a directory that holds no "
                          "policy/limits.json, or that is not a git checkout of its own, is exit "
                          "2, never NOT VERIFIED.")
@@ -1187,7 +1375,7 @@ def main() -> int:
 
     wanted = [r.strip().upper() for r in args.rules.split(",") if r.strip()]
     required = [r.strip().upper() for r in args.require.split(",") if r.strip()]
-    unknown = [r for r in wanted + required if r not in ("C12", "C14", "C20", "C22")]
+    unknown = [r for r in wanted + required if r not in ("C12", "C14", "C20", "C22", "C38")]
     if unknown:
         print(f"unknown rule(s): {unknown}", file=sys.stderr)
         return 2
@@ -1204,6 +1392,8 @@ def main() -> int:
         rule_C14(fails)
     if "C20" in wanted:
         rule_C20(fails, resolve_registry(args.registry_dir))
+    if "C38" in wanted:
+        rule_C38(fails, resolve_registry(args.registry_dir))
     if "C12" in wanted:
         rule_C12(fails, resolve_astra(args.astra_dir))
     if "C22" in wanted:

@@ -15,6 +15,7 @@ import { service } from "./proto-loader.js";
 import { addServiceChecked, type HandlerMap } from "./service-contract.js";
 import { causeFromCall, withCause } from "./causality.js";
 import { invocationFromCall, withInvocation } from "./invocation.js";
+import { attachmentsFromCall, withAttachments } from "./attachments.js";
 import { assertNoReservedNames } from "./reserved.js";
 import { capabilityAuthMode, guardHandlers } from "./capability-auth.js";
 import type {
@@ -23,11 +24,13 @@ import type {
   VoiceInfo,
   AudioData,
   SttEvent,
-  AiModelInfo,
+  AiModelHints,
+  AiModelList,
   ActionResult,
   ActionTypeDef,
   TriggerTypeDef,
   UiContribution,
+  WidgetContext,
   UiCallResult,
   FieldDef,
   AiChunk,
@@ -38,14 +41,143 @@ import type {
   StateChangedEvent,
   CommandTriggeredEvent,
   CommandCompletedEvent,
+  WebSearchFreshness,
+  WebSearchHit,
+  WebSearchRequest,
+  WebSearchResponse,
+  ImageModelList,
+  ImageRequest,
+  ImageResponse,
 } from "./types.js";
+import { ImageGeneration, WebSearch } from "./types.js";
+import {
+  MusicPublisher,
+  musicControlFromWire,
+  musicItemWire,
+  musicPlayFromWire,
+  musicQueueFromWire,
+  musicRefusalWire,
+  musicSearchFromWire,
+  MusicRefusal,
+  type MusicControlRequest,
+  type MusicItem,
+  type MusicPlayRequest,
+  type MusicPlayed,
+  type MusicQueue,
+  type MusicQueueRequest,
+  type MusicSearchRequest,
+} from "./music.js";
+import { NativeWidgetPublisher, widgetActionFromWire, type WidgetAction } from "./native-widget.js";
 import { PluginError } from "./errors.js";
-import { STT_AUDIO_CHANNEL_CAPACITY } from "./generated/limits.js";
+import { PLUGIN_MAX_MESSAGE_BYTES, STT_AUDIO_CHANNEL_CAPACITY } from "./generated/limits.js";
 import { DaemonClient } from "./daemon-client.js";
 import type { Host } from "./host.js";
 import { PluginContextImpl, type PluginContext } from "./context.js";
 import { I18n } from "./i18n.js";
 import { installConsoleBridge, installFatalHandlers } from "./logging.js";
+
+const WEB_SEARCH_FRESHNESS: readonly WebSearchFreshness[] = ["", "day", "week", "month", "year"];
+
+/** The wire request (camelCase, as protobufjs loads it) as the SDK's type. */
+function webSearchRequestFromWire(wire: Record<string, unknown>): WebSearchRequest {
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const freshness = str(wire.freshness) as WebSearchFreshness;
+  const count = Number(wire.count ?? 0);
+  return {
+    query: typeof wire.query === "string" ? wire.query : "",
+    // The daemon sends 1..=10. A zero still asks for one hit.
+    count: Math.max(1, Math.min(Number.isFinite(count) ? Math.trunc(count) : 1, WebSearch.MAX_COUNT)),
+    freshness: WEB_SEARCH_FRESHNESS.includes(freshness) ? freshness : "",
+    country: str(wire.country),
+    language: str(wire.language),
+  };
+}
+
+/** A hook's answer as the wire response, with at most `count` hits. */
+function webSearchResponseToWire(
+  answer: WebSearchResponse | WebSearchHit[],
+  count: number
+): Record<string, unknown> {
+  const response: WebSearchResponse = Array.isArray(answer) ? { hits: answer } : (answer ?? {});
+  if (response.errorCode) {
+    return {
+      hits: [],
+      errorCode: response.errorCode,
+      errorMessage: response.errorMessage ?? "",
+      retryAfterSecs: Math.max(0, Math.trunc(response.retryAfterSecs ?? 0)),
+    };
+  }
+  return {
+    hits: (response.hits ?? []).slice(0, count).map((h) => ({
+      title: h.title ?? "",
+      url: h.url ?? "",
+      snippet: h.snippet ?? "",
+      published: h.published ?? "",
+    })),
+    errorCode: "",
+    errorMessage: "",
+    retryAfterSecs: 0,
+  };
+}
+
+/** The wire request (camelCase, as protobufjs loads it) as the SDK's type. */
+function imageRequestFromWire(wire: Record<string, any>): ImageRequest {
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  return {
+    prompt: typeof wire.prompt === "string" ? wire.prompt : "",
+    aspectRatio: str(wire.aspectRatio),
+    model: str(wire.model),
+    inputImages: (wire.inputImages ?? []).map((i: any) => ({
+      mimeType: i.mimeType ?? "",
+      data: Buffer.isBuffer(i.data) ? i.data : Buffer.from(i.data ?? []),
+      filename: i.filename ?? "",
+    })),
+  };
+}
+
+/**
+ * A hook's answer as the wire response: exactly one picture, or the refusal
+ * and none. An answer that is neither — `undefined`, an empty picture — is a
+ * plugin bug and throws, which the daemon reads as a failing plugin rather than
+ * as a deliberate refusal.
+ */
+function imageResponseToWire(answer: ImageResponse | Buffer | Uint8Array): Record<string, unknown> {
+  const response: ImageResponse =
+    answer instanceof Uint8Array ? ImageGeneration.drawn(answer) : (answer ?? {});
+  if (response.errorCode) {
+    return {
+      images: [],
+      caption: "",
+      errorCode: response.errorCode,
+      errorMessage: response.errorMessage ?? "",
+      retryAfterSecs: Math.max(0, Math.trunc(response.retryAfterSecs ?? 0)),
+    };
+  }
+  if (!response.data || response.data.length === 0) {
+    throw new TypeError(
+      "imageGenerate answered neither a picture nor a refusal; return ImageGeneration.drawn(bytes) or ImageGeneration.refuse(code, message)"
+    );
+  }
+  const data = Buffer.from(response.data);
+  return {
+    images: [{ mimeType: response.mimeType || ImageGeneration.mimeTypeOf(data), data, filename: "" }],
+    caption: response.caption ?? "",
+    errorCode: "",
+    errorMessage: "",
+    retryAfterSecs: 0,
+  };
+}
+
+function imageModelListWire(list: ImageModelList) {
+  return {
+    models: (list?.models ?? []).map((m) => ({
+      id: m.id,
+      name: m.name ?? "",
+      acceptsInputImages: m.acceptsInputImages === true,
+    })),
+    defaultModel: list?.defaultModel ?? "",
+  };
+}
 
 /**
  * The daemon's word for "this plugin does not have that hook".
@@ -67,7 +199,7 @@ export class HookUnimplemented extends Error {
 // The descriptor is loaded with `keepCase: false`, so every wire field is
 // lowerCamelCase (`config_fields` -> `configFields`). A snake_case key is
 // dropped by protobufjs without a word, which is how three handlers once sent
-// the daemon empty lists. These four functions are the only place the SDK
+// the daemon empty lists. The functions below are the only place the SDK
 // spells a wire field name for the §5.4 hooks.
 
 function sttEventWire(ev: SttEvent) {
@@ -85,6 +217,58 @@ function audioChunkWire(chunk: AudioChunk) {
     isLast: chunk.isLast ?? false,
     sampleRate: chunk.sampleRate ?? 0,
   };
+}
+
+/** One model hint as the wire spells it; a `toolLoading` the SDK does not know is sent as `""`. */
+function aiModelHintsWire(hints: AiModelHints) {
+  return {
+    toolLoading: hints.toolLoading === "all" ? "all" : "",
+    acceptsImages: !!hints.acceptsImages,
+    contextWindow: uint32OrUnknown(hints.contextWindow),
+    maxOutputTokens: uint32OrUnknown(hints.maxOutputTokens),
+    // As written: the daemon reads the words, and `astra-plugin test` names one it
+    // would ignore. Dropping it here would hide it from both.
+    reasoningEfforts: words(hints.reasoningEfforts),
+  };
+}
+
+/** A list of strings; a lone string (from untyped JavaScript) is one word, not its letters. */
+function words(value: unknown): string[] {
+  if (value === undefined || value === null || value === "") return [];
+  return Array.isArray(value) ? value.map(String) : [String(value)];
+}
+
+/** A uint32 on the wire: anything protobufjs could not encode is "unknown" (0). */
+function uint32OrUnknown(value: number | undefined): number {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? Math.max(0, Math.min(0xffffffff, Math.trunc(n))) : 0;
+}
+
+/**
+ * `aiGetModels`' answer as the wire's `PluginAiModelsResponse`. A model without
+ * `hints` leaves the field unset — "absent = the provider's" is the proto's
+ * rule, and an empty message would instead say "Astra decides" for that model.
+ */
+function aiModelListWire(list: AiModelList) {
+  return {
+    models: (list.models ?? []).map((m) => ({
+      id: m.id,
+      name: m.name,
+      hints: m.hints ? aiModelHintsWire(m.hints) : null,
+    })),
+    defaultModel: list.defaultModel ?? "",
+    providerHints: list.providerHints ? aiModelHintsWire(list.providerHints) : null,
+  };
+}
+
+/**
+ * The options every capability server is built with: it receives messages up
+ * to `PLUGIN_MAX_MESSAGE_BYTES` (64 MiB), where grpc-js's default is 4 MiB.
+ * An `AiComplete` request to a model whose hints say `acceptsImages` carries up
+ * to 20 MiB of pictures.
+ */
+function capabilityServerOptions(): grpc.ServerOptions {
+  return { "grpc.max_receive_message_length": PLUGIN_MAX_MESSAGE_BYTES };
 }
 
 /**
@@ -109,6 +293,11 @@ function aiRequestFromWire(request: any): AiCompleteRequest {
       content: m.content ?? "",
       toolCallId: m.toolCallId ?? "",
       toolCalls: m.toolCalls ?? [],
+      images: (m.images ?? []).map((i: any) => ({
+        mimeType: i.mimeType ?? "",
+        data: Buffer.isBuffer(i.data) ? i.data : Buffer.from(i.data ?? []),
+        filename: i.filename ?? "",
+      })),
     })),
     tools: request.tools ?? [],
     systemPrompt: request.systemPrompt ?? "",
@@ -173,6 +362,19 @@ export abstract class Plugin {
 
   /** Set of active trigger types (auto-updated by daemon). */
   activeTriggers: Set<string> = new Set();
+
+  /**
+   * What a `music_provider` plugin reports — `this.music.publish(services,
+   * sessions)`. See `music.ts`.
+   */
+  music: MusicPublisher = new MusicPublisher();
+
+  /**
+   * What a `native_widgets` plugin draws on Astra's taskbar and island —
+   * `this.nativeWidgets.publish([new Widget("timer").barM(tree)])`, the WHOLE
+   * set every time. See `native-widget.ts`.
+   */
+  nativeWidgets: NativeWidgetPublisher = new NativeWidgetPublisher();
 
   /** This plugin's id, as the daemon spawned it. `""` until `run()` parses argv. */
   pluginId: string = "";
@@ -263,7 +465,12 @@ export abstract class Plugin {
     // field is the same class of drift arriving from the other direction.
     assertNoReservedNames();
 
-    const server = new grpc.Server();
+    // Receives up to PLUGIN_MAX_MESSAGE_BYTES (64 MiB), not grpc-js's 4 MiB
+    // default: an `AiComplete` request to a model whose hints say
+    // `acceptsImages` carries up to 20 MiB of pictures, and the default would
+    // refuse the very request the hint asked for, RESOURCE_EXHAUSTED, before
+    // any hook ran.
+    const server = new grpc.Server(capabilityServerOptions());
     this.server = server;
 
     // SECURITY: the capability server is the daemon's way into this plugin's
@@ -317,6 +524,7 @@ export abstract class Plugin {
             port,
             capabilities,
             authToken: args.authToken,
+            maxTokensZeroIsDefault: this.aiMaxTokensZeroIsDefault() === true,
           });
           this.host = host;
 
@@ -594,17 +802,168 @@ export abstract class Plugin {
    *   yield { toolCall: { id: "1", name: "get_time", argumentsJson: "{}" } };
    * }
    * ```
+   *
+   * `req.maxTokens` is the person's own limit, else 4096 — or `0` once
+   * `aiMaxTokensZeroIsDefault()` answers `true`. `0` means "use your provider's
+   * default limit": leave the field out upstream, never send `0`.
    */
   aiComplete(_request: AiCompleteRequest): AsyncIterable<AiChunk | string> {
     throw new HookUnimplemented("this plugin is not an AI provider");
   }
 
   /**
-   * @deprecated The daemon has no call site — `all_ai_providers` builds every
-   * plugin provider with `supports_model_discovery: false`, so the model picker
-   * never asks. Kept so an existing plugin keeps compiling.
+   * Whether `aiComplete` reads `request.maxTokens === 0` as "use my provider's
+   * default limit" and leaves the field out upstream. Return `true` only once
+   * it does:
+   *
+   * ```typescript
+   * const body = { model: req.model, messages, ...(req.maxTokens > 0 ? { max_tokens: req.maxTokens } : {}) };
+   * ```
+   *
+   * Sent once, at registration. With it, a request for which the person set no
+   * limit arrives with `maxTokens` 0 and the reply can be as long as the model
+   * allows — a whole file written through a tool call is not cut at 4096
+   * tokens. Without it (`false`, the default) such a request arrives with 4096,
+   * as before. The SDK never answers `true` for you: a plugin that forwards
+   * `maxTokens` as it is would send 0 upstream, and an OpenAI-style API answers
+   * that with a 400. An Astra that predates this ignores it and sends 4096.
    */
-  async aiGetModels(): Promise<{ models: AiModelInfo[]; defaultModel: string }> {
+  aiMaxTokensZeroIsDefault(): boolean {
+    return false;
+  }
+
+  /**
+   * Answer one web search. The whole of the `web_search` capability.
+   *
+   * The user picks this plugin as the provider for the assistant's
+   * `web_search` tool. The daemon owns everything around the call — the
+   * provider chain and its fallback, the cache, and the fence that marks
+   * results as untrusted text for the model — so this hook answers ONE query
+   * and does none of that itself.
+   *
+   * ```typescript
+   * async webSearch(req: WebSearchRequest) {
+   *   if (!this.apiKey) return WebSearch.refuse("not_configured", "no API key is set");
+   *   const rows = await this.client.search(req.query, req.count);
+   *   return rows.map((r) => ({ title: r.title, url: r.url, snippet: r.text }));
+   * }
+   * ```
+   *
+   * Return a `WebSearchResponse` or a bare `WebSearchHit[]` (the search ran).
+   * A refusal you mean is `WebSearch.refuse(code, message)`, an answer the
+   * daemon acts on; throwing reports the plugin as failing. Keep any API key
+   * in the plugin's own `[config]`, where the user sets it on the Plugins page.
+   */
+  async webSearch(_request: WebSearchRequest): Promise<WebSearchResponse | WebSearchHit[]> {
+    throw new HookUnimplemented("this plugin is not a web search provider");
+  }
+
+  /**
+   * Draw ONE picture. The whole of the `image_provider` capability.
+   *
+   * Astra asks when the person chose this plugin as the image provider for the
+   * assistant's `generate_image` tool, and first — before the person's own
+   * image provider — while this plugin is the chat's AI provider; only in a
+   * daemon built with `plugin-provider-slots`. The daemon saves and shows the
+   * picture, and checks it by its bytes: PNG, JPEG or WEBP.
+   *
+   * ```typescript
+   * async imageGenerate(req: ImageRequest) {
+   *   if (!this.apiKey) return ImageGeneration.refuse("not_configured", "no API key is set");
+   *   const png = await this.client.draw(req.prompt, req.aspectRatio);
+   *   return ImageGeneration.drawn(png);
+   * }
+   * ```
+   *
+   * Return an `ImageResponse`, or the picture's bytes. A refusal you mean is
+   * `ImageGeneration.refuse(code, message)`, an answer the daemon acts on:
+   * `refused` (the prompt was declined) ends the call, the other codes let the
+   * daemon try the person's own image provider. Throwing reports the plugin as
+   * failing.
+   */
+  async imageGenerate(_request: ImageRequest): Promise<ImageResponse | Buffer | Uint8Array> {
+    throw new HookUnimplemented("this plugin is not an image provider");
+  }
+
+  /**
+   * The image models this provider offers — what Astra's image-model picker
+   * lists. Optional.
+   *
+   * The model the person picks arrives on `ImageRequest.model`. A model marked
+   * `acceptsInputImages` is the only kind the daemon sends pictures to edit; a
+   * provider that does not override this (UNIMPLEMENTED, "no list") is never
+   * sent one.
+   */
+  async imageGetModels(): Promise<ImageModelList> {
+    throw new HookUnimplemented("this plugin lists no image models");
+  }
+
+  // ── music_provider ──
+  //
+  // Reporting is `this.music.publish(...)`; these four answer. `throw new
+  // MusicRefusal(code, message)` is a refusal the daemon shows the person; any
+  // other throw reports the plugin as failing.
+
+  /** Carry out one verb on one of your sessions (`request.action`). */
+  async musicControl(_request: MusicControlRequest): Promise<void> {
+    throw new HookUnimplemented("this plugin is not a music provider");
+  }
+
+  /** A session's queue around the playing item. */
+  async musicGetQueue(_request: MusicQueueRequest): Promise<MusicQueue | MusicItem[]> {
+    throw new HookUnimplemented("this plugin does not share a queue");
+  }
+
+  /** Search a catalogue; each item's `itemRef` comes back in `musicPlay`. */
+  async musicSearch(_request: MusicSearchRequest): Promise<MusicItem[]> {
+    throw new HookUnimplemented("this plugin cannot search");
+  }
+
+  /** Start — or queue next / at the end — an item or the first match. */
+  async musicPlay(_request: MusicPlayRequest): Promise<MusicPlayed | MusicItem | null> {
+    throw new HookUnimplemented("this plugin cannot start playback");
+  }
+
+  // ── native_widgets ──
+  //
+  // Drawing is `this.nativeWidgets.publish(...)`; this hook answers.
+
+  /**
+   * A click (`action.value` absent) or a wheel turn on one of your widgets: the
+   * `onClick` / `onWheel` name you gave. Usually: change your state and publish
+   * the widgets again. `"flyout"` never arrives — Astra opens the flyout itself.
+   */
+  async nativeWidgetAction(_action: WidgetAction): Promise<void> {
+    throw new HookUnimplemented("this plugin's widgets take no actions");
+  }
+
+  /**
+   * The models this provider can run — what Astra's model picker offers.
+   *
+   * Astra asks when the plugin starts, with its other definitions, and again
+   * whenever the AI page refreshes its lists. The model the person picks
+   * arrives on `AiCompleteRequest.model`, and an empty `model` there means
+   * `defaultModel` (absent = the first in `models`). An empty list is "no
+   * list": the picker then takes a typed model id.
+   *
+   * A model can say how it wants to be driven (`hints`); one without takes
+   * `providerHints`. Hints change only Astra's turns on that model, and only in
+   * a daemon built with `plugin-provider-slots`.
+   *
+   * ```typescript
+   * async aiGetModels() {
+   *   return {
+   *     models: [
+   *       { id: "vision-1", name: "Vision 1", hints: { acceptsImages: true, contextWindow: 128000 } },
+   *       { id: "fast-1", name: "Fast 1" },
+   *     ],
+   *     defaultModel: "fast-1",
+   *     providerHints: { toolLoading: "all" as const },
+   *   };
+   * }
+   * ```
+   */
+  async aiGetModels(): Promise<AiModelList> {
     return { models: [], defaultModel: "" };
   }
   async getActionTypes(): Promise<ActionTypeDef[]> {
@@ -636,6 +995,10 @@ export abstract class Plugin {
   async handleUiCall(method: string, _paramsJson: string): Promise<unknown> {
     return { error: `No UI call handler implemented (method: ${method})` };
   }
+  /** Override for instance-aware calls. Default forwards to the existing handler. */
+  async handleWidgetUiCall(method: string, paramsJson: string, _widget?: WidgetContext): Promise<unknown> {
+    return this.handleUiCall(method, paramsJson);
+  }
   async onConfigChanged(_config: Record<string, unknown>): Promise<void> {}
   /** Called when the daemon's UI language changes. Override to update locale. */
   async onLanguageChanged(_language: string): Promise<void> {}
@@ -663,6 +1026,14 @@ export abstract class Plugin {
    * capability. `event` is a decoded `ConversationEventMsg`. */
   async onConversationEvent(_convId: string, _event: Record<string, unknown>): Promise<void> {}
 
+  /**
+   * The voice core changed state. **The first call is not a transition:** a
+   * subscription opens with a snapshot — a `state_changed` whose `previous`
+   * equals `current`, the state the core is in now — and again after every
+   * reconnect, so compare the two before acting on a change. Needs
+   * `state_changed` in {@link subscribedEvents}. From Astra 0.2.9; on 0.2.8 the
+   * stream starts silent — wait for events.
+   */
   async onStateChanged(_event: StateChangedEvent): Promise<void> {}
 
   async onCommandTriggered(_event: CommandTriggeredEvent): Promise<void> {}
@@ -677,7 +1048,10 @@ export abstract class Plugin {
   async logWarn(msg: string): Promise<void> { if (this.host) await this.host.log("warn", msg); }
   /** Log an error message to the daemon. */
   async logError(msg: string): Promise<void> { if (this.host) await this.host.log("error", msg); }
-  /** Fire a trigger with an optional payload object (auto-serialized). */
+  /**
+   * Fire a trigger with an optional payload object (auto-serialized).
+   * A plugin fires only its own triggers: a bare name means this plugin's `plugin__<id>__<name>`, and a built-in type (`text`, `hotkey`, `reminder`, `calendar_event`, `schedule`, `random_result`) or another plugin's `plugin__<other>__…` name is refused by the daemon.
+   */
   async fireTrigger(triggerType: string, payload?: Record<string, unknown>): Promise<void> {
     if (this.host) await this.host.fireTrigger(triggerType, payload ? JSON.stringify(payload) : "{}");
   }
@@ -714,16 +1088,47 @@ export abstract class Plugin {
     return (this as any)[name] !== (Plugin.prototype as any)[name];
   }
 
+  /** Whether `aiGetModels` names a model now — `false` when it fails. */
+  private async listsModels(): Promise<boolean> {
+    try {
+      const { models } = await this.aiGetModels();
+      return (models ?? []).length > 0;
+    } catch (e) {
+      console.warn(`aiGetModels failed while the plugin was starting; no model list: ${e}`);
+      return false;
+    }
+  }
+
+  /**
+   * Whether this plugin draws native widgets: the daemon says its manifest
+   * declares `native_widgets` (`ASTRA_PLUGIN_CAPABILITIES`, which the daemon
+   * always sets), or — without a daemon, in a harness — it takes widget actions
+   * or has published a set.
+   */
+  private drawsNativeWidgets(): boolean {
+    const stated = process.env.ASTRA_PLUGIN_CAPABILITIES;
+    if (stated !== undefined && stated.split(",").some((c) => c.trim() === "native_widgets")) {
+      return true;
+    }
+    return this.overrides("nativeWidgetAction") || this.nativeWidgets.published;
+  }
+
   private async discoverCapabilities(): Promise<string[]> {
     const caps: string[] = [];
     if ((await this.listTools()).length > 0) caps.push("tools");
     if ((await this.ttsListVoices()).length > 0) caps.push("tts");
     if ((await this.sttGetLanguages()).length > 0) caps.push("stt");
-    const { models } = await this.aiGetModels();
-    // `aiComplete` decides this, not `aiGetModels`: `AiGetModels` is deprecated
+    // `aiComplete` decides this, not `aiGetModels` alone: the list is optional
     // and defaults to empty, so a provider that implemented the hook that
-    // matters used to register without the capability that names it.
-    if (models.length > 0 || this.overrides("aiComplete")) caps.push("ai_provider");
+    // matters used to register without the capability that names it. The list
+    // is asked for only when `aiComplete` did not decide — it may be fetched
+    // from somewhere (`models: async (ctx) => …`) with a config that has not
+    // arrived yet, and a list that fails must never stop the plugin starting.
+    if (this.overrides("aiComplete") || (await this.listsModels())) caps.push("ai_provider");
+    if (this.overrides("webSearch")) caps.push("web_search");
+    if (this.overrides("imageGenerate")) caps.push("image_provider");
+    if (this.overrides("musicControl")) caps.push("music_provider");
+    if (this.drawsNativeWidgets()) caps.push("native_widgets");
     if ((await this.getActionTypes()).length > 0) caps.push("actions");
     if ((await this.getTriggerTypes()).length > 0) caps.push("triggers");
     if ((await this.getUiContributions()).length > 0) caps.push("ui_contributions");
@@ -767,10 +1172,20 @@ export abstract class Plugin {
       SttLoad: this.wrapHandler(this.handleSttLoad.bind(this)),
       SttUnload: this.wrapHandler(this.handleSttUnload.bind(this)),
       SttGetLoadState: this.wrapHandler(this.handleSttGetLoadState.bind(this)),
+      WebSearch: this.wrapHandler(this.handleWebSearch.bind(this)),
+      ImageGenerate: this.wrapHandler(this.handleImageGenerate.bind(this)),
+      ImageGetModels: this.wrapHandler(this.handleImageGetModels.bind(this)),
+      MusicControl: this.wrapHandler(this.handleMusicControl.bind(this)),
+      MusicGetQueue: this.wrapHandler(this.handleMusicGetQueue.bind(this)),
+      MusicSearch: this.wrapHandler(this.handleMusicSearch.bind(this)),
+      MusicPlay: this.wrapHandler(this.handleMusicPlay.bind(this)),
+      NativeWidgetAction: this.wrapHandler(this.handleNativeWidgetAction.bind(this)),
       // Streaming RPCs.
       TtsSynthesizeStream: this.wrapStream(this.handleTtsSynthesizeStream.bind(this)),
       SttProcess: this.wrapStream(this.handleSttProcess.bind(this)),
       AiComplete: this.wrapStream(this.handleAiComplete.bind(this)),
+      MusicSubscribe: this.wrapStream(this.handleMusicSubscribe.bind(this)),
+      NativeWidgetSubscribe: this.wrapStream(this.handleNativeWidgetSubscribe.bind(this)),
     } as unknown as HandlerMap;
   }
 
@@ -839,17 +1254,25 @@ export abstract class Plugin {
         name: t.name,
         description: t.description,
         parametersJson: t.parametersJson,
+        // Always present on the wire: `false` is what an absent flag means, and
+        // a hand-written `listTools` that never heard of the field sends it too.
+        wantsAttachments: t.wantsAttachments === true,
       })),
     };
   }
 
   private async handleCallTool(call: any) {
     const { toolName, argumentsJson } = call.request;
+    // The pictures are a field in the BODY, like the invocation, and belong to
+    // this one call: they enter their own store here, around the handler, and
+    // `ctx.attachments` reads them back. An empty list enters too, so a call
+    // nested inside another can never see the outer call's pictures.
+    const attachments = attachmentsFromCall(call);
     // In-band, never a gRPC error: a failed tool call is data the AI loop has
     // to read. "You have no API key configured" is the model's cue to tell the
     // user what to do, and a transport error hides it from the model entirely.
     try {
-      const result = await this.callTool(toolName, argumentsJson);
+      const result = await withAttachments(attachments, () => this.callTool(toolName, argumentsJson));
       return {
         success: result.success,
         result: result.result,
@@ -1090,12 +1513,158 @@ export abstract class Plugin {
     call.end();
   }
 
+  /**
+   * A refusal the plugin MEANT travels in the body (`errorCode`), so the daemon
+   * can tell "my allowance is spent, use the fallback" from "this plugin is
+   * broken". Only a throw becomes a status; an un-overridden hook answers
+   * UNIMPLEMENTED, the protocol's word for absent.
+   */
+  private async handleWebSearch(call: any) {
+    const req = webSearchRequestFromWire(call.request ?? {});
+    const answer = await this.webSearch(req);
+    return webSearchResponseToWire(answer, req.count);
+  }
+
+  /**
+   * The shape of `handleWebSearch`: a refusal the plugin MEANT travels in the
+   * body (`errorCode`), so the daemon can tell "my allowance is spent, try the
+   * person's own provider" from "this plugin is broken". Only a throw becomes a
+   * status; an un-overridden hook answers UNIMPLEMENTED.
+   */
+  private async handleImageGenerate(call: any) {
+    const req = imageRequestFromWire(call.request ?? {});
+    return imageResponseToWire(await this.imageGenerate(req));
+  }
+
+  /** Optional: an un-overridden hook answers UNIMPLEMENTED, the daemon's "no list". */
+  private async handleImageGetModels(_call: any) {
+    return imageModelListWire(await this.imageGetModels());
+  }
+
+  // A refusal the plugin MEANT (`MusicRefusal`) travels in the body; any other
+  // throw becomes a status, and an un-overridden hook answers UNIMPLEMENTED.
+
+  private async handleMusicSubscribe(call: any): Promise<void> {
+    if (!this.overrides("musicControl")) {
+      this.failStream(call, new HookUnimplemented("this plugin is not a music provider"));
+      return;
+    }
+    const signal = { cancelled: false };
+    call.on?.("cancelled", () => {
+      signal.cancelled = true;
+    });
+    try {
+      for await (const snapshot of this.music.stream(undefined, signal)) {
+        if (signal.cancelled) break;
+        call.write(snapshot);
+      }
+      call.end();
+    } catch (e: unknown) {
+      this.failStream(call, e);
+    }
+  }
+
+  /**
+   * A session key this plugin never reported is answered `not_found` before the
+   * hook runs. The daemon only sends keys it read from a snapshot;
+   * `astra-plugin test` sends one nobody reports, and a hook that ignores the
+   * key must not like the author's real track for it.
+   */
+  private refuseUnreported(sessionKey: string): void {
+    if (sessionKey && this.overrides("musicControl") && !this.music.knowsSession(sessionKey)) {
+      throw new MusicRefusal("not_found", `this plugin reports no session '${sessionKey}'`);
+    }
+  }
+
+  private async handleMusicControl(call: any) {
+    try {
+      const req = musicControlFromWire(call.request ?? {});
+      this.refuseUnreported(req.sessionKey);
+      await this.musicControl(req);
+      return {};
+    } catch (e: unknown) {
+      const refused = musicRefusalWire(e);
+      if (refused) return refused;
+      throw e;
+    }
+  }
+
+  private async handleMusicGetQueue(call: any) {
+    const req = musicQueueFromWire(call.request ?? {});
+    try {
+      this.refuseUnreported(req.sessionKey);
+      const answer = await this.musicGetQueue(req);
+      const queue: MusicQueue = Array.isArray(answer) ? { items: answer, currentIndex: -1 } : answer;
+      return {
+        items: queue.items.slice(0, req.limit).map(musicItemWire),
+        currentIndex: queue.currentIndex,
+      };
+    } catch (e: unknown) {
+      const refused = musicRefusalWire(e);
+      if (refused) return { ...refused, currentIndex: -1 };
+      throw e;
+    }
+  }
+
+  private async handleMusicSearch(call: any) {
+    const req = musicSearchFromWire(call.request ?? {});
+    try {
+      const items = await this.musicSearch(req);
+      return { items: (items ?? []).slice(0, req.limit).map(musicItemWire) };
+    } catch (e: unknown) {
+      const refused = musicRefusalWire(e);
+      if (refused) return refused;
+      throw e;
+    }
+  }
+
+  private async handleMusicPlay(call: any) {
+    try {
+      const req = musicPlayFromWire(call.request ?? {});
+      this.refuseUnreported(req.sessionKey);
+      const answer = await this.musicPlay(req);
+      const played: MusicPlayed =
+        answer && "itemRef" in answer ? { item: answer as MusicItem } : (answer as MusicPlayed) ?? {};
+      return {
+        played: played.item ? musicItemWire(played.item) : null,
+        sessionKey: played.sessionKey ?? "",
+      };
+    } catch (e: unknown) {
+      const refused = musicRefusalWire(e);
+      if (refused) return refused;
+      throw e;
+    }
+  }
+
+  /**
+   * The WHOLE set now, then on every publish — no heartbeat: Astra keeps the
+   * last set until the next. A plugin that draws no widgets answers
+   * UNIMPLEMENTED.
+   */
+  private async handleNativeWidgetSubscribe(call: any): Promise<void> {
+    if (!this.drawsNativeWidgets()) {
+      this.failStream(call, new HookUnimplemented("this plugin draws no native widgets"));
+      return;
+    }
+    const abort = new AbortController();
+    call.on?.("cancelled", () => abort.abort());
+    try {
+      for await (const set of this.nativeWidgets.stream(abort.signal)) {
+        call.write(set);
+      }
+      call.end();
+    } catch (e: unknown) {
+      this.failStream(call, e);
+    }
+  }
+
+  private async handleNativeWidgetAction(call: any) {
+    await this.nativeWidgetAction(widgetActionFromWire(call.request ?? {}));
+    return {};
+  }
+
   private async handleAiGetModels(_call: any) {
-    const { models, defaultModel } = await this.aiGetModels();
-    return {
-      models: models.map((m) => ({ id: m.id, name: m.name })),
-      defaultModel,
-    };
+    return aiModelListWire(await this.aiGetModels());
   }
 
   private async handleExecuteAction(call: any) {
@@ -1139,6 +1708,7 @@ export abstract class Plugin {
       pointerEvents: c.pointerEvents !== false,
       zIndex: c.zIndex || 0,
       props: c.props || {},
+      desktopWidget: c.desktopWidget,
     })) };
   }
 
@@ -1148,7 +1718,7 @@ export abstract class Plugin {
 
     let result: unknown;
     try {
-      result = await this.handleUiCall(method, paramsJson);
+      result = await this.handleWidgetUiCall(method, paramsJson, call.request.widgetContext ?? undefined);
     } catch (e: unknown) {
       // The daemon relays `errorDetail` on to the panel as
       // `CallPluginFromUiResponse.error_detail`, so a plugin's own UI can render

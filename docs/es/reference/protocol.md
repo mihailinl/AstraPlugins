@@ -2,22 +2,22 @@
 
 # Referencia del protocolo
 
-Generación de protocolo **1**. 10 servicios, 163 RPC. Fuente:
+Generación de protocolo **1**. 10 servicios, 209 RPC. Fuente:
 [`proto/plugin.proto`](../../../proto/plugin.proto), un recorte
 generado del `astra.proto` de Astra
-(`surface-sha256: d173c81fd30bb6fd…`, el digest del cuerpo orientado a
+(`surface-sha256: dbc33503692b2052…`, el digest del cuerpo orientado a
 plugins del que trata esta página), fijado por
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION) en
-`sha256:f0c280d792105b09…`. Cada copia vendorizada en los tres SDK tiene
+`sha256:cecf0d11e9114128…`. Cada copia vendorizada en los tres SDK tiene
 ese mismo hash; `tools/check-proto.sh` es lo que lo confirma.
 
 ## Los tres servicios de plugin
 
 | Servicio | Dirección | RPC | Quién lo sirve |
 |---|---|---|---|
-| [`PluginCapabilityService`](#plugincapabilityservice) | daemon → plugin | 25 | tu plugin |
-| [`PluginHostService`](#pluginhostservice) | plugin → daemon | 10 | el daemon |
-| [`PluginService`](#pluginservice) | UI → daemon | 23 | el daemon |
+| [`PluginCapabilityService`](#plugincapabilityservice) | daemon → plugin | 35 | tu plugin |
+| [`PluginHostService`](#pluginhostservice) | plugin → daemon | 16 | el daemon |
+| [`PluginService`](#pluginservice) | UI → daemon | 26 | el daemon |
 
 La generación de protocolo es el contrato. Un plugin la envía en
 `PluginRegisterRequest.protocol_version`, y el daemon responde con su
@@ -39,7 +39,7 @@ protocolo para *este plugin no tiene ese hook* — no para un error.
 | `TtsSynthesizeStream` | `tts` | `PluginTtsSynthesizeRequest` | `PluginAudioChunk` | server | unrouted | Sintetiza un enunciado como un stream de chunks, para reducir la latencia del primer audio. |
 | `TtsListVoices` | `tts` | `Empty` | `PluginTtsVoicesResponse` | unary | live | Las voces que este proveedor expone en el selector de ajustes de Voice. |
 | `TtsGetConfigFields` | `tts` | `Empty` | `PluginConfigFieldsResponse` | unary | live | Campos de ajustes TTS adicionales, renderizados por DynamicField en la página Voice. |
-| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | live | Entrega una clave de contenido de voz licenciada para sellado único vinculado a la máquina. |
+| `TtsActivate` | `tts` | `PluginTtsActivateRequest` | `PluginTtsActivateResponse` | unary | unrouted | Entrega una clave de contenido de voz licenciada para sellado único vinculado a la máquina. |
 | `SttProcess` | `stt` | `PluginAudioChunk` | `PluginSttEvent` | bidi | live | Chunks de audio entran, eventos de transcripción salen; cubre STT tanto de una sola vez como en streaming. |
 | `SttGetLanguages` | `stt` | `Empty` | `PluginSttLanguagesResponse` | unary | live | Los códigos de idioma que acepta este reconocedor. |
 | `SttGetConfigFields` | `stt` | `Empty` | `PluginConfigFieldsResponse` | unary | live | Campos de ajustes STT adicionales, renderizados por DynamicField en la página Voice. |
@@ -47,7 +47,17 @@ protocolo para *este plugin no tiene ese hook* — no para un error.
 | `SttUnload` | `stt` | `Empty` | `Empty` | unary | live | Descarga el modelo del reconocedor para que idle-unload libere VRAM de verdad. |
 | `SttGetLoadState` | `stt` | `Empty` | `SttLoadStateResponse` | unary | live | Reporta Loaded / NotLoaded / NotNeeded para que el daemon pueda gestionar idle-unload. |
 | `AiComplete` | `ai_provider` | `PluginAiCompleteRequest` | `PluginAiStreamChunk` | server | live | Transmite en streaming una completion de modelo; la única forma en que un plugin puede ser un proveedor de IA. |
-| `AiGetModels` *(obsoleto)* | `ai_provider` | `Empty` | `PluginAiModelsResponse` | unary | deprecated | Lista los modelos que este proveedor puede ejecutar. |
+| `AiGetModels` | `ai_provider` | `Empty` | `PluginAiModelsResponse` | unary | live | Lista los modelos que este proveedor puede ejecutar, y cómo quiere usarse cada uno (sus hints), para el selector de modelos de Astra. |
+| `WebSearch` | `web_search` | `PluginWebSearchRequest` | `PluginWebSearchResponse` | unary | live | Answer one web search for the assistant's web_search tool, as a provider the user picks. |
+| `ImageGenerate` | `image_provider` | `PluginImageGenerateRequest` | `PluginImageGenerateResponse` | unary | live | Dibuja UNA imagen para la herramienta generate_image del asistente, como el proveedor de imágenes que elige el usuario o, primero, mientras el plugin es el proveedor de IA del chat. |
+| `ImageGetModels` | `image_provider` | `Empty` | `PluginImageModelsResponse` | unary | live | Lista los modelos de imagen que ofrece este proveedor, para el selector, y cuáles de ellos aceptan imágenes para editar. |
+| `MusicSubscribe` | `music_provider` | `Empty` | `PluginMusicSnapshot` | server | live | Report what the music services the plugin reaches are playing, as a stream of WHOLE snapshots the media hub merges into the player widget, the island and the AI media tools. |
+| `MusicControl` | `music_provider` | `PluginMusicControlRequest` | `PluginMusicResult` | unary | live | Carry out one verb on one session: play, pause, next, previous, seek, like, unlike, shuffle, repeat, volume. |
+| `MusicGetQueue` | `music_provider` | `PluginMusicQueueRequest` | `PluginMusicQueueResponse` | unary | live | List a session's queue around the playing item, for the widget's queue panel and the AI's get_music_queue. |
+| `MusicSearch` | `music_provider` | `PluginMusicSearchRequest` | `PluginMusicSearchResponse` | unary | live | Search a service's catalogue; items carry the plugin's own reference, handed back to MusicPlay. |
+| `MusicPlay` | `music_provider` | `PluginMusicPlayRequest` | `PluginMusicPlayResponse` | unary | live | Start, or queue next / at the end, an item or the first match for words — what the AI's play_music and the widget's search rows call. |
+| `NativeWidgetSubscribe` | `native_widgets` | `Empty` | `PluginNativeWidgets` | server | live | Envía los árboles de los widgets que el plugin dibuja en la barra de tareas y la isla de Astra — los bloques de construcción de GPUI como datos — como un stream de conjuntos COMPLETOS, uno en cada cambio. |
+| `NativeWidgetAction` | `native_widgets` | `PluginNativeWidgetAction` | `Empty` | unary | live | Un clic (sin valor) o un giro de la rueda (un valor: muescas, + hacia arriba) en uno de los widgets del plugin, con el nombre on_click / on_wheel que le dio su árbol. |
 | `ExecuteAction` | `actions` | `PluginExecuteActionRequest` | `PluginExecuteActionResponse` | unary | live | Ejecuta una acción de paso de comando que aportó este plugin. |
 | `GetPluginActionTypes` | `actions` | `Empty` | `PluginActionTypesResponse` | unary | live | Los tipos de action que este plugin añade al editor de comandos, leídos al arrancar. |
 | `GetPluginTriggerTypes` | `triggers` | `Empty` | `PluginTriggerTypesResponse` | unary | live | Los tipos de trigger que este plugin añade al editor de comandos, leídos al arrancar. |
@@ -81,6 +91,12 @@ capabilities que declaraste.
 | `SetVariable` | `set_variable` | `PluginSetVariableRequest` | `Empty` | unary | live | Publica una variable que comandos y otros plugins pueden leer. |
 | `SetThemeContribution` | `set_theme_contribution` | `PluginThemeContribution` | `Empty` | unary | live | Aporta colores, fondo de pantalla y shader al tema activo de Astra. |
 | `PushToUi` | `push_to_ui` | `PluginUiPushRequest` | `Empty` | unary | live | Envía un evento a los propios iframes de este plugin — la ruta de retorno para CallFromUi. |
+| `Speak` | `speak` | `PluginSpeakRequest` | `PluginSpeakResponse` | unary | live | Say the plugin's own words aloud in Astra's voice; answers once they were said, stopped, or refused. |
+| `StopSpeaking` | `speak` | `Empty` | `Empty` | unary | live | Stop everything this plugin asked to be said, sounding and queued, and nothing else Astra is saying. |
+| `GetUserIdentity` | `read_user_identity` | `Empty` | `PluginUserIdentity` | unary | live | Pseudonyms for this installation and the signed-in account, made for this plugin alone; never the account's own id, a name, an email or a hardware serial. |
+| `RequestSettingsChange` | `request_settings_change` | `PluginSettingsChangeRequest` | `PluginSettingsChangeResponse` | unary | live | Ask the person to change some of Astra's settings — only the ones the assistant itself may change — on a card they answer; nothing changes without their Allow. |
+| `ProposeCommand` | `propose_commands` | `PluginProposeCommandRequest` | `PluginProposeCommandResponse` | unary | live | Offer the person one portable command to keep, under this plugin's own key; they keep it only from Astra's Workshop sheet, which shows every trigger and step. |
+| `GetAiSettings` | `read_ai_settings` | `GetAiSettingsRequest` | `PluginAiSettings` | unary | live | The user's chat provider, model and endpoint (never a key), so a plugin never reads Astra's files for them. |
 
 `none` significa que cualquier plugin puede llamarla siempre — el
 conjunto de arranque, sobre el que el daemon no ejecuta ninguna
@@ -122,16 +138,19 @@ plugin en un usuario.
 | `UpdatePluginConfig` | `UpdatePluginConfigRequest` | `Empty` | unary | Actualiza la config del plugin |
 | `BrowsePluginRegistry` | `PluginBrowseRequest` | `PluginBrowseResponse` | unary | Explora el registro de plugins |
 | `CheckPluginUpdates` | `Empty` | `PluginUpdatesResponse` | unary | Comprueba actualizaciones de los plugins instalados |
-| `UpdatePlugin` | `PluginIdRequest` | `PluginStatusMsg` | unary | Actualiza un plugin a la última versión |
+| `UpdatePlugin` | `UpdatePluginRequest` | `UpdatePluginResponse` | unary | Actualiza un plugin a la última versión |
 | `SideloadPlugin` | `SideloadPluginRequest` | `PluginStatusMsg` | unary | Hace sideload de un plugin desde una ruta local (modo dev) |
 | `ImportPluginFile` | `ImportPluginFileRequest` | `PluginStatusMsg` | unary | Importa un plugin desde un archivo ZIP .astraplugin local |
 | `InspectPluginFile` | `InspectPluginFileRequest` | `PluginFileInspection` | unary | Lee un archivo `.astraplugin` SIN instalarlo, para que la pantalla de consentimiento del §4.3 también pueda mostrarse en la vía de importación. |
 | `ResolvePendingUpdate` | `ResolvePendingUpdateRequest` | `PluginStatusMsg` | unary | §4.5/§4.6. |
 | `GetPluginLogs` | `PluginLogsRequest` | `PluginLogsResponse` | unary | Obtiene logs de un plugin (últimas N líneas) |
+| `SubscribePluginLogs` | `PluginLogsRequest` | `PluginLogEvent` | server | El log de un plugin, EN VIVO: el primer mensaje son las últimas N líneas (las mismas que responde GetPluginLogs, con `backlog`), y después cada línea capturada tras ellas — stdout, stderr y la propia RPC `Log` del plugin — exactamente una vez. |
 | `GetPluginProvenance` | `PluginProvenanceRequest` | `PluginProvenanceMsg` | unary | Todo lo que Astra registró sobre de dónde vino un plugin INSTALADO — plan de producción §4.2, el panel de procedencia. |
 | `GetAllUiContributions` | `Empty` | `AllUiContributionsResponse` | unary | Obtiene todas las contribuciones de UI de todos los plugins en ejecución |
 | `GetActiveThemes` | `Empty` | `ActiveThemesResponse` | unary | Obtiene las contribuciones de tema activas de los plugins |
 | `CallPluginFromUi` | `CallPluginFromUiRequest` | `CallPluginFromUiResponse` | unary | Reenvía una llamada de UI al backend de un plugin |
+| `SubscribeNativeWidgets` | `Empty` | `NativeWidgetsSnapshot` | server | Los widgets que los plugins en ejecución dibujan en la barra de Astra y en la isla (manifiesto `[[native_widgets]]`): el conjunto completo al suscribirse y después de cada cambio. |
+| `NativeWidgetAction` | `NativeWidgetActionRequest` | `Empty` | unary | Un clic o un giro de la rueda en un widget de plugin, para su plugin. |
 
 ## El resto del recorte
 
@@ -144,11 +163,11 @@ implica.
 
 | Servicio | RPC |
 |---|---|
-| `CoreService` | 8 |
-| `ChatService` | 12 |
-| `VoiceService` | 34 |
-| `CommandService` | 13 |
-| `ConfigService` | 25 |
+| `CoreService` | 11 |
+| `ChatService` | 19 |
+| `VoiceService` | 48 |
+| `CommandService` | 14 |
+| `ConfigService` | 32 |
 | `MediaService` | 5 |
 | `MonitorService` | 3 |
 
@@ -159,9 +178,7 @@ del wrapper tipado del SDK.
 
 ## Obsolescencias
 
-| RPC | Por qué |
-|---|---|
-| `PluginCapabilityService.AiGetModels` | OBSOLETO — el daemon no tiene punto de llamada ni forma de mostrar la respuesta. |
+Ninguna: ningún RPC de este fragmento lleva `option deprecated = true`.
 
 Un RPC obsoleto sigue declarado. Eliminarlo rompería las
 implementaciones de trait generadas que emite cada SDK, y un plugin que

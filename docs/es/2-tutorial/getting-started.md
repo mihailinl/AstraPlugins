@@ -15,28 +15,28 @@ el build está en rojo antes de que lo leas.
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
-./astra-plugin-0.2.1-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
+./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
 ```
 
 Pon el `astra-plugin` extraído en algún lugar de tu `PATH`, como
 `~/.local/bin`. Toma el archivo **musl** en cualquier Linux — el de gnu
 necesita glibc 2.39 o más nuevo, que Ubuntu 22.04, Debian 12 y RHEL 9 no
-tienen. En Windows toma `astra-plugin-0.2.1-windows-x64.zip`.
-`--ignore-missing` importa: `SHA256SUMS.txt` lista los tres archivos, y
-sin él `sha256sum` sale con 1 por los dos que no descargaste.
+tienen. En Windows toma `astra-plugin-0.6.0-windows-x64.zip`.
+`--ignore-missing` importa: `SHA256SUMS.txt` lista los cuatro archivos, y
+sin él `sha256sum` sale con 1 por los tres que no descargaste.
 
 <!-- doctest: output from="astra-plugin --version" -->
 ```
 astra-plugin <version>
 ```
 
-Un binario `0.2.1` descargado imprime `astra-plugin 0.2.1`.
+Un binario `0.6.0` descargado imprime `astra-plugin 0.6.0`.
 
-**O compila desde el código fuente** — la vía en macOS y ARM Linux, donde
+**O compila desde el código fuente** — la vía en ARM Linux y Macs con Intel, donde
 todavía no hay archivo. Tarda unos minutos:
 
 <!-- doctest: cli -->
@@ -50,7 +50,7 @@ commit que `master` lleve cuando lo ejecutes, así que lo que se imprime
 es la versión de ese commit y no una que hayas elegido tú. Desde un clon,
 `cargo install --path astra-plugin-cli --locked` hace lo mismo.
 
-**Una compilación desde el código fuente necesita Rust 1.85 o más nuevo y
+**Una compilación desde el código fuente necesita Rust 1.88 o más nuevo y
 `protoc` en tu PATH.** Sin `protoc` la compilación se detiene en ``Could
 not find `protoc` ``. Instálalo con `apt install protobuf-compiler`,
 `pacman -S protobuf`, `brew install protobuf`, o `winget install
@@ -78,11 +78,7 @@ objeto de la etiqueta `dc1a044876926e9cf1170f034e2eab533ec07641`; hoy la
 etiqueta es ligera, así que ya nada imprime ese SHA. Versión larga:
 [Instalar la CLI](../install-cli.md#el-bug-que-rompe-un-primer-release-y-cómo-saber-si-tu-compilación-lleva-el-arreglo).
 
-Un apunte, que no te bloquea: la CLI no está en crates.io, así que
-`cargo install astra-plugin-cli` falla — depende de un crate vendorizado
-por ruta, que cargo no empaquetará. Descarga un archivo o compila desde
-git. Detalle completo, incluyendo cómo verificar la descarga contra su
-paquete Sigstore: [Instalar la CLI](../install-cli.md).
+Para comprobar una descarga con su paquete Sigstore, consulta [Instalar la CLI](../install-cli.md).
 
 Comprueba la máquina antes de culpar al código:
 
@@ -135,7 +131,7 @@ dice-roller/
 su nombre, y el registro los vuelve a leer del bundle verificado para construir
 la tarjeta y la página de tu listado. Son lo que ve una persona antes de
 decidir instalarte, así que reemplázalos antes de publicar —
-[Aparecer en el listado](../5-publish/get-listed.md) dice qué quiere cada uno.
+[Aparecer en el listado](../publishing.md) dice qué quiere cada uno.
 
 `--lang` acepta `rust`, `python` o `typescript`; `--template` elige las
 capabilities y el código de ejemplo, y `--capabilities tools,triggers`
@@ -145,9 +141,9 @@ sobrescribe lo que implique la plantilla.
 
 | Lenguaje | El scaffold fija | Publicado |
 |---|---|---|
-| Rust | `astra-plugin-sdk = "0.7"` | crates.io 0.7.1 |
-| Python | `astra-plugin-sdk>=0.6,<0.7` | PyPI 0.6.1 |
-| TypeScript | `"astra-plugin-sdk": "^0.7.0"` | npm 0.7.0 |
+| Rust | `astra-plugin-sdk = "0.7"` | crates.io 0.7.7 |
+| Python | `astra-plugin-sdk>=0.6,<0.7` | PyPI 0.6.6 |
+| TypeScript | `"astra-plugin-sdk": "^0.7.0"` | npm 0.7.5 |
 
 Eso se resuelve desde los registros, así que `cargo build`, `pip install -r
 requirements.txt` y `bun install` funcionan en un proyecto nuevo sin nada
@@ -459,34 +455,47 @@ Luego una sola solicitud, una vez para siempre, y cada release posterior no
 requiere intervención.
 
 **Una cosa que hacer antes de esa solicitud**, porque es el único paso
-cuya ausencia hace que un plugin correcto sea rechazado: sube
-`.well-known/astra-plugin-owner` a la rama por defecto de tu repositorio,
-con tu login de GitHub dentro. Así es como el registro establece que
-controlas el repositorio que estás listando — la attestation de
-compilación demuestra de dónde vino el paquete, no quién eres tú. Dos
-líneas, junto con tu primer push:
+cuya ausencia hace que un plugin correcto sea rechazado: vincula el repositorio
+a tu cuenta de Minice. Genera un token en el panel en
+https://astra.minice.ai/plugins, y un comando lo escribe en
+`.well-known/astra-plugin-owner`, para hacer commit en tu rama por defecto:
 
-<!-- doctest: illustrative reason="shell against the author's own repository; `cli` blocks must contain an astra-plugin command, and this one is deliberately shell-only" -->
+<!-- doctest: cli -->
 ```bash
-mkdir -p .well-known
-echo 'your-github-login' > .well-known/astra-plugin-owner
+astra-plugin init-ci --binding <token>
 ```
 
-Detalles, y por qué las comprobaciones automáticas no pueden responder
-esto por ti:
-[Conseguir el listado §2](../5-publish/get-listed.md#2--demuestra-que-controlas-el-repositorio).
+Así es como el registro sabe qué cuenta habla por el repositorio que estás
+listando — la attestation de compilación demuestra de dónde vino el paquete,
+no quién eres tú. Detalles: [Conseguir el listado — Vincula tu repositorio](../publishing.md#vincula-tu-repositorio).
 
-Nota lo que publicar **no es**: subir este repositorio a GitHub no publica
-tu plugin, ni tampoco enviarle a alguien el `.astraplugin` que acabas de
-compilar. El registro fija el digest de un archivo que produjo la CI y lee
-la attestation de compilación adjunta a él, y un archivo compilado en tu
-portátil no tiene ninguna de las dos cosas.
+Fíjate en lo que publicar **no** es: subir este repositorio a GitHub no publica
+tu plugin, y mandarle a alguien el `.astraplugin` que acabas de compilar
+tampoco.
 
-**→ [Publicar un plugin](../publishing.md)** — todo el recorrido en una sola
-página, desde aquí hasta un plugin listado, con cada comando y su salida
-esperada. Las páginas de cada etapa detrás de ella:
-[Publicar release con CI](../5-publish/release-with-ci.md) ·
-[Conseguir el listado](../5-publish/get-listed.md)
+**→ [Publicar un plugin](../publishing.md)**: todo el recorrido en una página.
+
+## Añade una interfaz
+
+Una página de plugin, una sección en Ajustes o una tarjeta en la cuadrícula de Inicio no deberían dibujar sus propios botones, campos y listas. Desde Astra 0.2.7 cualquier plugin puede usar el **Plugin UI Kit**: los mismos controles que usa Astra, que siguen el idioma, la paleta y el ajuste de Cristal del usuario sin CSS propio. Necesitas CLI 0.5.1 o posterior.
+
+<!-- doctest: illustrative reason="scaffold commands for UI plugins; the tool scaffold in step 2 is the one this page runs" -->
+```bash
+astra-plugin new my-panel --template ui                # vanilla JavaScript frontend
+astra-plugin new my-panel --template ui --ui react     # React frontend
+astra-plugin new my-widget --template desktop-widget   # a card on the Home grid
+```
+
+El frontend no depende del backend: añade `--lang python` o `--lang typescript` y la interfaz sigue igual. En la página, espera al Kit y monta sus controles:
+
+<!-- doctest: illustrative reason="runs only inside the Astra window, where the host provides astra.loadUi" -->
+```js
+const ui = await astra.loadUi({apiVersion: 1});
+ui.mount(document.getElementById('app'),
+  ui.h(ui.Button, {onClick: () => console.log('clicked')}, 'Hello'));
+```
+
+La [guía del Plugin UI Kit](../4-sdk/ui-kit.md) enumera todos los componentes, y [Widgets de escritorio](../4-sdk/desktop-widgets.md) cubre los widgets. Tu propio HTML y CSS siguen permitidos, pero solo para lo que el Kit no tiene.
 
 ## Lo mismo en Python
 
@@ -572,7 +581,7 @@ if (require.main === module) app.run();
 | La API completa de Rust | [SDK de Rust](../4-sdk/rust.md) |
 | Cada clave de `plugin.toml` | [referencia del manifiesto](../reference/manifest.md) |
 | Cada hook, en cada SDK | [paridad](../reference/parity.md) |
-| Publicarlo | [Publicar release con CI](../5-publish/release-with-ci.md) |
+| Publicarlo | [Publicar release con CI](../publishing.md) |
 | Algo está roto | [Solución de problemas](../6-operate/troubleshooting.md) |
 | Un ejemplo desarrollado | [Ejemplos](../7-examples/README.md) — once de ellos |
 </content>

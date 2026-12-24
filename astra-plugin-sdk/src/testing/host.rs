@@ -76,8 +76,10 @@ pub struct ChatMessage {
     pub voice_enabled: bool,
 }
 
-/// The names this module accepts for a host RPC, in the spelling
-/// `spec/hooks.yaml` uses for its `permission` column.
+/// The names this module accepts for a host RPC: the [`Host`] method's name
+/// (`stop_speaking`, `propose_command`), NOT the permission that gates it
+/// (`speak`, `propose_commands`) — two RPCs can share one permission, and a
+/// failure is injected into one call.
 ///
 /// Injection is by name, and a name with a typo in it would inject nothing at
 /// all — a test that silently stops testing. Every entry point that takes one
@@ -87,6 +89,12 @@ pub const HOST_RPCS: &[&str] = &[
     "log",
     "get_config",
     "get_daemon_info",
+    "get_ai_settings",
+    "speak",
+    "stop_speaking",
+    "get_user_identity",
+    "request_settings_change",
+    "propose_command",
     "set_variable",
     "push_to_ui",
     "send_chat_message",
@@ -147,6 +155,9 @@ struct Inner {
     ui_pushes: Vec<UiPush>,
     chats: Vec<ChatMessage>,
     themes: Vec<proto::PluginThemeContribution>,
+    spoken: Vec<String>,
+    settings_requests: Vec<proto::PluginSettingsChangeRequest>,
+    command_offers: Vec<proto::PluginProposeCommandRequest>,
 }
 
 impl Recorded {
@@ -219,6 +230,30 @@ impl Recorded {
         self.with(|i| i.themes.clone())
     }
 
+    /// The text of every `Speak` that reached the host, in order — including
+    /// one the host then answered `NotSpoken`, because what the plugin ASKED
+    /// to say is the assertion. `StopSpeaking` is in [`calls`](Self::calls)
+    /// (`call_count("stop_speaking")`).
+    pub fn spoken(&self) -> Vec<String> {
+        self.with(|i| i.spoken.clone())
+    }
+
+    /// Every `RequestSettingsChange` that reached the host, in order, as the
+    /// plugin sent it — the changes (each `value_json` as serialised) and the
+    /// reason — including one the host then refused, because what the plugin
+    /// ASKED for is the assertion.
+    pub fn settings_change_requests(&self) -> Vec<proto::PluginSettingsChangeRequest> {
+        self.with(|i| i.settings_requests.clone())
+    }
+
+    /// Every `ProposeCommand` that reached the host, in order, as the plugin
+    /// sent it — the key, the command's JSON and the reason — including one
+    /// the host then refused, because what the plugin OFFERED is the
+    /// assertion.
+    pub fn command_offers(&self) -> Vec<proto::PluginProposeCommandRequest> {
+        self.with(|i| i.command_offers.clone())
+    }
+
     /// The last value the plugin published for `name`, if any.
     pub fn variable(&self, name: &str) -> Option<String> {
         self.with(|i| {
@@ -261,6 +296,15 @@ impl Recorded {
     pub(crate) fn theme(&self, t: proto::PluginThemeContribution) {
         self.with(|i| i.themes.push(t));
     }
+    pub(crate) fn speech(&self, text: String) {
+        self.with(|i| i.spoken.push(text));
+    }
+    pub(crate) fn settings_request(&self, r: proto::PluginSettingsChangeRequest) {
+        self.with(|i| i.settings_requests.push(r));
+    }
+    pub(crate) fn command_offer(&self, r: proto::PluginProposeCommandRequest) {
+        self.with(|i| i.command_offers.push(r));
+    }
 }
 
 impl std::fmt::Debug for Recorded {
@@ -301,6 +345,39 @@ pub struct RecordingHost {
     chat_reply: Mutex<Vec<String>>,
     config_json: Mutex<String>,
     daemon_info: Mutex<proto::PluginDaemonInfoResponse>,
+    ai_settings: Mutex<proto::PluginAiSettings>,
+    speak_response: Mutex<proto::PluginSpeakResponse>,
+    user_identity: Mutex<proto::PluginUserIdentity>,
+    settings_change_response: Mutex<proto::PluginSettingsChangeResponse>,
+    command_offer_response: Mutex<proto::PluginProposeCommandResponse>,
+}
+
+/// What a `ProposeCommand` the person kept, switched on, answers: the default
+/// of [`RecordingHost::set_command_offer_response`] and of the mock daemon.
+pub(crate) fn kept() -> proto::PluginProposeCommandResponse {
+    proto::PluginProposeCommandResponse {
+        outcome: proto::PluginProposeCommandOutcome::Saved as i32,
+        enabled: true,
+        ..Default::default()
+    }
+}
+
+/// What a `RequestSettingsChange` the person allowed answers: the default of
+/// [`RecordingHost::set_settings_change_response`] and of the mock daemon.
+pub(crate) fn allowed() -> proto::PluginSettingsChangeResponse {
+    proto::PluginSettingsChangeResponse {
+        outcome: proto::PluginSettingsChangeOutcome::Applied as i32,
+        ..Default::default()
+    }
+}
+
+/// What a `Speak` that was heard answers: the default of
+/// [`RecordingHost::set_speak_response`] and of the mock daemon.
+pub(crate) fn heard() -> proto::PluginSpeakResponse {
+    proto::PluginSpeakResponse {
+        outcome: proto::PluginSpeechOutcome::Spoken as i32,
+        error: None,
+    }
 }
 
 impl RecordingHost {
@@ -313,6 +390,11 @@ impl RecordingHost {
             chat_reply: Mutex::new(Vec::new()),
             config_json: Mutex::new("{}".to_string()),
             daemon_info: Mutex::new(proto::PluginDaemonInfoResponse::default()),
+            ai_settings: Mutex::new(proto::PluginAiSettings::default()),
+            speak_response: Mutex::new(heard()),
+            user_identity: Mutex::new(proto::PluginUserIdentity::default()),
+            settings_change_response: Mutex::new(allowed()),
+            command_offer_response: Mutex::new(kept()),
         })
     }
 
@@ -356,6 +438,111 @@ impl RecordingHost {
     /// What `get_daemon_info()` answers.
     pub fn set_daemon_info(&self, info: proto::PluginDaemonInfoResponse) {
         *self.daemon_info.lock().unwrap_or_else(|e| e.into_inner()) = info;
+    }
+
+    /// What `get_ai_settings()` answers.
+    pub fn set_ai_settings(&self, settings: proto::PluginAiSettings) {
+        *self.ai_settings.lock().unwrap_or_else(|e| e.into_inner()) = settings;
+    }
+
+    /// What `speak()` answers. Heard (`PluginSpeechOutcome::Spoken`) until
+    /// told otherwise; stage a `NotSpoken` with a `PluginError` to test the
+    /// branch a rate-limited or voice-off plugin takes:
+    ///
+    /// ```no_run
+    /// # use astra_plugin_sdk::{proto, testing::RecordingHost};
+    /// let host = RecordingHost::new("kettle");
+    /// host.set_speak_response(proto::PluginSpeakResponse {
+    ///     outcome: proto::PluginSpeechOutcome::NotSpoken as i32,
+    ///     error: Some(proto::PluginError {
+    ///         code: proto::PluginErrorCode::PluginErrorRateLimited as i32,
+    ///         retry_after_ms: 2_000,
+    ///         ..Default::default()
+    ///     }),
+    /// });
+    /// ```
+    ///
+    /// The text is recorded either way ([`Recorded::spoken`]). A refusal by
+    /// the daemon's gates (no `speak` grant) is [`deny`](Self::deny)`("speak")`,
+    /// an `Err`, not an outcome.
+    pub fn set_speak_response(&self, response: proto::PluginSpeakResponse) {
+        *self.speak_response.lock().unwrap_or_else(|e| e.into_inner()) = response;
+    }
+
+    /// What `get_user_identity()` answers. Empty (nobody signed in, no
+    /// installation key) until told otherwise.
+    pub fn set_user_identity(&self, identity: proto::PluginUserIdentity) {
+        *self.user_identity.lock().unwrap_or_else(|e| e.into_inner()) = identity;
+    }
+
+    /// The text of every `speak()`, in order.
+    pub fn spoken(&self) -> Vec<String> {
+        self.recorded.spoken()
+    }
+
+    /// What `request_settings_change()` answers. Applied (the person allowed
+    /// it) until told otherwise; stage another outcome to test the branch a
+    /// declined, timed-out or refused plugin takes:
+    ///
+    /// ```no_run
+    /// # use astra_plugin_sdk::{proto, testing::RecordingHost};
+    /// let host = RecordingHost::new("prime");
+    /// host.set_settings_change_response(proto::PluginSettingsChangeResponse {
+    ///     outcome: proto::PluginSettingsChangeOutcome::Refused as i32,
+    ///     code: "rate_limited".into(),
+    ///     error: Some(proto::PluginError {
+    ///         code: proto::PluginErrorCode::PluginErrorRateLimited as i32,
+    ///         retry_after_ms: 90_000,
+    ///         ..Default::default()
+    ///     }),
+    ///     ..Default::default()
+    /// });
+    /// ```
+    ///
+    /// The request is recorded either way
+    /// ([`Recorded::settings_change_requests`]). A refusal by the daemon's
+    /// gates (no `request_settings_change` grant) is
+    /// [`deny`](Self::deny)`("request_settings_change")`, an `Err`, not an
+    /// outcome.
+    pub fn set_settings_change_response(&self, response: proto::PluginSettingsChangeResponse) {
+        *self
+            .settings_change_response
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = response;
+    }
+
+    /// Every `request_settings_change()`, in order.
+    pub fn settings_change_requests(&self) -> Vec<proto::PluginSettingsChangeRequest> {
+        self.recorded.settings_change_requests()
+    }
+
+    /// What `propose_command()` answers. Saved and switched on (the person
+    /// kept it with Enable on) until told otherwise; stage another outcome to
+    /// test the branch an unchanged, declined, timed-out or refused offer
+    /// takes:
+    ///
+    /// ```no_run
+    /// # use astra_plugin_sdk::{proto, testing::RecordingHost};
+    /// let host = RecordingHost::new("news");
+    /// host.set_command_offer_response(proto::PluginProposeCommandResponse {
+    ///     outcome: proto::PluginProposeCommandOutcome::Declined as i32,
+    ///     ..Default::default()
+    /// });
+    /// ```
+    ///
+    /// The offer is recorded either way ([`Recorded::command_offers`]). A
+    /// refusal by the daemon's gates (no `propose_commands` grant) is
+    /// [`deny`](Self::deny)`("propose_command")`, an `Err`, not an outcome.
+    pub fn set_command_offer_response(&self, response: proto::PluginProposeCommandResponse) {
+        *self
+            .command_offer_response
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = response;
+    }
+
+    /// Every `propose_command()`, in order.
+    pub fn command_offers(&self) -> Vec<proto::PluginProposeCommandRequest> {
+        self.recorded.command_offers()
     }
 
     /// What `send_chat_message()` streams back, one chunk per string.
@@ -501,6 +688,95 @@ impl Host for RecordingHost {
         }
         Ok(self
             .daemon_info
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone())
+    }
+
+    async fn get_ai_settings(&self) -> Result<proto::PluginAiSettings> {
+        self.recorded.note("get_ai_settings");
+        if let Some(e) = self.staged("get_ai_settings", "GetAiSettings") {
+            return Err(e);
+        }
+        Ok(self
+            .ai_settings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone())
+    }
+
+    async fn speak(&self, text: &str) -> Result<proto::PluginSpeakResponse> {
+        self.recorded.note("speak");
+        if let Some(e) = self.staged("speak", "Speak") {
+            return Err(e);
+        }
+        self.recorded.speech(text.to_string());
+        Ok(self
+            .speak_response
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone())
+    }
+
+    async fn stop_speaking(&self) -> Result<()> {
+        self.recorded.note("stop_speaking");
+        if let Some(e) = self.staged("stop_speaking", "StopSpeaking") {
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    async fn get_user_identity(&self) -> Result<proto::PluginUserIdentity> {
+        self.recorded.note("get_user_identity");
+        if let Some(e) = self.staged("get_user_identity", "GetUserIdentity") {
+            return Err(e);
+        }
+        Ok(self
+            .user_identity
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone())
+    }
+
+    async fn request_settings_change(
+        &self,
+        changes: &[proto::PluginSettingChange],
+        reason: &str,
+    ) -> Result<proto::PluginSettingsChangeResponse> {
+        self.recorded.note("request_settings_change");
+        if let Some(e) = self.staged("request_settings_change", "RequestSettingsChange") {
+            return Err(e);
+        }
+        self.recorded
+            .settings_request(proto::PluginSettingsChangeRequest {
+                changes: changes.to_vec(),
+                reason: reason.to_string(),
+            });
+        Ok(self
+            .settings_change_response
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone())
+    }
+
+    async fn propose_command(
+        &self,
+        key: &str,
+        command_json: &str,
+        reason: &str,
+    ) -> Result<proto::PluginProposeCommandResponse> {
+        self.recorded.note("propose_command");
+        if let Some(e) = self.staged("propose_command", "ProposeCommand") {
+            return Err(e);
+        }
+        self.recorded
+            .command_offer(proto::PluginProposeCommandRequest {
+                key: key.to_string(),
+                command_json: command_json.to_string(),
+                reason: reason.to_string(),
+            });
+        Ok(self
+            .command_offer_response
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone())

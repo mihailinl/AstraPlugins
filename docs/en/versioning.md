@@ -68,7 +68,7 @@ classes take keyword arguments and the TypeScript SDK reads its descriptor at
 run time, so in those two a new field breaks nothing.
 
 Why a new field is not a minor: every sync of the daemon's slice adds fields —
-37 on messages that already existed, between `sdk-v0.7.1` and 0.7.2 — so a
+49 on messages that already existed, between `sdk-v0.7.1` and 0.7.2 — so a
 minor per field would make every sync a minor, and the minor slot would stop
 meaning *your code may stop compiling*. Why not `#[non_exhaustive]` on the
 generated structs, which would make the rule the compiler's: it also forbids
@@ -115,7 +115,21 @@ A deprecation is a warning, never an error. If a release makes deprecated code
 | Rust: `compat::HostClient` / `DaemonClient` aliases | 0.6.0 | 0.8.0 | `ctx.host()` / `ctx.daemon()` |
 | Python: a `dict` where a capability dataclass is expected | 0.5.0 | 0.7.0 | The dataclass — `VoiceInfo`, `ToolDef`, … — or its `to_proto()` |
 | TypeScript: the `UiPanel` type alias | 0.5.0 | 0.7.0 | `UiContribution` |
-| Hook: `AiGetModels` | 0.6.0 | 0.8.0 | No replacement — nothing in the daemon asks a plugin what models it has |
+| Rust: `DaemonClient` | 0.7.5 | 0.9.0 | `ctx.host()` — `send_chat_message`, `speak`, `subscribed_events()`, `get_user_identity` |
+| Python: `DaemonClient` | 0.6.5 | 0.8.0 | `self.host` — `send_chat_message`, `speak`, `subscribe_events`, `get_user_identity` |
+| TypeScript: `DaemonClient` | 0.7.4 | 0.9.0 | `ctx.host` and the context helpers — `ctx.sendChatMessage()`, `ctx.speak()`, `ctx.getUserIdentity()` |
+
+`DaemonClient`, in all three, is deprecated for a reason of a different kind: it
+has done nothing since SDK 0.5.0. Astra accepts a plugin's session token on
+`PluginHostService` and nowhere else, so every call it makes is refused. It is
+deprecated rather than removed so that code naming it keeps compiling; nothing
+that worked stops working.
+
+One deprecation was withdrawn rather than completed: the hook `AiGetModels`,
+deprecated in 0.6.0 because no daemon asked for it, is live again since Astra
+asks every AI provider for its model list (Rust SDK 0.7.5, Python 0.6.5,
+TypeScript 0.7.4). Nothing was removed, and a plugin that kept its binding works
+as it did.
 
 Two footnotes, because both are the kind of thing this policy exists to prevent:
 
@@ -132,7 +146,7 @@ Rules that live only in a document get forgotten at exactly the moment they
 matter: the release where somebody deletes the thing. So the per-hook half of
 the policy is a column in [`spec/hooks.yaml`](../../spec/hooks.yaml):
 
-<!-- doctest: illustrative reason="one row of spec/hooks.yaml, quoted; the file it belongs to is the source of truth and is checked by tools/parity/check.py" -->
+<!-- doctest: illustrative reason="the row spec/hooks.yaml carried for AiGetModels while it was deprecated (SDK 0.6 until the daemon started asking for models), quoted; the file is the source of truth and is checked by tools/parity/check.py" -->
 ```yaml
   - rpc: AiGetModels
     ...
@@ -171,6 +185,15 @@ release train dates it, and this document is where it is written down.
 - **The daemon's own behaviour.** Astra's UI, its config layout and its internal
   services are not a plugin API. What a plugin may rely on is the protocol, the
   hooks in `spec/hooks.yaml`, and the permissions in its manifest.
+- **What an event's payload carries.** An event's `payload_json` is decided by
+  the daemon, per reader, and can narrow in any Astra release without an SDK
+  release. The worked example: since Astra 2026-11-12, `auth_changed` carries
+  `authenticated`, `authorized`, `timestamp` and `account_id` — a pseudonym made
+  for your plugin, `""` unless it holds `read_user_identity` and the account
+  opens Astra. The account's own id, the person's name and their plan are no
+  longer sent: `user_id` and `user_name` arrive as `null` and
+  `subscription_tier` as `""`, present only so an old parser keeps parsing. See
+  [Knowing who is using Astra](3-reference/permissions.md#knowing-who-is-using-astra).
 - **Anything marked `#[doc(hidden)]`, `_private`, or exported for the test
   harness.** It can change in a patch.
 - **`unrouted` hooks.** A hook can exist in the proto and in all three SDKs and

@@ -11,38 +11,26 @@ Es gibt hier zwei Wege, und alles auf dieser Seite gehört zu einem von beiden.
 
 ## Ein Plugin schreiben
 
+[Plugin UI Kit](4-sdk/ui-kit.md)
+
 | | |
 |---|---|
-| [Was ein Plugin ist](1-orientation/what-is-a-plugin.md) | Die zehn Fähigkeiten (capabilities), und welche du willst |
+| [Was ein Plugin ist](1-orientation/what-is-a-plugin.md) | Die vierzehn Fähigkeiten (capabilities), und welche du willst |
 | [Architektur](1-orientation/architecture.md) | Prozessmodell, die zwei Dienste, der Auth-Handshake |
 | [Sicherheitsmodell](1-orientation/security.md) | Was Signaturen beweisen, was nicht, und mit welchen Rechten ein Plugin läuft |
-| [Plattformen](1-orientation/platforms.md) | linux-x64 und windows-x64, Pfade je Betriebssystem, Build-Voraussetzungen |
+| [Plattformen](1-orientation/platforms.md) | linux-x64, windows-x64 und macos-arm64, Pfade je Betriebssystem, Build-Voraussetzungen |
 | **[Erste Schritte](2-tutorial/getting-started.md)** | **Von null zu einem laufenden Plugin. Hier anfangen.** |
 | [Rust-SDK](4-sdk/rust.md) · [Python-SDK](4-sdk/python.md) · [TypeScript-SDK](4-sdk/typescript.md) | Je eine Seite, inklusive dessen, was das jeweilige SDK noch nicht kann |
-| [Beispiele](7-examples/README.md) | Elf Plugins in diesem Repository, jedes mit seiner Plattform |
+| [Beispiele](7-examples/README.md) | Vierzehn Plugins in diesem Repository, jedes mit seiner Plattform |
 
 ## Ein Plugin veröffentlichen
 
-**Veröffentlichen ist ein getaggtes Release, das GitHubs CI baut und bezeugt
-(attestiert), plus eine einzige Listing-Anfrage, ein einziges Mal.** Den
-Quellcode auf GitHub zu pushen ist kein Veröffentlichen; jemandem ein Zip zu
-schicken ist kein Veröffentlichen; einen Maintainer zu bitten, dein Plugin zu
-bauen, ist kein Veröffentlichen. Die Registry pinnt dein Plugin über den Digest
-genau der Datei, die ein Nutzer herunterlädt, und liest GitHubs
-Build-Attestation, um zu erfahren, welcher Workflow, welcher Commit und welches
-Repository diese Bytes erzeugt haben — und eine auf deinem Laptop gebaute Datei
-trägt keines von beidem.
+**Veröffentlichen heißt: ein Tag in deinem öffentlichen GitHub-Repository mit den gebauten Bundles am GitHub-Release, plus eine einzige Einreichung.** Den Quellcode zu pushen oder jemandem ein Bundle zu schicken veröffentlicht nichts.
 
 | | |
 |---|---|
 | **[Ein Plugin veröffentlichen](publishing.md)** | **Der ganze Weg auf einer Seite: leeres Verzeichnis bis gelistetes Plugin, jeder Befehl mit seiner Ausgabe. Hier anfangen.** |
 | [Die CLI installieren](install-cli.md) | Lade ein vorgebautes `astra-plugin` herunter und verifiziere es, oder baue aus dem Quellcode. Nicht `cargo install` — das kann nicht funktionieren, und hier steht warum |
-
-Die drei Stufen einzeln, falls gewünscht:
-
-1. [Mit CI veröffentlichen](5-publish/release-with-ci.md) — `astra-plugin init-ci`, dann ein Tag. GitHub baut das Bundle und bezeugt es.
-2. [Gelistet werden](5-publish/get-listed.md) — eine Einreichung, einmal, für immer. Danach laufen Releases ohne weiteres Zutun.
-3. Nutzer installieren aus Astra heraus, mit dem über den Digest gepinnten Artefakt.
 
 Es gibt zwei weitere Wege, ein Plugin auf eine Maschine zu bringen. **Keiner
 davon ist Veröffentlichen.** Beide richten sich an Entwickler, beide kosten
@@ -75,9 +63,11 @@ die falsch ist.
 | [CLI](reference/cli.md) | den `clap`-Definitionen, durch Ausführen von `astra-plugin --help` |
 | [Protokoll](reference/protocol.md) | `proto/plugin.proto` |
 | [Fehler](reference/errors.md) | die Fehler-Taxonomie in allen drei SDKs |
-| [Hook-Parität](reference/parity.md) | `spec/hooks.yaml` — alle 35 Hooks in allen drei SDKs |
+| [Hook-Parität](reference/parity.md) | `spec/hooks.yaml` — alle 51 Hooks in allen drei SDKs |
 | [Berechtigungen](3-reference/permissions.md) | handgeschrieben: jede Berechtigung, was sie gewährt, wie man eine Begründung schreibt |
 | [Config-Felder](3-reference/config-fields.md) | handgeschrieben: Settings-UI, `[config]`, und die TTS/STT-Feld-Hooks |
+| [Wake-Word-Plugins](wakeword-plugins.md) | handgeschrieben: Einbindung unter Stimme, Plugin-Einstellungen und der Vertrag der Audioaufrufe |
+| [Native-Widget-Plugins](native-widget-plugins.md) | handgeschrieben: Widgets auf Astras Taskleiste und der Insel — das Manifest `[[native_widgets]]`, das Vokabular und seine Grenzen, Klicks und das Mausrad |
 | [Lokalisierung](3-reference/localisation.md) | handgeschrieben: `locales/<code>.json`, der `$key`-Marker, und wo das Englisch-Gate greift — **nur auf Englisch** |
 
 Normative Spezifikationen, für alle, die einen Verifier oder eine Registry
@@ -110,8 +100,7 @@ beantworten *wer diese Bytes veröffentlicht hat*; Berechtigungen beantworten
 beantwortet, was der Prozess mit deiner Maschine anstellen kann. Siehe
 [das Sicherheitsmodell](1-orientation/security.md).
 
-**Die Vertrauenskette ist durch den Katalog hindurch verankert, aber noch
-nicht durch die Widerrufsliste.** Die Root-Schlüssel existieren und stimmen auf
+**Die Vertrauenskette ist durchgehend verankert.** Die Root-Schlüssel existieren und stimmen auf
 beiden Seiten überein, und auch die root-signierte `trust.json`, die an einen
 Index-Signierschlüssel delegiert, existiert — sie verifiziert unter
 `astra-root-2026a` und benennt den einen Reusable-Workflow-Commit, den die
@@ -119,8 +108,8 @@ Registry in einer Build-Attestation akzeptiert. Seit 2026-09-20 ist der
 Katalog, den Clients bekommen, mit diesem Schlüssel signiert; die auf `main`
 der Registry committeten Kopien, `registry/v1/index.json` und
 `revocations.json`, tragen `"signatures": []` mit Absicht, und kein Client
-liest sie. Was noch fehlt, ist eine signierte Widerrufsliste auf Pages,
-Widerruf wird also noch nicht durchgesetzt. Das ist in
+liest sie. Die Widerrufsliste, die Pages ausliefert, ist ebenfalls signiert,
+Widerruf wird also durchgesetzt. Das ist in
 [`spec/registry-index.md` §0.1](spec/registry-index.md) niedergeschrieben und
 wird überall wiederholt, wo es wichtig ist, statt stillschweigend wegimpliziert
 zu werden.

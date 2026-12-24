@@ -89,6 +89,14 @@ pub const LEGACY_PAIR_SUNSET: &str = "astra-plugin 0.5.0 / Astra 0.4.0";
 pub const UNLISTED_ENTRIES: &[&str] =
     &[MANIFEST_ENTRY, LEGACY_SIGNATURE_ENTRY, LEGACY_PUBKEY_ENTRY];
 
+/// The Info-ZIP "Unicode Path" extra field tag (APPNOTE 4.6.9). When present,
+/// `zip`'s own `name()`/`by_name` resolve an entry through this field instead
+/// of the entry's raw name — but not every reader honours it, so the same
+/// bytes can extract to two different paths depending on which a given tool
+/// trusts. `Bundle::open` refuses any entry carrying it outright rather than
+/// picking a side.
+const UNICODE_PATH_EXTRA_FIELD_TAG: u16 = 0x7075;
+
 /// Deflate level pinned for `--reproducible`.
 ///
 /// `None` means "the encoder's default", which is a property of whichever
@@ -140,6 +148,9 @@ const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 pub enum Target {
     LinuxX64,
     WindowsX64,
+    /// Apple Silicon. Built only on a macOS arm64 runner: the binary is Mach-O and
+    /// must be (ad-hoc) code-signed to run, which a cross-link does not do.
+    MacosArm64,
     /// Platform-independent: TypeScript and Python plugins, which ship source
     /// or bytecode and are run by a runtime the host already has. The index
     /// writes the same URL and digest under every supported platform key, so
@@ -148,7 +159,17 @@ pub enum Target {
 }
 
 impl Target {
-    pub const ALL: &'static [Target] = &[Target::LinuxX64, Target::WindowsX64, Target::Noarch];
+    pub const ALL: &'static [Target] = &[
+        Target::LinuxX64,
+        Target::WindowsX64,
+        Target::MacosArm64,
+        Target::Noarch,
+    ];
+
+    /// The targets that carry a native binary — what `build --all-targets`
+    /// iterates for a compiled plugin. A test pins `ALL` to the manifest crate's
+    /// supported platform keys, so this cannot fall behind the daemon again.
+    pub const NATIVE: &'static [Target] = &[Target::LinuxX64, Target::WindowsX64, Target::MacosArm64];
 
     /// The registry platform key. This string appears in the bundle filename,
     /// in `index.json`, and in the daemon's platform lookup.
@@ -156,6 +177,7 @@ impl Target {
         match self {
             Target::LinuxX64 => "linux-x64",
             Target::WindowsX64 => "windows-x64",
+            Target::MacosArm64 => "macos-arm64",
             Target::Noarch => "noarch",
         }
     }
@@ -186,10 +208,12 @@ impl Target {
         match (std::env::consts::OS, std::env::consts::ARCH) {
             ("linux", "x86_64") => Ok(Target::LinuxX64),
             ("windows", "x86_64") => Ok(Target::WindowsX64),
+            ("macos", "aarch64") => Ok(Target::MacosArm64),
             (os, arch) => bail!(
-                "No plugin bundle target exists for {os}-{arch}. Astra ships neither a macOS \
-                 nor an arm64 daemon, so a bundle for this host would have nothing to run on. \
-                 Pass --target explicitly (linux-x64, windows-x64, noarch) to cross-pack."
+                "No plugin bundle target exists for {os}-{arch}. Astra ships a daemon \
+                 for linux-x64, windows-x64 and macos-arm64 only, so a bundle for this host \
+                 would have nothing to run on. Pass --target explicitly (linux-x64, \
+                 windows-x64, macos-arm64, noarch) to cross-pack."
             ),
         }
     }
@@ -199,6 +223,7 @@ impl Target {
         match self {
             Target::LinuxX64 => Platform::new("linux", "x86_64"),
             Target::WindowsX64 => Platform::new("windows", "x86_64"),
+            Target::MacosArm64 => Platform::new("macos", "aarch64"),
             Target::Noarch => Platform::new("any", "any"),
         }
     }
@@ -232,11 +257,21 @@ impl Target {
     }
 
     /// Whether a native binary built on this host can be packed for `self`.
+    ///
+    /// Despite the name this checks OS **and** architecture for macOS: an Intel
+    /// Mac's binary is x86_64 Mach-O and packing it as `macos-arm64` would ship
+    /// a bundle that cannot start. (Linux and Windows are x86_64-only targets
+    /// and keep the OS-only test they always had.)
     pub fn matches_host_os(self) -> bool {
+        self.matches_host(std::env::consts::OS, std::env::consts::ARCH)
+    }
+
+    fn matches_host(self, os: &str, arch: &str) -> bool {
         match self {
             Target::Noarch => true,
-            Target::LinuxX64 => std::env::consts::OS == "linux",
-            Target::WindowsX64 => std::env::consts::OS == "windows",
+            Target::LinuxX64 => os == "linux",
+            Target::WindowsX64 => os == "windows",
+            Target::MacosArm64 => os == "macos" && arch == "aarch64",
         }
     }
 }
@@ -651,8 +686,13 @@ impl BundleBuilder {
         } else {
             zip::CompressionMethod::Deflated
         };
+        // `system` is pinned too. zip 9 defaults it to the build host's, so on
+        // Windows every entry was made by "DOS": the mode we set was then read
+        // back as a synthesised 0664, the bundle failed its own verification,
+        // and its digest differed from the same build on Linux.
         let mut options = SimpleFileOptions::default()
             .compression_method(method)
+            .system(zip::System::Unix)
             .unix_permissions(mode);
         // Both are pinned unconditionally, not only under --reproducible: a
         // build that is deterministic by default is one fewer flag between an
@@ -804,6 +844,7 @@ impl BundleBuilder {
         SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated)
             .compression_level(Some(REPRODUCIBLE_COMPRESSION_LEVEL))
+            .system(zip::System::Unix)
             .unix_permissions(0o644)
             .last_modified_time(fixed_mtime())
     }
@@ -833,7 +874,12 @@ pub fn legacy_digest<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> Result
         let mut entry = archive
             .by_index(i)
             .with_context(|| format!("Failed to read archive entry {i}"))?;
-        let name = entry.name().to_string();
+        // zip 9's `name()` is fallible (the raw bytes need not be UTF-8); a
+        // name this reader cannot decode is as disqualifying as a wrong one.
+        let name = entry
+            .name()
+            .with_context(|| format!("Archive entry {i} has an unreadable name"))?
+            .into_owned();
         // The daemon skips the pair when it verifies, so the writer must skip it
         // when it signs — otherwise re-signing an already-signed bundle would
         // produce a signature over a message nothing ever checks.
@@ -1022,6 +1068,207 @@ pub fn manifest_from_local_header(bytes: &[u8]) -> Result<Vec<u8>> {
         .to_vec())
 }
 
+/// "Zip cloaking", the second shape: deflate slack.
+///
+/// `by_index` decodes a Deflated entry forward from its data and stops the
+/// moment the real deflate stream's own end-of-block marker says it is
+/// done. It never asks whether the central directory's declared
+/// `compressed_size` agreed — so a `compressed_size` that overshoots the
+/// real stream's end leaves a gap inside the entry's own declared bounds
+/// that no by_index-based reader ever looks at. That gap can hold an entire
+/// extra local file header (a second entry's worth of name and content) —
+/// invisible to a verifier built on `by_index`, and potentially visible to
+/// a tool that resolves entries by scanning local headers and the data
+/// descriptors that follow them, which is what streaming scanners, several
+/// real `unzip` implementations and antivirus tools do instead of
+/// consulting the central directory.
+///
+/// This function re-derives the entry's bytes a second, independent way —
+/// from the RAW, undecoded data [`zip::ZipArchive::by_index_raw`] returns,
+/// through our own [`flate2::Decompress`], never through `by_index`'s own
+/// decompressor — and insists on three things `by_index` alone never
+/// checks:
+///
+/// 1. The real stream consumes every byte of the declared `compressed_size`,
+///    no more and no fewer. This is the slack check itself.
+/// 2. The decompressed length matches the declared `uncompressed_size`.
+/// 3. Its CRC32 matches the declared one.
+///
+/// Callers must have already refused any entry with general-purpose bit 3
+/// (a trailing data descriptor) set: bit 3 is precisely what lets a LOCAL
+/// header's own sizes read zero and defer to a value that only appears
+/// after the data, which is the shape this attack needs and which
+/// `BundleBuilder::pack` never writes (it always targets a seekable `File`,
+/// which has no reason to defer a size it already knows). With bit 3
+/// refused, and `ZipArchive::validate_header_consistency` already run, the
+/// sizes and CRC32 this function compares against are the ones the local
+/// header agrees with too — there is no second, disagreeing source to also
+/// check here.
+fn verify_no_deflate_slack<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    index: usize,
+    path: &str,
+    method: zip::CompressionMethod,
+    declared_compressed_size: u64,
+    declared_uncompressed_size: u64,
+    declared_crc32: u32,
+) -> Result<()> {
+    // Bundle::open's own loop bounds its running total against this same
+    // ceiling as it reads via `by_index`; checking it here too means one
+    // pathological entry cannot force an allocation past what
+    // spec/limits.yaml permits on its own, independent of that loop.
+    if declared_compressed_size > MAX_EXTRACT_BYTES || declared_uncompressed_size > MAX_EXTRACT_BYTES
+    {
+        bail!(
+            "Archive entry '{path}' declares a size over the daemon's extract ceiling \
+             ({MAX_EXTRACT_BYTES} bytes, spec/limits.yaml: max_extract_bytes)"
+        );
+    }
+
+    let mut raw = archive.by_index_raw(index)?;
+    let mut in_buf = [0u8; 64 * 1024];
+    let mut crc = crc32fast::Hasher::new();
+    let mut out_size: u64 = 0;
+
+    match method {
+        zip::CompressionMethod::Stored => {
+            // Stored data is used verbatim, so there is no decode boundary
+            // to disagree about — only whether the declared size is the
+            // real one.
+            let mut in_total: u64 = 0;
+            loop {
+                let n = raw.read(&mut in_buf)?;
+                if n == 0 {
+                    break;
+                }
+                in_total += n as u64;
+                out_size += n as u64;
+                crc.update(&in_buf[..n]);
+            }
+            if in_total != declared_compressed_size {
+                bail!(
+                    "Archive entry '{path}' is Stored and declares {declared_compressed_size} \
+                     byte(s), but only {in_total} were there to read"
+                );
+            }
+        }
+        zip::CompressionMethod::Deflated => {
+            let mut inflater = flate2::Decompress::new(false);
+            let mut out_buf = [0u8; 64 * 1024];
+            let mut stream_ended = false;
+            loop {
+                let n = raw.read(&mut in_buf)?;
+                if n == 0 {
+                    break;
+                }
+                if stream_ended {
+                    // The real stream already finished; keep draining so a
+                    // file that is shorter than its own declared size is
+                    // reported as that, rather than silently accepted, but
+                    // nothing further goes through the decoder — calling it
+                    // again past its own end is not valid use of the API.
+                    continue;
+                }
+                let mut offset = 0usize;
+                while offset < n {
+                    let before_in = inflater.total_in();
+                    let before_out = inflater.total_out();
+                    let status = inflater
+                        .decompress(&in_buf[offset..n], &mut out_buf, flate2::FlushDecompress::None)
+                        .with_context(|| {
+                            format!("Archive entry '{path}' is not a valid deflate stream")
+                        })?;
+                    let consumed = (inflater.total_in() - before_in) as usize;
+                    let produced = (inflater.total_out() - before_out) as usize;
+                    out_size += produced as u64;
+                    crc.update(&out_buf[..produced]);
+                    offset += consumed;
+                    if status == flate2::Status::StreamEnd {
+                        stream_ended = true;
+                        break;
+                    }
+                    if consumed == 0 && produced == 0 {
+                        bail!(
+                            "Archive entry '{path}': the deflate decoder made no progress on a \
+                             non-empty chunk"
+                        );
+                    }
+                }
+            }
+            // All of `compressed_size` has now been fed in via
+            // `FlushDecompress::None` calls, but that alone does not
+            // guarantee `status == StreamEnd` came back: a decoder backend
+            // may hold the stream's last bytes pending internally — e.g.
+            // because `out_buf` filled on the call that consumed the last
+            // input byte, so the final flush of output (and the conclusive
+            // "this is the end" signal) waits for a follow-up call — and
+            // `FlushDecompress::None` is not a promise that no more input is
+            // coming, so some backends will not commit to `StreamEnd` on it
+            // alone. Nudge it explicitly: keep calling with no more input
+            // and `FlushDecompress::Finish`, which does promise that, until
+            // it either agrees the stream ended or stops making progress.
+            // Skipping this falsely refused legitimate files whose
+            // uncompressed size landed just past a multiple of `out_buf`'s
+            // 64 KiB — e.g. a large all-zero file (see
+            // `a_file_just_over_a_multiple_of_64kib_still_verifies` in
+            // verify.rs) — because the very last pending byte only ever
+            // surfaces on one of these calls.
+            while !stream_ended {
+                let before_out = inflater.total_out();
+                let status = inflater
+                    .decompress(&[], &mut out_buf, flate2::FlushDecompress::Finish)
+                    .with_context(|| {
+                        format!("Archive entry '{path}' is not a valid deflate stream")
+                    })?;
+                let produced = (inflater.total_out() - before_out) as usize;
+                out_size += produced as u64;
+                crc.update(&out_buf[..produced]);
+                if status == flate2::Status::StreamEnd {
+                    stream_ended = true;
+                } else if produced == 0 {
+                    // No more input will ever arrive and this call produced
+                    // nothing either: genuinely stuck, not merely waiting.
+                    break;
+                }
+            }
+            if !stream_ended {
+                bail!(
+                    "Archive entry '{path}' is Deflated but its real stream never reached its \
+                     own end within the declared compressed size"
+                );
+            }
+            // THE check this function exists for.
+            let consumed = inflater.total_in();
+            if consumed != declared_compressed_size {
+                bail!(
+                    "Archive entry '{path}' declares a compressed size of \
+                     {declared_compressed_size} bytes, but its real deflate stream only needed \
+                     {consumed} of them — the remaining {} byte(s) are slack a reader that \
+                     decodes forward and stops at the real stream's end would never look at, and \
+                     a crafted archive can hide an entire extra file in exactly that gap",
+                    declared_compressed_size - consumed
+                );
+            }
+        }
+        other => bail!("Archive entry '{path}' uses unsupported compression method {other:?}"),
+    }
+
+    if out_size != declared_uncompressed_size {
+        bail!(
+            "Archive entry '{path}': independently re-derived {out_size} byte(s) of content, but \
+             the central directory declares {declared_uncompressed_size}"
+        );
+    }
+    let got_crc32 = crc.finalize();
+    if got_crc32 != declared_crc32 {
+        bail!(
+            "Archive entry '{path}': independently computed CRC32 {got_crc32:08x}, but the \
+             central directory declares {declared_crc32:08x}"
+        );
+    }
+    Ok(())
+}
+
 impl Bundle {
     /// Open a `.astraplugin` and check every invariant in this module's docs.
     ///
@@ -1061,6 +1308,25 @@ impl Bundle {
         let mut archive = zip::ZipArchive::new(BufReader::new(file))
             .with_context(|| format!("Failed to read {} as a ZIP archive", path.display()))?;
 
+        // "Zip cloaking" (the CRITICAL Dependabot advisory zip < 9.0.5 carries):
+        // a crafted archive whose local file headers disagree with the central
+        // directory — a different name, a different size, a different offset —
+        // makes a validator that trusts one view and an extractor that trusts
+        // the other see two different sets of files. zip 9 does not refuse this
+        // on its own; `by_index` below still reads off the central directory
+        // alone. This explicit pass is what the daemon's own installer runs
+        // before it trusts anything read from an archive, and it must run here
+        // too: every entry's bytes and name below come from `by_index`, which
+        // is exactly the read this call guards.
+        archive.validate_header_consistency().with_context(|| {
+            format!(
+                "{} fails header-consistency checks: its local file headers disagree with its \
+                 central directory. A reader that trusted one and an installer that trusted the \
+                 other could extract or verify different contents from the same bytes.",
+                path.display()
+            )
+        })?;
+
         if archive.len() > MAX_ARCHIVE_ENTRIES {
             bail!(
                 "Archive has {} entries; the daemon refuses more than {MAX_ARCHIVE_ENTRIES}",
@@ -1073,7 +1339,10 @@ impl Bundle {
         let mut total: u64 = 0;
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i)?;
-            let path = entry.name().to_string();
+            let path = entry
+                .name()
+                .with_context(|| format!("Archive entry {i} has an unreadable name"))?
+                .into_owned();
             if i == 0 && path != MANIFEST_ENTRY {
                 bail!("The central directory's first entry is '{path}', not {MANIFEST_ENTRY}");
             }
@@ -1102,7 +1371,62 @@ impl Bundle {
             }
             check_archive_path(&path)?;
 
-            let stored = entry.compression() == zip::CompressionMethod::Stored;
+            // "Zip cloaking", shape 1: a trailing data descriptor (general
+            // purpose bit 3). Bit 3 is what lets a LOCAL header's own crc32
+            // and sizes read zero and defer to a value the central
+            // directory alone carries — the exact precondition the "deflate
+            // slack" attack `verify_no_deflate_slack` guards against needs.
+            // `astra-plugin build` never writes one: `BundleBuilder::pack`
+            // always targets a seekable `File` (`zip::ZipWriter::new`, not
+            // `new_streaming`), which has no reason to defer a size it
+            // already knows before writing a byte of content. A bundle that
+            // has one did not come from this CLI, so refuse the flag
+            // outright rather than only the one byte pattern demonstrated
+            // against it.
+            if entry.flags().is_using_data_descriptor() {
+                bail!(
+                    "Archive entry '{path}' uses a trailing data descriptor (general-purpose \
+                     bit 3 set). `astra-plugin build` never writes one; a bundle that has one \
+                     did not come from this CLI."
+                );
+            }
+            // "Zip cloaking", shape 2: the Info-ZIP Unicode Path (0x7075)
+            // extra field. `by_index`/`name()` resolve an entry's name
+            // through this field when present; a reader that does not
+            // honour it resolves the raw name instead — the same bytes then
+            // extract to two different paths depending on which a given
+            // tool trusts. `validate_header_consistency` above already
+            // refuses an archive where local and central disagree about
+            // this field; this refuses it even when both sides agree,
+            // because agreement does not make the field any less ambiguous
+            // to a reader that ignores it.
+            for field in entry.extra_data_fields() {
+                let is_unicode_path = matches!(field, zip::ExtraField::UnicodePath(_))
+                    || matches!(
+                        field,
+                        zip::ExtraField::Custom(custom)
+                            if custom.header_id == UNICODE_PATH_EXTRA_FIELD_TAG
+                    );
+                if is_unicode_path {
+                    bail!(
+                        "Archive entry '{path}' carries a Unicode Path (0x7075) extra field, \
+                         which resolves to a different name than the raw one depending on \
+                         whether a reader honours it."
+                    );
+                }
+            }
+
+            let method = entry.compression();
+            let declared_compressed_size = entry.compressed_size();
+            let declared_uncompressed_size = entry.size();
+            let declared_crc32 = entry.crc32();
+            // Captured now, not at push time below: `entry` borrows
+            // `archive` mutably, and `verify_no_deflate_slack` needs its own
+            // mutable borrow (for `by_index_raw`) once `entry` is done with
+            // it — which requires every use of `entry` to be behind us.
+            let mode = entry.unix_mode().map(|m| m & 0o7777);
+
+            let stored = method == zip::CompressionMethod::Stored;
             let mut hasher = Sha256::new();
             let mut buf = vec![0u8; 64 * 1024];
             let mut size = 0u64;
@@ -1121,11 +1445,31 @@ impl Bundle {
                     );
                 }
             }
+            let sha256 = hex(&hasher.finalize());
+            // Ends `entry`'s borrow of `archive` explicitly: `ZipFile`
+            // implements `Drop`, so NLL alone cannot shorten it to the last
+            // real use above, and `verify_no_deflate_slack` needs its own
+            // mutable borrow (for `by_index_raw`) right below.
+            drop(entry);
+
+            // "Belt and braces": re-derive this same entry's bytes a second,
+            // independent way, through our own decoder rather than
+            // `by_index`'s. See `verify_no_deflate_slack`'s doc comment.
+            verify_no_deflate_slack(
+                &mut archive,
+                i,
+                &path,
+                method,
+                declared_compressed_size,
+                declared_uncompressed_size,
+                declared_crc32,
+            )?;
+
             entries.push(ArchiveEntry {
                 path,
-                sha256: hex(&hasher.finalize()),
+                sha256,
                 size,
-                mode: entry.unix_mode().map(|m| m & 0o7777),
+                mode,
                 stored,
             });
         }
@@ -1307,6 +1651,45 @@ impl Bundle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The CLI's target list is a second copy of the daemon's supported platform
+    /// keys. Before this test it had drifted: Astra gained macos-arm64 and every
+    /// plugin built by this CLI still had no macOS bundle. The expected set is
+    /// computed from the manifest crate, not typed here.
+    #[test]
+    fn target_all_is_exactly_the_crates_supported_keys_plus_noarch() {
+        use astra_plugin_manifest::{
+            platform_key_for, KNOWN_ARCH_VALUES, KNOWN_OS_VALUES, NOARCH_PLATFORM_KEY,
+        };
+        let mut want: Vec<&str> = KNOWN_OS_VALUES
+            .iter()
+            .flat_map(|os| KNOWN_ARCH_VALUES.iter().map(move |a| (*os, *a)))
+            .filter_map(|(os, a)| platform_key_for(os, a).ok())
+            .collect();
+        want.push(NOARCH_PLATFORM_KEY);
+        want.sort_unstable();
+        let mut have: Vec<&str> = Target::ALL.iter().map(|t| t.key()).collect();
+        have.sort_unstable();
+        assert_eq!(have, want, "Target::ALL drifted from the manifest crate");
+        let mut native: Vec<&str> = Target::NATIVE.iter().map(|t| t.key()).collect();
+        native.push(NOARCH_PLATFORM_KEY);
+        native.sort_unstable();
+        assert_eq!(native, want, "Target::NATIVE + noarch drifted");
+        // And each target's {os, arch} pair resolves back to its own key.
+        for t in Target::ALL.iter().filter(|t| **t != Target::Noarch) {
+            let p = t.platform();
+            assert_eq!(platform_key_for(&p.os, &p.arch).unwrap(), t.key());
+        }
+    }
+
+    #[test]
+    fn macos_arm64_needs_an_arm64_mac_not_just_a_mac() {
+        assert!(Target::MacosArm64.matches_host("macos", "aarch64"));
+        assert!(!Target::MacosArm64.matches_host("macos", "x86_64"));
+        assert!(!Target::MacosArm64.matches_host("linux", "aarch64"));
+        assert!(!Target::LinuxX64.matches_host("macos", "aarch64"));
+        assert_eq!(Target::parse("macos-arm64").unwrap(), Target::MacosArm64);
+    }
 
     #[test]
     fn manifest_digest_is_domain_separated() {

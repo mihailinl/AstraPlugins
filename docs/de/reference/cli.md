@@ -2,7 +2,7 @@
 
 # CLI-Referenz
 
-`astra-plugin 0.4.0`. Jedes Flag unten wurde aus der Binärdatei gelesen,
+`astra-plugin 0.5.0`. Jedes Flag unten wurde aus der Binärdatei gelesen,
 diese Seite kann also keine Option beschreiben, die nicht existiert. Die
 Quelle ist
 [`astra-plugin-cli/src/main.rs`](../../../astra-plugin-cli/src/main.rs).
@@ -32,7 +32,7 @@ Astra Plugin Development CLI
 | [`check`](#astra-plugin-check) | `validate` | Prüft ein Plugin-Manifest, Config-Schema und Release-Workflow |
 | [`init-ci`](#astra-plugin-init-ci) | — | Schreibt .github/workflows/release.yml, gepinnt auf einen Commit des wiederverwendbaren Astra-Workflows. Erneut ausführen, um das Pinning zu aktualisieren; es behält deine Inputs |
 | [`version`](#astra-plugin-version) | — | Setzt die Version in plugin.toml und jedem anderen Manifest auf einmal |
-| [`publish`](#astra-plugin-publish) | — | Bringt ein Release ins Listing: Preflight es, oder öffnet eine vorausgefüllte Einreichung |
+| [`publish`](#astra-plugin-publish) | — | Dieses Release veröffentlichen und einreichen: prüfen, taggen, warten, einreichen |
 | [`keygen`](#astra-plugin-keygen) | — | Erzeugt das OPTIONALE Ed25519-Schlüsselpaar, das `astra-plugin sign` verwendet |
 
 ### Es gibt kein `astra-plugin login`
@@ -50,12 +50,15 @@ nach dem nichts fragt.
 **Geändert am 2026-09-24, CLI 0.4.0 (Vertrag ROLL-47, Zeile C3).** Dieser
 Absatz sagte früher zusätzlich „kein zweites Konto zu erstellen", und ab
 diesem Release stimmt das nicht mehr. Ein Repository wird jetzt an ein
-Minice-Konto mit `astraUser` gebunden: Der Autor erzeugt im Panel, dort bei
+Minice-Konto mit `publish:plugin` gebunden (seit Vertrag 4.0.0, 2026-10-10):
+Der Autor erzeugt im Panel, dort bei
 diesem Konto angemeldet, ein Binding-Token, und `init-ci --binding <token>`
 schreibt es in die Owner-Datei. Der Rest gilt weiter, und C26 hält ihn fest —
 diese CLI hat weiterhin kein `login`, speichert keine Zugangsdaten und ruft
 keinen Dienst auf: Das Token ist öffentlicher Text in einer Datei, und das
 Panel ist eine Seite, die `publish` im eigenen Browser des Autors öffnet.
+
+**Ergänzt 2026-12-01, der Agentenschlüssel (Vertrag 6.46.0, ID-78).** Ab dieser Version gilt der letzte Satz mit einer Ausnahme, und nur, wenn der Nutzer es mit `--agent-key` verlangt, den Schlüssel in `ASTRA_AGENT_KEY` oder auf stdin. Dann, und nur dann, ruft sie zwei Dienste auf: minice-id, um den Schlüssel gegen ein höchstens fünf Minuten gültiges Zugriffstoken zu tauschen, und den Plugin-Dienst, um eines der zwei Dinge zu tun, die ein Schlüssel kann — eine Bindung ausstellen (`init-ci --agent-key`) oder ein Release einreichen (`publish --agent-key`). Sie speichert weiterhin nichts: keine Schlüsseldatei, keinen Token-Cache, kein Login. Beide Aufrufe und der Umgang mit dem Schlüssel stehen in `src/agent_key.rs`, und C26 hält den HTTP-Client jetzt auf diese eine Datei beschränkt. Ohne Schlüssel gilt alles oben Gesagte unverändert.
 
 ## astra-plugin new
 
@@ -78,8 +81,9 @@ Usage: astra-plugin new [OPTIONS] <NAME>
 | Option | Beschreibung |
 |---|---|
 | `-l, --lang <LANG>` | Programmiersprache (Default `rust`) |
-| `-t, --template <TEMPLATE>` | Was für ein Plugin das ist. Wählt die Capabilities und den Beispielcode; `--capabilities` überschreibt die implizierte Capability-Menge (Default `tool`; eines von `tool`, `tts`, `stt`, `stt-streaming`, `ai-provider`, `ui`, `action-trigger`, `client`, `blank`) |
-| `-c, --capabilities <CAPABILITIES>` | Capabilities (kommagetrennt: tools, tts, stt, ai_provider, client, actions, triggers, ui_contributions, event_handlers, dom_access). Überschreibt, was auch immer --template impliziert |
+| `-t, --template <TEMPLATE>` | Was für ein Plugin das ist. Wählt die Capabilities und den Beispielcode; `--capabilities` überschreibt die implizierte Capability-Menge (Default `tool`; eines von `tool`, `tts`, `stt`, `stt-streaming`, `ai-provider`, `ui`, `desktop-widget`, `native-widget`, `action-trigger`, `client`, `blank`) |
+| `--ui <UI>` | Frontend unabhängig von der Backend-Sprache (Standard `vanilla`; `vanilla`, `react`) |
+| `-c, --capabilities <CAPABILITIES>` | Capabilities (kommagetrennt: tools, tts, stt, wakeword, ai_provider, web_search, client, actions, triggers, ui_contributions, event_handlers, dom_access). Überschreibt, was auch immer --template impliziert |
 | `-o, --output <OUTPUT>` | Ausgabeverzeichnis (Default: ./<name>) |
 
 ## astra-plugin dev
@@ -122,7 +126,7 @@ Usage: astra-plugin build [OPTIONS] [PATH]
 | Option | Beschreibung |
 |---|---|
 | `-o, --output <OUTPUT>` | Ausgabedatei-Pfad. Standardmäßig <id>-<version>-<target>.astraplugin, der Name, den ein veröffentlichtes Bundle haben muss — das Target-Segment ist der Plattform-Schlüssel der Registry |
-| `--target <TARGET>` | Plattform, für die dieses Bundle ist: linux-x64, windows-x64, oder noarch. Standardmäßig der Host für native Plugins und noarch für TypeScript/Python |
+| `--target <TARGET>` | Plattform, für die dieses Bundle ist: linux-x64, windows-x64, macos-arm64, oder noarch. Standardmäßig der Host für native Plugins und noarch für TypeScript/Python |
 | `--reproducible` | Stellt deterministisches Packen sicher: sortierte Einträge, mtime 1980-01-01, feste Kompressionsstufe. Zwei Builds derselben Eingaben erzeugen denselben sha256 |
 | `--all-targets` | Baut jedes Bundle, das dieses Plugin braucht, um überall installierbar zu sein, wo Astra läuft. Eine Datei für TypeScript und Python (noarch); eine pro Plattform für Rust, jeweils aus eigenem `cargo build --target` |
 
@@ -297,7 +301,9 @@ Usage: astra-plugin init-ci [OPTIONS] [PATH]
 | `--ref <WORKFLOW_REF>` | Ein 40-Hex-Commit zum Pinnen (wörtlich verwendet, kein Netzwerk), oder ein Ref-Name zum Auflösen. Default: das veröffentlichte Workflow-Tag, sonst der Kopf des Default-Branch |
 | `--linux-packages <LINUX_PACKAGES>` | Setzt den linux-packages-Input, z. B. "libasound2-dev pkg-config". Weggelassen, wird der Wert einer bestehenden Datei behalten |
 | `--offline` | Rührt nie das Netzwerk an: behält das bereits in der Datei vorhandene Pinning |
+| `--reusable` | Write the caller of the Astra reusable workflow, pinned to a commit of it, instead of a workflow you own. Re-run it to upgrade the pin; it keeps your inputs. A file that already calls the reusable workflow stays that way on a re-run without this flag |
 | `--binding <TOKEN>` | Schreibt `astra-binding: <TOKEN>` als erste Zeile der `.well-known/astra-plugin-owner` in der Repository-Wurzel, entfernt jede frühere Binding-Zeile in jeder Schreibweise und tut sonst nichts. TOKEN ist das vom Panel erzeugte. Kein Netzwerk |
+| `--agent-key` | Erzeugt das Bindungs-Token mit einem Agentenschlüssel für das `origin`-Repository und schreibt seine Zeile wie `--binding`. Nimmt keinen Wert: Der Schlüssel kommt aus ASTRA_AGENT_KEY, sonst aus einer Zeile der Standardeingabe. Ruft minice-id und den Plugin-Dienst auf (ASTRA_ID_URL, ASTRA_PLUGINS_URL überschreiben sie) |
 
 ## astra-plugin version
 
@@ -322,12 +328,9 @@ Usage: astra-plugin version [OPTIONS] <VERSION> [PATH]
 
 ## astra-plugin publish
 
-Bringt ein Release ins Listing: Preflight es, oder öffnet eine
-vorausgefüllte Einreichung.
+Dieses Release veröffentlichen und einreichen: prüfen, taggen, warten, einreichen.
 
-Lädt nichts hoch und hält keine Zugangsdaten — die Registry liest die
-bezeugten Bundles vom GitHub-Release und verifiziert jedes von Grund
-auf, eine Einreichung trägt also nur dein Repository und ein Tag.
+Führt die lokalen Prüfungen aus, taggt HEAD und pusht nur diesen einen Tag, falls origin ihn nicht hat (es fragt vorher), wartet auf das GitHub-Release deines Workflows und öffnet dann die Einreichungsseite des Panels. Es committet nichts, pusht keinen Branch und verschiebt nie einen Tag; führe es erneut aus, um fortzusetzen. Es lädt kein Bundle hoch: Die Registry liest die Bundles von deinem GitHub-Release und verifiziert jedes. Du reichst im Panel ein, angemeldet bei dem Minice-Konto, an das das Repository gebunden ist – oder, mit einem Agentenschlüssel, reicht die CLI für dich ein und hält den Schlüssel nur für diesen Lauf.
 
 ```
 Usage: astra-plugin publish [OPTIONS] [PATH]
@@ -344,10 +347,13 @@ Usage: astra-plugin publish [OPTIONS] [PATH]
 | Option | Beschreibung |
 |---|---|
 | `--dry-run` | Führt jede Prüfung aus, die die Registry ausführt und die lokal laufen kann, benennt die, die nur die Registry ausführen kann, und stoppt |
-| `--notify` | Ein Release-Ping für ein Plugin, das BEREITS gelistet ist — die manuelle Notfalllösung aus Aufgabe 3.4, für den Fall, dass die Registry ein Release nicht von selbst bemerkt hat. Ohne es öffnet dies eine Erst-Listing-Anfrage |
 | `--repo <REPO>` | Quell-Repository als `owner/name`. Default: das `origin`-Remote |
 | `--tag <TAG>` | Release-Tag. Default: das Tag-Prefix des Plugins plus seine Version |
-| `--print-url` | Gibt die URL aus und öffnet keinen Browser |
+| `--print-url` | Gibt nur die URL der Einreichungsseite aus: keine Prüfungen, kein Tag, kein Push, kein Warten, kein Browser |
+| `--yes` | Taggt und pusht ohne Rückfrage. Nötig, wo es kein Terminal gibt |
+| `--no-wait` | Nicht auf das GitHub-Release warten, sondern sofort zur Einreichung gehen |
+| `--timeout <MINUTES>` | Minuten, die auf das GitHub-Release gewartet wird (Default `30`) |
+| `--agent-key` | Reicht das Release mit einem Agentenschlüssel ein, statt das Panel zu öffnen. Nimmt keinen Wert: Der Schlüssel kommt aus ASTRA_AGENT_KEY, sonst aus einer Zeile der Standardeingabe; die Variable allein reicht nie etwas ein. Ruft minice-id und den Plugin-Dienst auf (ASTRA_ID_URL, ASTRA_PLUGINS_URL überschreiben sie). --dry-run gewinnt weiterhin: kein Netzwerk |
 
 ## astra-plugin keygen
 

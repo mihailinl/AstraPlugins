@@ -2,591 +2,236 @@
 
 > Переклад. Джерело істини — [docs/en](../en/publishing.md); за розбіжності відповідає англійська версія.
 
-**Одна сторінка, від порожнього каталогу до плагіна, який можуть
-встановити користувачі.** Кожна команда тут по порядку, з виводом, який
-вона виробляє. Якщо ви читаєте рівно одну сторінку про публікацію,
-читайте саме цю; глибші сторінки пов'язані там, де це важливо, і жодна з
-них не обов'язкова, щоб дійти до кінця.
+**Увесь шлях: від порожнього каталогу до плагіна, який можуть установити
+користувачі.** Написано для людини або її ШІ-агента: виконуйте команди по черзі.
 
----
+Реліз — це тег у вашому публічному репозиторії GitHub, до GitHub Release якого
+додано зібрані файли `.astraplugin`. Реєстр читає ці файли й більше нічого:
+надіслати вихідний код у репозиторій чи комусь бандл — не означає опублікувати.
+Ще потрібен обліковий запис Minice.
 
-## Прочитайте цю частину, навіть якщо більше нічого не прочитаєте
+## 1 · Установіть CLI
 
-Публікація плагіна в Astra означає **одну конкретну річ**: ви тегуєте
-реліз у власному репозиторії GitHub, CI GitHub збирає бандл і засвідчує
-його, і ви надсилаєте реєстру одну заявку на лістинг — один раз, назавжди.
+Linux x64 або macOS arm64:
 
-Це **не** публікація, і кожне з цього вже пробували:
-
-| Не публікація | Чому це не може спрацювати |
-|---|---|
-| Пуш ваших вихідників у GitHub | Реєстр ніколи не читає ваше дерево вихідників. Він читає файл `.astraplugin`, прикріплений до релізу, а його немає |
-| Надсилання комусь `.zip` або бандла, зібраного на вашому ноутбуці | Ці байти не несуть атестації збірки, тож реєстр їх відхилить, яким би хорошим не був плагін |
-| Відкриття issue з проханням до мейнтейнера зібрати його за вас | Ніхто не збирає ваш плагін, крім власного CI вашого репозиторію. Іншого збирача немає |
-| Відкриття issue в реєстрі з описом плагіна в обхід форми лістингу | Мітку `listing` ставить лише форма, і лише ця мітка запускає прийом. Порожні issue там тепер вимкнені, а заявка без мітки отримує відповідь із назвою мітки замість тиші — але відповідь це не лістинг. Див. [Відправка](#8--надішліть-заявку-один-раз-назавжди) |
-
-**Чому це має бути саме так, у двох реченнях.** Реєстр закріплює ваш
-плагін за SHA-256 того самого файлу, який завантажить користувач, і читає
-атестацію збірки GitHub — підпис Sigstore, випущений з власної
-OIDC-ідентичності workflow, — що стверджує, що ці точні байти вийшли з
-того workflow, на тому коміті, в тому репозиторії. Файл, який ви зібрали
-на своєму ноутбуці і комусь віддали, не несе жодного з цього, тож Astra
-нема чого перевірити на машині користувача, а реєстру нема чого
-закріплювати.
-
-Ніщо з цього не стверджує, що ваш код безпечний. Див.
-[Що встановлює довіру](#що-встановлює-довіру) в кінці цієї сторінки.
-
----
-
-## Перш ніж почати
-
-<!-- doctest: cli -->
+<!-- doctest: illustrative reason="downloads and installs the released CLI; tools/test_install.py runs the script against a fixture release" -->
 ```bash
-astra-plugin --version
+curl -fsSL https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.sh | sh
 ```
 
-Якщо це нічого не друкує, зупиніться тут і спершу пройдіть
-**[встановлення CLI](install-cli.md)**. Тепер є готові бінарники —
-завантажте архів для Linux або Windows, звірте його з `SHA256SUMS.txt`, і
-жодний тулчейн не потрібен. Збірка з вихідників усе ще працює і
-залишається шляхом для macOS і ARM Linux. `cargo install astra-plugin-cli`
-— взагалі не шлях; та сторінка пояснює, чому.
+Windows x64, у PowerShell:
 
-> **Не судіть про здоров'я вашої збірки за номером версії.** CLI, зібрана
-> до коміту `5b8ab22`, пише workflow релізу, який GitHub відхиляє в момент
-> пушу вашого першого тега. Це виправлення потрапило до `master` *раніше*,
-> ніж бамп до `0.2.1`, тож збірка може нести його і все одно друкувати
-> `0.2.0`, і жодного `0.2.1` без нього не буває. Встановлення з `master`
-> сьогодні дає виправлення, хай би що казало число. Питання по-справжньому
-> вирішує SHA, який друкує `init-ci`, і ця сторінка запускає його в
-> [кроці 3](#3--налаштуйте-workflow-релізу).
+<!-- doctest: illustrative reason="downloads and installs the released CLI; tools/test_install.py runs the script against a fixture release" -->
+```powershell
+irm https://raw.githubusercontent.com/mihailinl/AstraPlugins/master/install.ps1 | iex
+```
 
-Також потрібен **публічний** репозиторій GitHub. Атестації публікуються в
-публічний журнал прозорості; у приватному репозиторії для них потрібен
-GitHub Enterprise, і workflow релізу скаже про це прямо, а не тихо
-вироблятиме незасвідчені бандли.
+Інші платформи та збирання з вихідного коду: [Встановлення CLI](install-cli.md).
 
----
+З версії 0.6.0 `publish` сам створює тег. Якщо в
+`astra-plugin publish --help` немає `--yes`, ваша версія старіша: надішліть тег
+самі (`git tag v0.1.0 && git push origin v0.1.0`), дочекайтеся GitHub Release і
+потім запустіть `publish`.
 
-## 1 · Створіть заготовку
+## 2 · Створіть плагін і workflow релізу
 
 <!-- doctest: cli -->
 ```bash
 astra-plugin new dice-roller
 cd dice-roller
-```
-
-<!-- doctest: output from="astra-plugin new dice-roller" unrun="creates a directory tree; re-run it in an empty directory of your own" -->
-```
-Created plugin project 'dice-roller' at dice-roller/
-Language: rust
-Template: tool
-Capabilities: tools
-
-Next steps:
-  cd dice-roller
-  cargo build --release
-  astra-plugin test .
-  astra-plugin dev .
-```
-
-`--lang python` і `--lang typescript` створюють заготовки на двох інших
-SDK; `--template` обирає, з чого ви починаєте (`tool`, `tts`, `stt`,
-`stt-streaming`, `ai-provider`, `ui`, `action-trigger`, `client`, `blank`).
-Написання самого плагіна — це [початок роботи](2-tutorial/getting-started.md)
-і [сторінки SDK](4-sdk/rust.md).
-
-**Заповніть два поля в `plugin.toml`, перш ніж йти далі.** Заготовка
-залишає `author` порожнім, а `description` — загальним, і обидва
-опиняються на вашій картці в каталозі:
-
-<!-- doctest: illustrative reason="a fragment of the scaffolded plugin.toml showing the two fields to edit; a complete manifest is checked by the toml-manifest block in reference/manifest.md" -->
-```toml
-[plugin]
-id = "dice-roller"
-name = "Dice Roller"
-version = "0.1.0"
-description = "An Astra plugin"     # ← what a person reads on the card
-author = ""                         # ← fill this in
-license = "MIT"                     # ← must be on the registry's SPDX allowlist
-```
-
-`icon.svg`, який пише заготовка, — це плейсхолдер; заміна його описана в
-[Потрапити до каталогу §як виглядатиме ваша заявка](5-publish/get-listed.md#як-виглядатиме-ваша-заявка).
-
-## 2 · Доведіть, що він працює
-
-<!-- doctest: cli -->
-```bash
 astra-plugin test .
-```
-
-Це набір перевірки відповідності, що запускається проти вашого плагіна як
-**справжнього процесу**, що спілкується з мок-демоном, — а не проти типу у
-вашому тестовому файлі. Обрізано до вердикту:
-
-<!-- doctest: output from="astra-plugin test ." unrun="starts a real plugin process and runs the conformance suite against it; needs a built plugin" -->
-```
-  Registered: port 37173, protocol 1, sdk astra-plugin-sdk-rust 0.6.0
-  [ok  ] ListTools                required  1 tool(s)
-  [ok  ] CallTool                 required  `hello` answered
-  [ok  ] OnConfigChanged          optional  accepted
-  [ok  ] OnLanguageChanged        optional  accepted
-  [ok  ] HealthCheck              required  healthy = true, status = ok
-  [ok  ] Shutdown                 required  acknowledged in 42.1ms
-  [ok  ] the plugin says something before the daemon gives up: first line on stdout after 837.6µs (the daemon waits 20s, spec/limits.yaml plugin_start_timeout_secs)
-  [ok  ] tool schemas parse with an object root: 1 tool schema(s) checked
-  [ok  ] config schema parses with an object root: no [config] section — nothing to check
-  [ok  ] a call without the daemon's token is refused: HealthCheck without `x-plugin-token` answered UNAUTHENTICATED
-  [ok  ] Shutdown is honoured within the grace period: the process exited 42.1ms after Shutdown (grace is 5s, spec/limits.yaml plugin_stop_grace_secs)
-  [ok  ] the plugin talked to the daemon: 1 host call(s) reached the daemon: log
-  [ok  ] every host call carried the session token: no host call was refused for want of `x-session-token`
-
-  OK: 6 hook(s) exercised, 7 check(s) passed.
-```
-
-Щоб запустити його всередині працюючої Astra натомість, `astra-plugin dev
-.` — це [сайдлоадинг](5-publish/sideload.md), цикл розробки, і це **не**
-спосіб передати плагін комусь іншому.
-
-## 3 · Налаштуйте workflow релізу
-
-Ви не пишете YAML. Одна команда це робить:
-
-<!-- doctest: cli -->
-```bash
 astra-plugin init-ci
 ```
 
-<!-- doctest: output from="astra-plugin init-ci" unrun="writes .github/workflows/release.yml into the working directory; re-run it in your own plugin" -->
-```
-  Created:   .github/workflows/release.yml
-    calls  mihailinl/AstraPlugins/.github/workflows/plugin-release.yml
-    pinned c3f342469d186ef48458992930bf1b7c583c78d4 (plugin-release/v1)
-    with   plugin-dir: .
-           tag-prefix: v
+Перш ніж іти далі, заповніть у `plugin.toml` поля `author`, `description`
+(англійською) та `license`. Усі три потрапляють на картку в магазині, а ліцензія
+має бути в переліку дозволених відкритих ліцензій реєстру.
 
-  Next: commit this file, then release with
-    astra-plugin version <semver>
-```
+`init-ci` пише `.github/workflows/release.yml` — workflow, який належить вам і
+який можна змінювати: за тегом версії він збирає бандли й створює GitHub Release.
+**Будь-який інший CI або реліз уручну підходять так само**, аби кожен файл
+називався `<id>-<version>-<target>.astraplugin` — так їх називає
+`astra-plugin build`. `init-ci --reusable` натомість пише короткий виклик
+спільного workflow Astra.
 
-Цей SHA коміту — не прикраса. Це те, на що вказує випущений багаторазовий
-workflow `plugin-release/v1`, і це один із SHA, що допускаються підписаним
-коренем `trust.json` реєстру — збірка, вироблена будь-яким іншим workflow,
-відхиляється з `E_WORKFLOW_NOT_ALLOWED`. Перезапускайте `init-ci` в
-будь-який момент, щоб зсунути закріплення вперед; вона зберігає
-встановлені вами параметри.
+Атестація збирання необов'язкова. Workflow її додає, і в каталозі вона видна
+значком; реліз без неї публікується так само.
 
-**Перевірте надрукований SHA, перш ніж продовжувати.** Він зобов'язаний
-бути тим комітом, на який `plugin-release/v1` вказує сьогодні, а сказати,
-який це коміт, може лише віддалений репозиторій: `git ls-remote
-https://github.com/mihailinl/AstraPlugins.git refs/tags/plugin-release/v1
-'refs/tags/plugin-release/v1^{}'` — обидва refspec, і знята (`^{}`) рядок
-перемагає, якщо віддалений її надіслав; саме цю пару питає і сам
-`init-ci`. Якщо ваше закріплення розходиться, перезапустіть рядок
-`cargo install` зі [встановлення CLI](install-cli.md), потім запустіть
-`astra-plugin init-ci` знову — вона перепише закріплення і збереже ваші
-параметри. Ніщо не лагодиться на місці, тож наявний `release.yml` тримає
-застарілий SHA, поки ви його не перезапустите. Решта — історія, і вона
-датована: з 2026-08-11 до 2026-08-19 `plugin-release/v1` був анотованим
-тегом, CLI старша за коміт `5b8ab22` закріплювала його об'єкт тега
-`dc1a044876926e9cf1170f034e2eab533ec07641` там, де GitHub вимагає коміт, і
-це саме той баг, що зламав перший реліз реального автора з
-`invalid value workflow reference` ще до старту будь-якого завдання;
-сьогодні тег легкий, тож цей SHA більше не друкує жодна збірка.
+Якщо в репозиторії кілька плагінів, запустіть `init-ci` у каталозі кожного. Кожен
+отримає власний префікс тегу, `<id>-v`.
 
-Подробиці, включно зі вмістом згенерованого файлу і чому потрібен кожен з
-трьох його дозволів: [реліз через CI](5-publish/release-with-ci.md).
+## Прив'яжіть репозиторій
 
-<!-- doctest: cli -->
-```bash
-astra-plugin check --strict
-```
-
-<!-- doctest: output from="astra-plugin check --strict" unrun="needs a plugin project in the working directory; re-run it in your own plugin" -->
-```
-Checking plugin at ....
-  NOTE: Missing plugin.author
-  NOTE: Pin freshness not checked (pass --resolve-pin, or set ASTRA_PLUGIN_WORKFLOW_SHA)
-  REGISTRY WARN: B_UNBOUND predicted once this listing needs a binding: there is no .well-known/astra-plugin-owner at the repository root (working tree). From the registry's cutover every first listing needs one, and every listing after the binding deadline; a release without it is refused B_UNBOUND. Mint a token in the panel and run `astra-plugin init-ci --binding <token>` — https://github.com/mihailinl/AstraPlugins/blob/master/docs/en/5-publish/get-listed.md#bind-your-repository
-  NOT CHECKED: B_BINDING_UNUSABLE, B_OWNER_CHANGED, B_REPOSITORY_RECYCLED, E_WORKFLOW_NOT_ALLOWED — only the registry can answer these, from the plugins service, GitHub and trust.json
-  sections: [plugin], [entry], [capabilities]
-  OK: plugin 'dice-roller' v0.1.0 is valid (0 warning(s), 2 note(s), capabilities: tools)
-```
-
-`--fix` застосовує все, що можна виправити механічно. `--resolve-pin`
-питає у GitHub, чи актуальне ще ваше закріплення workflow; за
-замовчуванням вона вимкнена, щоб ні `dev`, ні CI не потребували мережі
-для запуску перевірки.
-
-## 4 · Опублікуйте, публічно — з файлом володіння
-
-<!-- doctest: cli -->
-```bash
-mkdir -p .well-known
-echo 'your-github-login' > .well-known/astra-plugin-owner
-git init && git add -A && git commit -m "dice-roller 0.1.0"
-git remote add origin https://github.com/you/dice-roller
-git push -u origin main
-astra-plugin check --strict
-```
-
-У цьому кроці немає нічого особливого — це звичайний репозиторій. Але
-зверніть увагу, чим він *не є*: пуш цього — не публікація плагіна, і
-зупинка тут — це саме те місце, де помилилися дві реальні заявки, що
-підштовхнули до створення цієї сторінки. Що робить його опублікованим
-плагіном — це тег на наступному кроці.
-
-**Два додаткові рядки вгорі — це доказ володіння, і вони не опціональні.**
-`.well-known/astra-plugin-owner` на вашій дефолтній гілці зберігає ваш
-логін GitHub — по одному на рядок. Саме так реєстр встановлює, що людина,
-яка просить лістинг, контролює репозиторій, що лістингується, — те єдине,
-чого не може сказати атестація збірки. Створіть його зараз, поки ви все
-одно комітите, і крок 8 пройде з першого разу.
-
-Пропустіть його — і перша заявка отримає відмову з `E_OWNERSHIP_UNPROVEN`,
-тому що дві сильніші перевірки не можуть відповісти за звичайний
-репозиторій: GitHub відповідає реєстру `403`, коли той питає, у кого є
-`admin` на репозиторії, до якого в нього немає видимості, а автор релізу —
-`github-actions[bot]`: реліз публікує workflow з кроку 3, а не ви. Повне
-пояснення — [Потрапити до каталогу §2](5-publish/get-listed.md#2--доведіть-що-ви-контролюєте-репозиторій).
-
-### Прив'яжіть його до акаунта Minice
-
-Від перемикання реєстру першому лістингу потрібен ще один рядок у тому самому
-файлі: **прив'язка** цього репозиторію до акаунта Minice, який його
-публікуватиме. Випустіть токен у панелі на https://astra.minice.ai/plugins,
-увійшовши в цей акаунт, і дайте CLI записати рядок:
+Лістинг належить обліковому запису Minice, і якому саме — каже один рядок у
+репозиторії. Надішліть репозиторій на GitHub, публічним. Потім увійдіть на
+https://astra.minice.ai/plugins під обліковим записом, який публікуватиме,
+випустіть токен прив'язки для репозиторію та виконайте:
 
 <!-- doctest: cli -->
 ```bash
 astra-plugin init-ci --binding <token>
-git commit -am "Bind this repository to my Minice account" && git push
-astra-plugin check --strict
+git add .well-known .github && git commit -m "Bind and add the release workflow" && git push
 ```
 
-Коли на наступному кроці ви поставите тег, `astra-plugin check --tag v0.1.0`
-прочитає рядок із коміту тега, як це зробить реєстр. Токен публічний і не
-автентифікує жоден реліз, тому ніколи не мерджте рядок прив'язки, який випустили
-не ви. Що він фіксує, скільки живе і що з ним робить перейменування — у
-[Потрапити до каталогу — Прив'яжіть репозиторій](5-publish/get-listed.md#привяжіть-репозиторій).
+Токен записується першим рядком `.well-known/astra-plugin-owner` у корені
+репозиторію й має бути в коміті, на який ви ставите тег. Він публічний і не
+засвідчує жодного релізу, тож **ніколи не зливайте рядок прив'язки, який
+випустили не ви**. Випущений токен спливає
+через 30 днів після випуску, якщо його не називає чинна заявка і якщо в момент
+застосування правила його рядка немає в гілці за замовчуванням репозиторію; без
+рядка в цій гілці випустіть новий.
 
-## 5 · Тег — це і є реліз
+Перейменування чи передавання репозиторію відрізає встановлені копії: вони
+перестають отримувати оновлення, доки їх не перевстановлять.
 
-<!-- doctest: cli -->
-```bash
-astra-plugin version 0.1.0
-git commit -am "release 0.1.0"
-git tag v0.1.0
-git push && git push --tags
-```
-
-<!-- doctest: output from="astra-plugin version 0.2.0" unrun="rewrites every manifest in a plugin project; re-run it in your own plugin" -->
-```
-Setting version to 0.2.0 (plugin.toml was 0.1.0)
-  plugin.toml                    [plugin] version           0.1.0 -> 0.2.0
-  Cargo.toml                     [package] version          0.1.0 -> 0.2.0
-  2 file(s) rewritten
-
-Release it:
-  git commit -am "release 0.2.0"
-  git tag v0.2.0
-  git push && git push --tags
-
-  The tag must be exactly 'v0.2.0': the release workflow asserts it
-  against plugin.toml before it builds anything.
-```
-
-`astra-plugin version` переписує `plugin.toml` **і** кожен інший маніфест
-у проєкті за одну правку — `Cargo.toml`, `package.json`, `pyproject.toml`
-— тож вони не можуть розійтися. Вона відхиляє версію, що сортується
-нижче за поточну, якщо ви не передасте `--allow-downgrade`, тому що Astra
-відмовляється встановлювати пониження версії, і такий реліз був би
-невстановлюваним.
-
-**Тег — це весь процес релізу.** Його пуш запускає ваш `release.yml`, який
-викликає закріплений багаторазовий workflow, який виконує три завдання —
-завдання `plan`, що читає ваш маніфест як дані і ніколи не запускає ваш
-код, матрицю `build`, що запускає ваш код і не тримає токена на запис, і
-завдання `publish`, що перераховує кожен дайджест самостійно і засвідчує
-те, що захешувала. Цей розподіл і є властивістю безпеки, він описаний у
-[реліз через CI §3](5-publish/release-with-ci.md#3--що-робить-ci).
-
-Коли все завершиться, ваш реліз GitHub несе:
-
-<!-- doctest: illustrative reason="the asset names a release ends up with; they are produced by GitHub Actions in the author's own repository, so there is no local command that emits this listing" -->
-```
-dice-roller-0.1.0-linux-x64.astraplugin
-dice-roller-0.1.0-windows-x64.astraplugin
-dice-roller-0.1.0.sigstore.jsonl
-SHA256SUMS.txt
-```
-
-Реліз стає видимим лише після прикріплення кожного артефакту. Rust-плагіни
-отримують по одному файлу на платформу; TypeScript і Python — єдиний файл
-`noarch`.
-
-**Якщо workflow взагалі не запустився**, звичайна причина — розбіжність
-`on: push: tags:` і `tag-prefix:` — глоб, вужчий за префікс, ніколи не
-спрацює. Решта режимів збою — у [реліз через CI §що йде не так](5-publish/release-with-ci.md#що-йде-не-так).
-
-## 6 · Перевірте реліз самі
-
-Будь-хто може, не довіряючи ні Astra, ні реєстру:
-
-<!-- doctest: cli -->
-```bash
-gh release download v0.1.0 --repo you/dice-roller --pattern "*.astraplugin"
-gh attestation verify dice-roller-0.1.0-linux-x64.astraplugin --repo you/dice-roller
-astra-plugin verify dice-roller-0.1.0-linux-x64.astraplugin
-```
-
-<!-- doctest: output from="astra-plugin verify dice-roller-0.1.0-linux-x64.astraplugin" unrun="needs that exact bundle, which is a build artefact and is not committed anywhere" -->
-```
-dice-roller-0.1.0-linux-x64.astraplugin
-  schema:          astra.bundle/2
-  plugin:          dice-roller v0.1.0
-  target:          linux-x64 (os=linux, arch=x86_64)
-  protocol:        1
-  capabilities:    tools
-  entry:           ./bin/dice_roller
-  permissions:     sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
-  artifact sha256: 7f77e3f02a83fdcad96e62b9748c3265b6506e9800e432d0270009bdb4c9fbc3
-  manifest digest: a2cc2e1bd38538ca5f087fd0f00efd74328b5b5852c6144ead3849c74e86980d
-  size:            2730916 bytes (2666.9 KB)
-  legacy in-ZIP signature: absent
-
-  4 listed files:
-    0644       1063  a9288520e75b02d6  README.md
-    0755    8729640  982348bb71764594  bin/dice_roller
-    0644       2509  70e9035f388492b0  icon.svg
-    0644       1334  acb85afb406f182c  plugin.toml
-  1 unlisted entries: MANIFEST.json
-
-  OK — MANIFEST.json is entry 0 and stored, the file list is exhaustive in both
-       directions, and every listed digest, size and mode matches the archive.
-```
-
-`astra-plugin verify` виходить з **1**, коли бандл неправильний, і з **2**,
-коли CLI не змогла відповісти — наприклад, відсутній файл. Формат архіву і
-що зобов'язаний відхилити верифікатор — [`spec/bundle-v2.md`](spec/bundle-v2.md).
-
-## 7 · Передпольотна перевірка заявки
-
-<!-- doctest: cli -->
-```bash
-astra-plugin publish --dry-run
-```
-
-Вона прогонить кожну перевірку реєстру, яку можна виконати локально, а
-потім — та половина, що важлива, — називає ті, що може виконати лише
-реєстр, тож ви знаєте, що ще не доведено:
-
-<!-- doctest: output from="astra-plugin publish . --dry-run --repo you/dice-roller --tag v0.1.0" unrun="needs a plugin project and a real GitHub release; the flags themselves are checked by the cli block above" -->
-```
-── only the registry can check these ────────────────────────
-  · the build attestation, and that it was produced by the pinned Astra release workflow (a hand-built bundle is refused however good it is)
-  · that the attestation's workflow commit is one the registry's trust.json allows (E_WORKFLOW_NOT_ALLOWED)
-  · that the release assets are served from your repository's own release namespace
-  · the binding verdict: that the token on the binding line at the tagged commit is bound to a Minice account (B_BINDING_UNUSABLE)
-  · eligibility: that the account behind the token may publish (B_ACCOUNT_INELIGIBLE)
-  · the ids against the identity record: that the repository and its owner are the ones this listing is recorded under (B_OWNER_CHANGED, B_REPOSITORY_RECYCLED)
-  · for a request through the issue form, until the registry's cutover: that `.well-known/astra-plugin-owner` on your default branch names the account opening it
-  · that the id and display name do not collide with a listed plugin
-  · that the licence is on the registry's SPDX allowlist
-  · that the version is strictly newer than the listed one
-  · the declared-vs-called host RPC scan
-
-  All of them are described in the registry's docs/BOT-CHECKS.md, with the exact code
-  each failure produces. What happens to a release that passes — published now,
-  delayed 24 hours, or held for a person — is docs/POLICY.md.
-```
-
-З цього списку рядок про володіння — та перевірка, яку вирішує ваша власна
-робота, і ви її зробили на
-[кроці 4](#4--опублікуйте-публічно--з-файлом-володіння). Решта випливає з
-того, що ви затегували реліз, який зібрав workflow.
-
-## 8 · Надішліть заявку, один раз назавжди
-
-**Перш ніж запускати це**, переконайтеся, що файл володіння з
-[кроку 4](#4--опублікуйте-публічно--з-файлом-володіння) є на вашій
-дефолтній гілці. Це єдина перевірка на цій сторінці, яку можна провалити,
-зробивши все інше правильно:
-
-<!-- doctest: illustrative reason="gh against the author's own repository; `cli` blocks must contain an astra-plugin command, and this one is deliberately shell-only" -->
-```bash
-gh api repos/you/dice-roller/contents/.well-known/astra-plugin-owner \
-  --header 'Accept: application/vnd.github.raw+json'
-```
-
-Це повинно надрукувати ваш логін. `Not Found (HTTP 404)` означає, що реєстр
-теж його не знайде.
+## 3 · Опублікуйте
 
 <!-- doctest: cli -->
 ```bash
 astra-plugin publish
 ```
 
-Вона відкриває **попередньо заповнений issue в реєстрі** у вашому
-браузері. Вона нічого не завантажує і не зберігає жодних облікових даних —
-немає `astra-plugin login`, немає токена в історії вашої оболонки, нічого
-інтегрувати з keyring'ом. `--print-url` друкує посилання замість
-відкриття браузера:
+Одна команда, у такому порядку:
 
-<!-- doctest: output from="astra-plugin publish . --print-url --repo you/dice-roller --tag v0.1.0" unrun="needs a plugin project and a real GitHub release; the flags themselves are checked by the cli block above" -->
-```
-dice-roller 0.1.0 — listing request for you/dice-roller@v0.1.0
+1. виконує всі перевірки, які можна виконати локально (`--dry-run` виконує лише
+   їх);
+2. якщо в `origin` немає тегу цієї версії, запитує, ставить тег на `HEAD` і
+   надсилає лише його. Робоче дерево має бути чистим, а `HEAD` — надісланим в `origin`;
+3. чекає на GitHub Release і його бандли (`--timeout <хвилини>` або
+   `--no-wait`);
+4. відкриває сторінку подання в панелі, наприклад
+   https://astra.minice.ai/plugins/_/submit?repo=you/dice-roller&tag=v0.1.0.
 
-  A plugin is listed once, ever. After this, releases are zero-touch: tag, let CI
-  build and attest, and the registry picks it up. Everything on the store card —
-  name, summary, licence, capabilities, permissions, digests — is read out of the
-  attested bundle, so there is nothing else to fill in and nothing to keep in sync.
+**Надіслати** там натискаєте ви, увійшовши в обліковий запис, до якого прив'язано
+репозиторій.
 
-https://github.com/mihailinl/astra-registry/issues/new?template=plugin-listing.yml&title=%5Blisting%5D+you%2Fdice-roller&repository=you%2Fdice-roller&release_tag=v0.1.0
-```
+Команда нічого не комітить, не надсилає гілок і ніколи не переносить тег.
+Запустіть її знову, щоб продовжити. Без термінала вона нічого не змінює, якщо не
+передати `--yes`. `--print-url` лише друкує посилання.
+`astra-plugin check --tag v0.1.0` читає рядок прив'язки з тегу так само, як це
+зробить реєстр.
 
-> **Використовуйте саме це посилання.** `template=plugin-listing.yml` у
-> ньому — несуча частина: шаблон issue оголошує `labels: ["listing",
-> "needs-triage"]`, і бот реєстру входить у шлях обробки заявки лише для
-> issue з міткою `listing`. Більше її не ставить ніхто — зокрема, навмисно,
-> і сам бот: у тому репозиторії ця мітка не категорія, а токен повноважень.
->
-> Раніше це мовчки ламалося. Дві заявки від реального автора прийшли без
-> міток, тріаж повернув `mode: "none"`, кроки перевірки, публікації та
-> коментування були пропущені, і **їм узагалі ніхто не відповів, навіть
-> відмовою** — саме тому існує ця сторінка. Зараз закриті обидві половини:
-> реєстр вимкнув порожні issue, тож форма — єдині двері, а заявка, що все ж
-> приходить без мітки, отримує коментар із назвою мітки й одним кліком,
-> який запускає перевірку на тому самому issue. Посиланням усе одно
-> користуйтеся: це шлях, на якому прийом починається без чийогось
-> втручання.
-
-Заявка несе **два факти**: ваш вихідний репозиторій (`you/dice-roller`) і
-тег релізу (`v0.1.0`), плюс три обов'язкові підтвердження — що ви закомітили
-`.well-known/astra-plugin-owner` до дефолтної гілки і в ньому є ваш логін, що
-ви володієте репозиторієм або є його мейнтейнером, і що ви прочитали
-політику. Усе
-інше зчитується з засвідченого бандла, тому що все в бандлі покрите
-атестацією і тому строго надійніше за будь-що, введене у форму.
-
-## 9 · Що відбувається далі
-
-Подробиці, включно з кожним кодом причини: [Потрапити до каталогу §що
-відбувається після відправки](5-publish/get-listed.md#4--що-відбувається-після-відправки).
-Коротка версія:
-
-| Наслідок | Означає | Хто залучений |
-|---|---|---|
-| **Опубліковано** | Зафіксовано і потрапить до каталогу при наступній збірці індексу | ніхто |
-| **Відкладено** | Усе пройшло; публікується саме у вказаний час | ніхто |
-| **Утримано** | Рішення, яке реєстр не вправі приймати автоматично | мейнтейнер, протягом **48 год** |
-| **Відхилено** | Провалилася перевірка | ви: виправте і прокоментуйте `/recheck` в issue |
-
-**Перша заявка на лістинг завжди утримується для людини** — це одна з
-рівно трьох подій, яким вона потрібна, поряд з вперше запитаним
-високоризиковим дозволом і зміною репозиторію. 48 годин — опублікований
-SLA для всіх них.
-
-Утримання знімається мейнтейнером, що коментує `/approve` у вашому issue,
-що заново прогонить кожну перевірку з нуля, а не довіряє чомусь
-закешованому. Ви не вводите цю команду, і вам не потрібно нічого робити,
-поки ви чекаєте. Див. [як знімається утримання](5-publish/get-listed.md#як-знімається-утримання).
-
-Бот коментує ваш issue з підсумком і причиною в будь-якому разі — і тепер
-коментує навіть тоді, коли роботу *не* починає, тобто в тому самому збої з
-кроку 8. Якщо за годину ніхто не прокоментував, перевірте мітку `listing`.
-Якщо її немає, попросіть мейнтейнера її поставити: проставляння мітки
-породжує ту саму подію, що й нова заявка, тож перевірка запуститься на цьому
-ж issue і нічого не доведеться набирати заново.
-
-## 10 · Кожен реліз після цього
-
-Нічого. Тег, і CI робить решту; реєстр помічає реліз і перегенерує індекс.
+**Кожен наступний реліз:**
 
 <!-- doctest: cli -->
 ```bash
 astra-plugin version 0.2.0
-git commit -am "release 0.2.0"
-git tag v0.2.0 && git push --tags
+git commit -am "release 0.2.0" && git push
+astra-plugin publish
 ```
 
-Якщо реєстр не помітив протягом кількох хвилин:
+Плагіну, який уже в каталозі, подання не потрібне: реєстр сам знаходить новий тег
+приблизно за пів години, тож сторінку можна закрити.
+
+## Що відбувається далі
+
+Реліз, який пройшов усі автоматичні перевірки, **публікується одразу**, зокрема
+перший лістинг, із позначкою *не перевірено модераторами Astra*. Починаючи з
+релізу Astra, який показує цю позначку, користувачі бачать попередження, доки
+модератор не перевірить версію. «Перевірено» означає, що модератор її прочитав,
+і не більше.
+
+На модератора чекають три випадки: реліз з іншого репозиторію чи облікового
+запису, ніж у лістингу, рядок прив'язки з іншим токеном і плагін, який просить
+`dom_access`.
+
+Проблеми в перекладах і тексті картки, чужа торговельна марка в назві та бандл
+для непідтримуваної платформи — це попередження, і реліз усе одно публікується.
+
+Панель показує стан, а сповіщення приходять на e-mail вашого облікового запису
+Minice:
+
+| Стан | Означає |
+|---|---|
+| `received` | Прийнято, ще не прочитано |
+| `checking` | Бот перевіряє реліз |
+| `held` | Рішення за модератором |
+| `approved` | Модератор схвалив; далі публікація |
+| `delayed` | Опублікується в показаний час. Нові релізи тут не чекають |
+| `published` | Записано в реєстр |
+| `served` | У підписаному каталозі, з якого встановлює Astra |
+| `refused` | Перевірку не пройдено; панель називає код |
+| `stopped` | Ви зупинили до публікації |
+
+Зупинка, відкликання версії (yank), апеляція та скарга теж у панелі. Yank не
+можна скасувати.
+
+## Коли відмовлено
+
+Від самої `publish`:
+
+| Повідомлення | Що зробити |
+|---|---|
+| no workflow in .github/workflows starts on the tag | `astra-plugin init-ci`, коміт, push |
+| uncommitted changes, or HEAD is not pushed | Закомітити й `git push` |
+| the tag already exists at another commit | `astra-plugin version <next>`, коміт, push |
+| there is no terminal to ask on | Додати `--yes` |
+| the workflow failed | Якщо збій випадковий, перезапустити на GitHub; інакше виправити й підняти версію |
+| no release after the timeout | Подивитися вкладку Actions і знову запустити `publish` |
+
+Від реєстру — у панелі, з кодом. **Recheck** перечитує той самий тег: це для
+виправлення поза ним, наприклад відсутнього файлу. Виправлення того, що всередині
+позначеного тегом коміту або його бандлів, потребує нової версії.
+
+| Код | Що зробити |
+|---|---|
+| `B_UNBOUND` | У коміті тегу немає рядка прив'язки: [прив'яжіть](#привяжіть-репозиторій) і поставте тег нової версії |
+| `B_BINDING_MALFORMED` | `init-ci --binding <token>` перепише рядок; нова версія |
+| `B_BINDING_UNUSABLE` | Випустити новий токен для цього репозиторію; нова версія |
+| `B_BINDING_INVALID` | Токен невідомий, відкликаний, прострочений або для іншого репозиторію: випустити новий |
+| `B_ACCOUNT_INELIGIBLE` | Обліковий запис не може публікувати; виправити й Recheck |
+| `B_OWNER_CHANGED` | У репозиторію змінився власник; вирішує модератор |
+| `B_REPOSITORY_RECYCLED` | Назва тепер указує на інший репозиторій; скинути лістинг може лише модератор |
+| `E_RELEASE_NOT_FOUND` | Опублікувати чернетку релізу, зробити репозиторій публічним, Recheck |
+| `E_NO_BUNDLE_ASSETS` | Додати файли `.astraplugin`, Recheck |
+| `E_ASSET_FILENAME` | Назвати файли так, як `astra-plugin build`; нова версія |
+| `E_VERSION_NOT_NEW` | Підняти версію |
+| `E_LICENSE_NOT_ALLOWED` | Узяти ліцензію з переліку дозволених; нова версія |
+| `E_METADATA_MISSING` | Заповнити `description` і `author`; нова версія |
+| `E_ID_RESERVED` / `E_TYPOSQUAT_COLLISION` | Обрати інший id |
+| `E_HOST_RPC_UNDECLARED` | Оголосити capability, потрібну для виклику; нова версія |
+| `E_ATTESTATION_INVALID` | Додана атестація не проходить перевірку: перезібрати в CI, нова версія |
+
+Усі коди — у
+[BOT-CHECKS.md](https://github.com/mihailinl/astra-registry/blob/main/docs/BOT-CHECKS.md)
+реєстру, а правила — в його
+[POLICY.md](https://github.com/mihailinl/astra-registry/blob/main/docs/POLICY.md).
+
+## Надати агентові доступ
+
+З **ключем агента** агент може виконати й два кроки в панелі: випустити
+прив'язку та подати реліз. Створіть ключ у списку ключів на сайті Minice,
+увійшовши в обліковий запис, якому належить лістинг, і виберіть репозиторії:
+список надійніший, ніж увесь власник на GitHub, за якого будь-хто з правом запису
+там зможе опублікувати під вашим іменем. Передайте ключ агентові в середовищі як
+`ASTRA_AGENT_KEY`:
 
 <!-- doctest: cli -->
 ```bash
-astra-plugin publish --notify
+astra-plugin init-ci --agent-key
+astra-plugin publish --agent-key --yes
 ```
 
-Це ручний пінг для плагіна, який **вже в каталозі**. Без `--notify`
-`publish` натомість відкриває заявку на перший лістинг, а це не те, що
-вам потрібно на другому релізі.
+Між цими командами закомітьте й надішліть рядок прив'язки. Ключ використовує
+лише `--agent-key`; `--dry-run` — ніколи. Більше він не може нічого: ні yank, ні
+зупинити, ні подати апеляцію, ні читати.
 
----
+CLI читає ключ зі змінної або з одного рядка стандартного вводу, тримає його на
+час одного запуску й нікуди не записує. **Ніколи не комітьте його й не пишіть у
+командному рядку.** Ключ, що витік, відкличте в списку ключів: це відкличе й
+подані ним заявки та випущені ним невикористані токени. `not_owner` означає, що
+область ключа не містить репозиторію, а `429` — зачекайте хвилину.
 
 ## Що встановлює довіру
 
-`astra-plugin build` посилається сюди, тож відповідь живе на цьому якорі,
-поки це посилання не переміститься.
-
-**Не будь-який ключ, який у вас є.** `astra-plugin keygen` і
-`astra-plugin sign` виробляють опціональний другий фактор — корисний
-проти захоплення облікового запису GitHub, тому що ключ живе там, де
-немає вкраденої сесії GitHub. Astra не верифікує його проти вашого ключа:
-демон звіряє пару `SIGNATURE`/`PUBKEY` всередині ZIP із *закріпленим
-ключем видавця Astra*, тож бандл, підписаний вашим власним ключем,
-недовірений так само, як непідписаний. І команда, і записи формату, які
-вона пише, виводяться з обігу.
-
-**На що Astra реально спирається** — це запис реєстру, що контрпідписує
-SHA-256 усього файлу, і — перевірювана ботом реєстру при прийомі, а не
-демоном — атестація збірки GitHub, що каже, який workflow, на якому
-коміті, в якому репозиторії виробив ці байти.
-
-**Наскільки далеко заякорений ланцюг сьогодні.** Кореневі ключі існують з
-обох боків: `astra-registry/registry/v1/root.json` несе `"status":
-"provisioned"` і два ключі Ed25519, і `PRODUCTION_ROOT_KEYS` демона
-вкомпільовує ті самі два. `registry/v1/trust.json` тепер підписаний
-`astra-root-2026a` і делегує ключу підпису індексу,
-`astra-index-2026a` — перевірено власною командою реєстру `node
-tools/sign-trust.mjs --verify registry/v1/trust.json`, яка також друкує
-SHA багаторазових workflow, які бот прийме в атестації — їх два відтоді,
-як тег переїхав 2026-08-19: коміт, на який вказує `plugin-release/v1`, і
-той, на який він вказував раніше. З 2026-09-20 каталог, який отримують
-клієнти, підписаний цим ключем; копії, зафіксовані в `main` реєстру,
-`registry/v1/index.json` і `revocations.json`, несуть `"signatures": []`
-навмисно, і жоден клієнт їх не читає. **Досі відсутня ланка — підписаний
-список відкликання на Pages**, тож відкликання поки не застосовується. Ніщо
-тут не обіцяє
-гарантії, якої ще немає на місці; див.
-[модель безпеки](1-orientation/security.md) і
-[`spec/registry-index.md` §0.1](spec/registry-index.md).
-
-**Ніщо з цього не каже, що код безпечний.** Плагін — це нативний процес з
-вашими повними правами користувача; пісочниці немає. Лістинг — не
-перевірка безпеки — ніхто не читає ваш код, і реєстр каже про це у
-власній політиці.
-
----
-
-## Два інших способи, якими плагін потрапляє на машину
-
-Обидва — для розробників, обидва чогось коштують, і **жоден не є
-публікацією**:
-
-- [Встановлення локального файлу `.astraplugin`](5-publish/local-install.md)
-  — бандл, отриманий не через каталог. Чотири дозволи відхиляються
-  безумовно, що б не просив маніфест.
-- [Сайдлоад каталогу з вихідним кодом](5-publish/sideload.md) — цикл
-  розробки. Потребує режиму розробника, запускає непідписаний код з
-  вашими повними правами користувача і ніколи не запускається
-  автоматично.
+Реєстр засвідчує SHA-256 кожного файлу, і Astra встановлює те, що збігається.
+Жоден ваш ключ у цьому участі не бере: `astra-plugin keygen` і `sign` для
+публікації не потрібні. **Усе це не означає, що код безпечний.** Плагін — це
+нативна програма з усіма правами користувача. Див.
+[модель безпеки](1-orientation/security.md).
 
 ## Див. також
 
-- [Встановлення CLI](install-cli.md) — звідки береться кожна команда на цій сторінці
-- [Реліз через CI](5-publish/release-with-ci.md) — весь workflow повністю
-- [Потрапити до каталогу](5-publish/get-listed.md) — заявка і те, що слідує за нею
-- [Версіонування](versioning.md) — що означають цифри і скільки триває застарівання
-- [`spec/bundle-v2.md`](spec/bundle-v2.md) · [`spec/registry-index.md`](spec/registry-index.md)
+- [Завантажити каталог із вихідним кодом](5-publish/sideload.md) — цикл розробки
+- [Установити локальний файл `.astraplugin`](5-publish/local-install.md)
+- [`spec/bundle-v2.md`](spec/bundle-v2.md) — формат бандла

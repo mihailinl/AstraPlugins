@@ -2,10 +2,9 @@
 
 # TypeScript SDK
 
-`astra-plugin-sdk` **0.7.0 — このページが説明しているバージョン**であり、
-npm が配信しているものです。`npm install astra-plugin-sdk`(または
-`bun add`）でこれが解決されます; `astra-plugin new --lang typescript`
-が固定するのも同じものです。0.5.0 以降を使ってください: 0.4.0 はセッション
+npm の `astra-plugin-sdk` です。`npm install astra-plugin-sdk`（または
+`bun add`）でインストールでき、`astra-plugin new --lang typescript` は下の
+範囲に固定します。0.5.0 以降を使ってください: 0.4.0 はセッション
 トークンを一切送らず、デーモンはそれが行うすべてのホスト呼び出しを拒否
 します。
 
@@ -163,6 +162,24 @@ if (require.main === module) app.run();
 **文字列**を取ります。`getConfig()`、`getDaemonInfo()`、
 `subscribeEvents()`、`getPluginId()` も `ctx.host` にあります。
 
+`ctx.host?.getDaemonInfo()` は `{ version, state, grpcPort, language, coreState }` で解決します。
+**`state` はデーモンのプロセスで、常に `"running"` です。音声コアの状態は `coreState` です** —
+マイクがオンで待機している間は `"ready"` ではなく `"listening"` です。プラグインが
+`subscribe_events` の `types` に `state_changed` を付与されていない場合や、Astra がロックされている
+間は空なので、`""` は「伝えられていない」を意味し、「stopped」ではありません。このフィールドより
+古い Astra はこれを送らないため、型では省略可能です。`coreState` は Astra 0.2.9 以降にあります; 0.2.8 ではこのフィールドは存在せず、`""` として読めます。
+
+**イベントストリームは、沈黙ではなくスナップショットで始まります。** **Astra 0.2.9 以降; 0.2.8 ではストリームは無音で始まります — イベントを待ってください。** 型を `events.subscribe` に
+並べれば、SDK があなたの代わりに購読し、再接続します。どのサブスクリプションも — 最初のものも
+再接続のたびのものも — `lock_state_changed`(`locked`、`passcode_set`)で始まり、続いて `previous` が
+`current` と**等しい** `state_changed`、つまり今の音声コアの状態が届きます。どちらもライブの
+イベントと同じフィルターを通るので、それぞれ `types` に名前が必要で、Astra がロックされている間は
+ロックのイベントだけが届きます。そのため `events.on`(および `Plugin` のサブクラスの
+`onStateChanged`)は起動時に一度、*遷移ではない*状態で呼ばれます — 遷移として扱う前に
+`previous !== current` を確認してください — そして型付きフックを持たない `lock_state_changed` は、
+デーモン自身の snake_case のキーで `{ locked, passcode_set }` として `events.on` / `onEvent` に
+届きます。残りは[パーミッション](../3-reference/permissions.md#引数)にあります。
+
 `setVariable`、`pushToUi`、UI 呼び出し経路はすべて存在し、結びつけられて
 います; 古いドキュメントはそうではないと言っていましたが、それらは遅れて
 実装されたためです。
@@ -270,8 +287,6 @@ test("no config the daemon can deliver crashes this plugin", async () => {
   ありません。
 - **`UiPanel` は非推奨のエイリアスです**。`UiContribution` に対する
   もので、0.5.0 で非推奨、0.7.0 から削除可能です。
-- **`aiGetModels` は非推奨であり**、誰にも呼ばれていません; 代替は
-  ありません。
 - **`ttsSynthesizeStream` は結びつけられていますが unrouted です**
   — デーモン側の呼び出し箇所は存在しません。
 - **ここでは proto は手動で管理されていません。** かつてこの SDK には

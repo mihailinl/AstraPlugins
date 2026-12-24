@@ -280,7 +280,7 @@ def discover(paths: list[str]) -> list[Path]:
             continue
         found = 0
         for p in sorted(root.rglob("*.md")):
-            rel = str(p.relative_to(ROOT))
+            rel = p.relative_to(ROOT).as_posix()
             if any(rel == e or rel.startswith(e + "/") for e in EXCLUDE):
                 continue
             out.append(p)
@@ -319,23 +319,51 @@ class Env:
 
     @property
     def cli(self) -> Path:
+        """The `astra-plugin` the `toml-manifest` and `cli` runners call.
+
+        `ASTRA_PLUGIN_BIN` wins, and a value that names no file is refused
+        rather than passed over. Otherwise the CLI is BUILT from this tree and
+        taken from where cargo reports it put it — never looked for at a fixed
+        path first. Looking first had two failures, both quiet. On a machine
+        whose `CARGO_TARGET_DIR` points elsewhere, a binary left in
+        `astra-plugin-cli/target/release` weeks ago checked every manifest
+        sample, so a page documenting a new `check` warning went green against
+        a CLI that had never heard of it. With no such leftover, the build
+        landed in the other directory, was not found, and the property rebuilt
+        and recursed until Python gave up.
+
+        `--no-build` reads cargo's own target directory and says which binary
+        it is using, since nothing then vouches for its age.
+        """
         if self._cli is not None:
             return self._cli
         env_bin = os.environ.get("ASTRA_PLUGIN_BIN")
-        candidates = [Path(env_bin)] if env_bin else []
-        candidates += [
-            ROOT / "astra-plugin-cli/target/release/astra-plugin",
-            ROOT / "astra-plugin-cli/target/release/astra-plugin.exe",
-        ]
-        for c in candidates:
-            if c.is_file():
-                self._cli = c
-                return c
-        if not self.build:
-            raise Skip("astra-plugin is not built (pass no --no-build, or set ASTRA_PLUGIN_BIN)")
-        run(["cargo", "build", "--release", "--manifest-path",
-             str(ROOT / "astra-plugin-cli/Cargo.toml")], cwd=ROOT)
-        return self.cli
+        if env_bin:
+            if not Path(env_bin).is_file():
+                raise SystemExit(f"doctest: ASTRA_PLUGIN_BIN={env_bin} names no file")
+            self._cli = Path(env_bin)
+            return self._cli
+        manifest = str(ROOT / "astra-plugin-cli/Cargo.toml")
+        if self.build:
+            p = run(["cargo", "build", "--release", "--message-format=json-render-diagnostics",
+                     "--manifest-path", manifest], cwd=ROOT)
+            for line in p.stdout.splitlines():
+                msg = json.loads(line) if line.startswith("{") else {}
+                if (msg.get("reason") == "compiler-artifact"
+                        and msg.get("target", {}).get("name") == "astra-plugin"
+                        and msg.get("executable")):
+                    self._cli = Path(msg["executable"])
+                    return self._cli
+            raise Fail("cargo built astra-plugin-cli but reported no `astra-plugin` executable")
+        meta = run(["cargo", "metadata", "--format-version", "1", "--no-deps",
+                    "--manifest-path", manifest], cwd=ROOT)
+        release = Path(json.loads(meta.stdout)["target_directory"]) / "release"
+        for name in ("astra-plugin", "astra-plugin.exe"):
+            if (release / name).is_file():
+                self._cli = release / name
+                print(f"doctest: --no-build, so {self._cli} is used as found", file=sys.stderr)
+                return self._cli
+        raise Skip(f"astra-plugin is not built in {release} (drop --no-build, or set ASTRA_PLUGIN_BIN)")
 
     # -- a Rust project whose SDK is this tree --------------------------------
 
@@ -421,7 +449,7 @@ class Env:
         if self._ts_project is not None:
             return self._ts_project
         sdk = ROOT / "astra-plugin-sdk-ts"
-        tsc = sdk / "node_modules/.bin/tsc"
+        tsc = sdk / "node_modules/typescript/lib/tsc.js"
         if not tsc.is_file():
             raise Skip(
                 "astra-plugin-sdk-ts/node_modules/.bin/tsc is missing — "
@@ -714,8 +742,8 @@ def run_ts_plugin(b: Block, env: Env) -> None:
     for old in src.glob("*.ts"):
         old.unlink()
     (src / f"sample_{b.digest}.ts").write_text(b.body, encoding="utf-8")
-    tsc = ROOT / "astra-plugin-sdk-ts/node_modules/.bin/tsc"
-    run([str(tsc), "--noEmit", "-p", "tsconfig.json"], cwd=proj)
+    tsc = ROOT / "astra-plugin-sdk-ts/node_modules/typescript/lib/tsc.js"
+    run(["node", str(tsc), "--noEmit", "-p", "tsconfig.json"], cwd=proj)
 
 
 def run_json(b: Block, env: Env) -> None:
@@ -778,7 +806,7 @@ def transcript_matches(expected: str, actual: str) -> bool:
     """The body, with `<placeholders>` standing in for whatever varies."""
     # Normalise BEFORE escaping: rstrip()ing a line of the finished pattern can
     # cut the trailing half of an escape sequence and make it uncompilable.
-    norm = lambda s: "\n".join(ln.rstrip() for ln in s.strip().splitlines())
+    norm = lambda s: "\n".join(ln.rstrip() for ln in s.replace("astra-plugin.exe", "astra-plugin").strip().splitlines())
     parts = PLACEHOLDER_RE.split(norm(expected))
     pattern = ".+?".join(re.escape(p) for p in parts)
     return re.fullmatch(pattern, norm(actual), flags=re.DOTALL) is not None

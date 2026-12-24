@@ -20,9 +20,36 @@
 
 import { Readable } from "node:stream";
 import type * as grpc from "@grpc/grpc-js";
-import type { Host, DaemonInfo } from "../host.js";
+import type {
+  AiSettings,
+  CommandOfferResult,
+  Host,
+  DaemonInfo,
+  SettingChange,
+  SettingsChangeResult,
+  SpeakResult,
+  UserIdentity,
+} from "../host.js";
+import { commandJson, settingValueJson } from "../host-client.js";
 import type { ChatChunk, ThemeContribution } from "../types.js";
 
+/**
+ * One `requestSettingsChange` — each value as the daemon would read it (the
+ * JSON the real client sends, parsed back), and the reason as written.
+ */
+export interface RecordedSettingsChange {
+  changes: SettingChange[];
+  reason: string;
+}
+/**
+ * One `proposeCommand` — the command as the daemon would read it (the JSON the
+ * real client sends, as text, exactly), the key and the reason as written.
+ */
+export interface RecordedCommandOffer {
+  key: string;
+  commandJson: string;
+  reason: string;
+}
 /** One line the plugin logged. */
 export interface RecordedLog {
   level: string;
@@ -63,6 +90,12 @@ export type HostRpc =
   | "log"
   | "getConfig"
   | "getDaemonInfo"
+  | "getAiSettings"
+  | "speak"
+  | "stopSpeaking"
+  | "getUserIdentity"
+  | "requestSettingsChange"
+  | "proposeCommand"
   | "setVariable"
   | "pushToUi"
   | "setThemeContribution"
@@ -84,6 +117,10 @@ export class RecordingHost implements Host {
   private readonly pushes: RecordedUiPush[] = [];
   private readonly themeCalls: ThemeContribution[] = [];
   private readonly chats: RecordedChat[] = [];
+  private readonly spokenTexts: string[] = [];
+  private stops = 0;
+  private readonly settingsRequests: RecordedSettingsChange[] = [];
+  private readonly offers: RecordedCommandOffer[] = [];
   private readonly streams: Readable[] = [];
   /** RPC -> the error to throw, and how many more times to throw it. */
   private readonly failures = new Map<HostRpc, { error: Error; times: number }>();
@@ -99,6 +136,13 @@ export class RecordingHost implements Host {
       state: "running",
       grpcPort: 0,
       language: "en",
+    },
+    /** What `getAiSettings()` answers with. */
+    public aiSettings: AiSettings = {
+      provider: "",
+      model: "",
+      apiBaseUrl: "",
+      isLoopback: false,
     }
   ) {}
 
@@ -171,6 +215,32 @@ export class RecordingHost implements Host {
   chatMessages(): readonly RecordedChat[] {
     return this.chats;
   }
+  /**
+   * The text of every `speak()`, in order — including one `speakResult` then
+   * refused, because what the plugin ASKED to say is the assertion.
+   */
+  spoken(): readonly string[] {
+    return this.spokenTexts;
+  }
+  /** How many times the plugin called `stopSpeaking()`. */
+  stopCount(): number {
+    return this.stops;
+  }
+  /**
+   * Every `requestSettingsChange()`, in order — including one
+   * `settingsChangeResult` then refused, because what the plugin ASKED for is
+   * the assertion.
+   */
+  settingsChangeRequests(): readonly RecordedSettingsChange[] {
+    return this.settingsRequests;
+  }
+  /**
+   * Every `proposeCommand()`, in order — including one `commandOfferResult`
+   * then refused, because what the plugin OFFERED is the assertion.
+   */
+  commandOffers(): readonly RecordedCommandOffer[] {
+    return this.offers;
+  }
   /** Forget everything recorded. Failure injections are kept. */
   clear(): void {
     this.triggers.length = 0;
@@ -179,10 +249,66 @@ export class RecordingHost implements Host {
     this.pushes.length = 0;
     this.themeCalls.length = 0;
     this.chats.length = 0;
+    this.spokenTexts.length = 0;
+    this.stops = 0;
+    this.settingsRequests.length = 0;
+    this.offers.length = 0;
   }
 
   /** Chunks the next `sendChatMessage` will stream back. */
   chatReply: ChatChunk[] = [{ text: "ok", done: false }, { done: true }];
+
+  /**
+   * What `speak()` answers: heard, until told otherwise. Stage a refusal to
+   * test the branch a rate-limited or voice-off plugin takes:
+   *
+   * ```ts
+   * host.speakResult = {
+   *   outcome: "NOT_SPOKEN",
+   *   error: { code: "PLUGIN_ERROR_RATE_LIMITED", message: "", hint: "",
+   *            configField: "", retryAfterMs: 2000, docUrl: "" },
+   * };
+   * ```
+   *
+   * A refusal by the daemon's gates (no `speak` grant) is
+   * `fail("speak", …)` — a rejection, not an outcome.
+   */
+  speakResult: SpeakResult = { outcome: "SPOKEN" };
+
+  /** What `getUserIdentity()` answers: nobody signed in, until told otherwise. */
+  userIdentity: UserIdentity = { installId: "", signedIn: false, authorized: false, accountId: "" };
+
+  /**
+   * What `requestSettingsChange()` answers: applied — the person allowed it —
+   * until told otherwise. Stage another outcome to test the branch a declined,
+   * timed-out or refused plugin takes:
+   *
+   * ```ts
+   * host.settingsChangeResult = {
+   *   outcome: "REFUSED", code: "rate_limited", refusedPath: "",
+   *   error: { code: "PLUGIN_ERROR_RATE_LIMITED", message: "", hint: "",
+   *            configField: "", retryAfterMs: 90_000, docUrl: "" },
+   * };
+   * ```
+   *
+   * A refusal by the daemon's gates (no `request_settings_change` grant) is
+   * `fail("requestSettingsChange", …)` — a rejection, not an outcome.
+   */
+  settingsChangeResult: SettingsChangeResult = { outcome: "APPLIED", code: "", refusedPath: "" };
+
+  /**
+   * What `proposeCommand()` answers: saved and switched on — the person kept
+   * it with Enable on — until told otherwise. Stage another outcome to test
+   * the branch an unchanged, declined, timed-out or refused offer takes:
+   *
+   * ```ts
+   * host.commandOfferResult = { outcome: "DECLINED", enabled: false, code: "" };
+   * ```
+   *
+   * A refusal by the daemon's gates (no `propose_commands` grant) is
+   * `fail("proposeCommand", …)` — a rejection, not an outcome.
+   */
+  commandOfferResult: CommandOfferResult = { outcome: "SAVED", enabled: true, code: "" };
 
   /** Push one event to every open `subscribeEvents` stream. */
   emitEvent(eventType: string, payload: Record<string, unknown> = {}): void {
@@ -217,6 +343,56 @@ export class RecordingHost implements Host {
   async getDaemonInfo(): Promise<DaemonInfo> {
     this.check("getDaemonInfo");
     return this.daemonInfo;
+  }
+
+  async getAiSettings(): Promise<AiSettings> {
+    this.check("getAiSettings");
+    return this.aiSettings;
+  }
+
+  async speak(text: string): Promise<SpeakResult> {
+    this.check("speak");
+    this.spokenTexts.push(text);
+    return this.speakResult;
+  }
+
+  async stopSpeaking(): Promise<void> {
+    this.check("stopSpeaking");
+    this.stops += 1;
+  }
+
+  async getUserIdentity(): Promise<UserIdentity> {
+    this.check("getUserIdentity");
+    return this.userIdentity;
+  }
+
+  async requestSettingsChange(
+    changes: SettingChange[],
+    reason: string
+  ): Promise<SettingsChangeResult> {
+    this.check("requestSettingsChange");
+    // Serialised the way the real client serialises it, so a value JSON
+    // cannot hold throws here too, and what is recorded is what the daemon
+    // would read (a deep copy: the plugin mutating its object later changes
+    // nothing on the record).
+    this.settingsRequests.push({
+      changes: changes.map((c) => ({ path: c.path, value: JSON.parse(settingValueJson(c)) })),
+      reason,
+    });
+    return this.settingsChangeResult;
+  }
+
+  async proposeCommand(
+    key: string,
+    command: object | string,
+    reason: string
+  ): Promise<CommandOfferResult> {
+    this.check("proposeCommand");
+    // Serialised the way the real client serialises it, so a command JSON
+    // cannot hold throws here too, and what is recorded is what the daemon
+    // would read.
+    this.offers.push({ key, commandJson: commandJson(command), reason });
+    return this.commandOfferResult;
   }
 
   async setVariable(name: string, value: string, scope = "session"): Promise<void> {

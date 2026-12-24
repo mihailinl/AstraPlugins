@@ -15,28 +15,28 @@
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/astra-plugin-0.2.1-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.2.1/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.2.1-linux-x64-musl.tar.gz
-./astra-plugin-0.2.1-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
+./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
 ```
 
 Положите извлечённый `astra-plugin` куда-нибудь в свой `PATH`, например
 `~/.local/bin`. Берите архив **musl** на любом Linux — архиву gnu нужен glibc
 2.39 или новее, которого нет в Ubuntu 22.04, Debian 12 и RHEL 9. На Windows
-берите `astra-plugin-0.2.1-windows-x64.zip`. `--ignore-missing` важен:
-`SHA256SUMS.txt` перечисляет все три архива, и без него `sha256sum` выходит
-с 1 из-за двух, которые вы не скачали.
+берите `astra-plugin-0.6.0-windows-x64.zip`. `--ignore-missing` важен:
+`SHA256SUMS.txt` перечисляет все четыре архива, и без него `sha256sum` выходит
+с 1 из-за трёх, которые вы не скачали.
 
 <!-- doctest: output from="astra-plugin --version" -->
 ```
 astra-plugin <version>
 ```
 
-Скачанный бинарник `0.2.1` печатает `astra-plugin 0.2.1`.
+Скачанный бинарник `0.6.0` печатает `astra-plugin 0.6.0`.
 
-**Либо соберите из исходников** — путь для macOS и ARM Linux, где архива
+**Либо соберите из исходников** — путь для ARM Linux и Mac на Intel, где архива
 пока нет. Занимает несколько минут:
 
 <!-- doctest: cli -->
@@ -50,7 +50,7 @@ astra-plugin --version
 не выбранная вами. Из клонированного репозитория `cargo install --path
 astra-plugin-cli --locked` делает то же самое.
 
-**Сборке из исходников нужен Rust 1.85 или новее и `protoc` в PATH.** Без
+**Сборке из исходников нужен Rust 1.88 или новее и `protoc` в PATH.** Без
 `protoc` сборка остановится на ``Could not find `protoc` ``. Поставьте его
 через `apt install protobuf-compiler`, `pacman -S protobuf`, `brew install
 protobuf` или `winget install Google.Protobuf`, затем выполните строку
@@ -77,11 +77,7 @@ https://github.com/mihailinl/AstraPlugins.git refs/tags/plugin-release/v1
 Длинная версия:
 [установка CLI](../install-cli.md#баг-который-ломает-первый-релиз-и-как-понять-есть-ли-в-вашей-сборке-исправление).
 
-Одна оговорка, которая вас не заблокирует: CLI не на crates.io, так что
-`cargo install astra-plugin-cli` падает — она зависит от завендоренного
-крейта по пути, который cargo не упакует. Скачайте архив или соберите из
-git. Все подробности, включая как сверить скачанное с его Sigstore-пакетом:
-[установка CLI](../install-cli.md).
+Как сверить скачанное с его Sigstore-пакетом, описано в разделе [Установка CLI](../install-cli.md).
 
 Проверьте машину, прежде чем винить код:
 
@@ -134,7 +130,7 @@ dice-roller/
 реестр вычитывает их обратно из проверенного бандла, чтобы собрать карточку и
 страницу вашего листинга. Это то, что человек видит, прежде чем решить вас
 установить, так что замените их до публикации —
-[как попасть в каталог](../5-publish/get-listed.md) говорит, что нужно
+[как попасть в каталог](../publishing.md) говорит, что нужно
 каждому из них.
 
 `--lang` принимает `rust`, `python` или `typescript`; `--template` выбирает
@@ -145,9 +141,9 @@ dice-roller/
 
 | Язык | Заготовка закрепляет | Опубликовано |
 |---|---|---|
-| Rust | `astra-plugin-sdk = "0.7"` | crates.io 0.7.1 |
-| Python | `astra-plugin-sdk>=0.6,<0.7` | PyPI 0.6.1 |
-| TypeScript | `"astra-plugin-sdk": "^0.7.0"` | npm 0.7.0 |
+| Rust | `astra-plugin-sdk = "0.7"` | crates.io 0.7.7 |
+| Python | `astra-plugin-sdk>=0.6,<0.7` | PyPI 0.6.6 |
+| TypeScript | `"astra-plugin-sdk": "^0.7.0"` | npm 0.7.5 |
 
 Это разрешается из реестров пакетов, так что `cargo build`, `pip install -r
 requirements.txt` и `bun install` работают в свежем проекте без какой-либо
@@ -459,32 +455,47 @@ astra-plugin version 0.1.1
 участия человека.
 
 **Одна вещь, которую нужно сделать перед этой заявкой** — единственный шаг,
-чьё отсутствие получает отказ для правильного плагина: закоммитьте
-`.well-known/astra-plugin-owner` в дефолтную ветку своего репозитория с
-вашим логином GitHub внутри. Именно так реестр устанавливает, что вы
-контролируете листингуемый репозиторий, — аттестация сборки доказывает,
-откуда взялся бандл, а не то, кто вы. Две строки, вместе с вашим первым
-пушем:
+чьё отсутствие получает отказ для правильного плагина: привяжите репозиторий к
+своему аккаунту Minice. Выпустите токен в панели на
+https://astra.minice.ai/plugins, и одна команда запишет его в
+`.well-known/astra-plugin-owner`, который нужно закоммитить в дефолтную ветку:
 
-<!-- doctest: illustrative reason="shell against the author's own repository; `cli` blocks must contain an astra-plugin command, and this one is deliberately shell-only" -->
+<!-- doctest: cli -->
 ```bash
-mkdir -p .well-known
-echo 'your-github-login' > .well-known/astra-plugin-owner
+astra-plugin init-ci --binding <token>
 ```
 
-Подробности и почему автоматические проверки не могут ответить за вас:
-[Попасть в каталог §2](../5-publish/get-listed.md#2--докажите-что-вы-контролируете-репозиторий).
+Именно так реестр узнаёт, какой аккаунт говорит от имени листингуемого
+репозитория, — аттестация сборки доказывает, откуда взялся бандл, а не то, кто
+вы. Подробности: [Попасть в каталог — Привяжите репозиторий](../publishing.md#привяжите-репозиторий).
 
 Обратите внимание, чем публикация **не является**: пуш этого репозитория в
 GitHub не публикует ваш плагин, и отправка кому-то только что собранного
-`.astraplugin` тоже. Реестр закрепляет дайджест файла, который произвёл CI, и
-читает прикреплённую к нему аттестацию сборки, а файл, собранный на вашем
-ноутбуке, не несёт ни того, ни другого.
+`.astraplugin` — тоже.
 
-**→ [Публикация плагина](../publishing.md)** — весь путь на одной странице,
-отсюда до плагина в каталоге, с каждой командой и её ожидаемым выводом.
-Страницы по ступеням за ней: [релиз через CI](../5-publish/release-with-ci.md) ·
-[попасть в каталог](../5-publish/get-listed.md)
+**→ [Публикация плагина](../publishing.md)**: весь путь на одной странице.
+
+## Добавьте интерфейс
+
+Страница плагина, раздел в настройках или карточка на «Главной» не должны рисовать свои кнопки, поля и списки. Начиная с Astra 0.2.7 любой плагин может использовать **Plugin UI Kit** — те же элементы управления, что и в самой Astra. Они сами следуют языку, палитре и настройке «Стекло» пользователя, без вашего CSS. Нужен CLI 0.5.1 или новее.
+
+<!-- doctest: illustrative reason="scaffold commands for UI plugins; the tool scaffold in step 2 is the one this page runs" -->
+```bash
+astra-plugin new my-panel --template ui                # vanilla JavaScript frontend
+astra-plugin new my-panel --template ui --ui react     # React frontend
+astra-plugin new my-widget --template desktop-widget   # a card on the Home grid
+```
+
+Интерфейс не зависит от языка бэкенда: добавьте `--lang python` или `--lang typescript`, и UI останется тем же. На странице дождитесь Kit и смонтируйте его элементы:
+
+<!-- doctest: illustrative reason="runs only inside the Astra window, where the host provides astra.loadUi" -->
+```js
+const ui = await astra.loadUi({apiVersion: 1});
+ui.mount(document.getElementById('app'),
+  ui.h(ui.Button, {onClick: () => console.log('clicked')}, 'Hello'));
+```
+
+В [руководстве по Plugin UI Kit](../4-sdk/ui-kit.md) перечислены все компоненты, а [виджеты рабочего стола](../4-sdk/desktop-widgets.md) описаны отдельно. Свои HTML и CSS по-прежнему можно использовать, но только там, где в Kit нет подходящего элемента.
 
 ## То же самое на Python
 
@@ -569,6 +580,6 @@ if (require.main === module) app.run();
 | Весь Rust API | [Rust SDK](../4-sdk/rust.md) |
 | Каждый ключ `plugin.toml` | [справочник манифеста](../reference/manifest.md) |
 | Каждый хук во всех SDK | [паритет](../reference/parity.md) |
-| Выпустить релиз | [релиз через CI](../5-publish/release-with-ci.md) |
+| Выпустить релиз | [релиз через CI](../publishing.md) |
 | Что-то сломалось | [диагностика](../6-operate/troubleshooting.md) |
 | Разобранный пример | [примеры](../7-examples/README.md) — одиннадцать штук |
