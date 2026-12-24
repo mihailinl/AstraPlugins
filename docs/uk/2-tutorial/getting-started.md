@@ -15,17 +15,17 @@
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/astra-plugin-0.6.2-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
-./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.2-linux-x64-musl.tar.gz
+./astra-plugin-0.6.2-linux-x64-musl/astra-plugin --version
 ```
 
 Покладіть видобутий `astra-plugin` кудись у свій `PATH`, наприклад
 `~/.local/bin`. Беріть архів **musl** на будь-якому Linux — архіву gnu
 потрібен glibc 2.39 або новіший, якого немає в Ubuntu 22.04, Debian 12 і
-RHEL 9. На Windows беріть `astra-plugin-0.6.0-windows-x64.zip`.
+RHEL 9. На Windows беріть `astra-plugin-0.6.2-windows-x64.zip`.
 `--ignore-missing` важливий: `SHA256SUMS.txt` перелічує всі чотири архіви, і
 без нього `sha256sum` виходить з 1 через три, які ви не завантажили.
 
@@ -34,7 +34,7 @@ RHEL 9. На Windows беріть `astra-plugin-0.6.0-windows-x64.zip`.
 astra-plugin <version>
 ```
 
-Завантажений бінарник `0.6.0` друкує `astra-plugin 0.6.0`.
+Завантажений бінарник `0.6.2` друкує `astra-plugin 0.6.2`.
 
 **Або зберіть із вихідників** — шлях для ARM Linux і Mac на Intel, де архіву поки
 немає. Займає кілька хвилин:
