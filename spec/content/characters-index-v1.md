@@ -30,7 +30,7 @@ withdrawn on its own. The base fields (common-v1.md §3), with
 | `content_confirmed` | non-empty whenever `parts` is |
 | `needs` | the bundle's closed `needs` tokens (astra-companion `config/bundle.rs` `Need`: `sprite-sheet`, `sprite-filter` today). A client that does not know a token does not offer the entry (`need-unknown`) |
 | `licence` | **the item declaration** (common-v1.md §3.1.2), `BeginRequest.licence`, required at `begin` — for a character with no parts and for one with several. Her parts keep their own facts in the service's record, and she is listed only when every part would pass `licence-allowed` on its own |
-| `credits` | at most ONE row, from `astrachar.json`'s own `credits`: `{name: <author>, role: "author", url: <its url if https, else null>}`; otherwise `[]` (common-v1.md §3.2) |
+| `credits` | first the row from `astrachar.json`'s own `credits`, if it names an author: `{name: <author>, role: "author", url: <its url if https, else null>}`; then the authors of a VRM among her own parts; otherwise `[]` (common-v1.md §3.2) |
 | `thumbnail` | the publisher's re-encoding (PNG or WebP, at most 256 px a side, at most 1 MiB) of, first, the preview her author uploaded with the version (`BeginRequest.preview`, outside the bundle: not a part), else the bundle's root `thumb.png`, when present and a PNG of at most 1 MiB; otherwise the member is absent, and no other picture stands in (common-v1.md §3.3 and §3.3.1). Astra's export uploads its card render as the preview and does not put it in the bundle, so a publish raises no licence hold for the picture. A `thumb.png` a bundle does carry is also an `art` part, like any other standalone image, with its own digest and declared licence |
 | `min_astra` | derived, §5 |
 

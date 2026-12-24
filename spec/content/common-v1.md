@@ -270,19 +270,33 @@ what the author chose to publish; VRM meta contact fields are NOT copied
 (§11a.4).
 
 **`[]` is valid, and it is what the publisher emits whenever the artefact
-declares no credits in a shape this section names.** In v1 there is one such
-shape:
+declares no credits in a shape this section names.** The shapes:
 
 | kind | the publisher emits |
 |---|---|
-| `character` | when `astrachar.json` carries a `credits` object (astra-companion `docs/character-files.md` §2: `{author, license, url, notes}`) whose `author` is a string of 1–128 characters: **exactly one row**, `{"name": <author>, "role": "author", "url": <url>}`, where `url` is the object's `url` when it is an `https://` URL the schema accepts and `null` otherwise. In every other case — no `credits`, `credits` not an object, no `author`, an empty or over-long one — `[]` |
-| `command`, `model`, `animset` | `[]` |
+| `character` | when `astrachar.json` carries a `credits` object (astra-companion `docs/character-files.md` §2: `{author, license, url, notes}`) whose `author` is a string of 1–128 characters: **exactly one row**, `{"name": <author>, "role": "author", "url": <url>}`, where `url` is the object's `url` when it is an `https://` URL the schema accepts and `null` otherwise. In every other case — no `credits`, `credits` not an object, no `author`, an empty or over-long one — `[]`. A VRM among her own parts adds its authors after that row, as for a `model`. The authors of the model she `requires` are NOT copied: they stand on that model's entry, and whoever shows her card reads them there |
+| `model` | one row per author its VRM meta names, in the file's order: 1.0 `authors`, 0.x `author` (one name, never split): `{"name": <name>, "role": "author", "url": null}`. Always, whether or not the licence asks for a credit |
+| `command`, `animset` | `[]` |
+
+**An author's name out of a VRM.** Spaces around it are dropped; nothing else
+is changed. It is missing when nothing is left, when it holds a control or a
+bidirectional formatting character, or when it is longer than 128 characters.
+Two equal names are one row, the first. When the licence asks for a credit
+(`credit_required: true`) and a name is missing, no author is named at all, or
+there are more than 32, the version is held for a moderator instead of being
+listed without them. When it does not, missing names are left out and the
+first 32 are listed.
+
+**`credits` may change under the same `version`.** It is derived from the
+artefact and is no part of any digest, so an entry built again by this rule
+keeps its `artefact`, `parts` and `content_confirmed`; the document gets a new
+`serial` like any other. Entries published before this rule are built again
+once, without a new version from their author.
 
 Nothing else is copied: not the manifest's `license` or `notes` (the entry's
-licence is §3.1.2's, and free text is not a credit), not a second row, and
-never a VRM meta's `author`, `authors`, `contactInformation`, `reference` or
-`references`. A name is published as written or not at all — it is never
-trimmed to fit. A client accepts any schema-valid `credits`, so a later
+licence is §3.1.2's, and free text is not a credit), and never a VRM meta's
+`contactInformation`, `reference` or `references`. A name is published as
+written or not at all — it is never cut to fit. A client accepts any schema-valid `credits`, so a later
 version of this contract can give the other kinds a source without changing
 the schema (`index/<kind>/valid.json` carries a free-form row on every kind
 for that reason).
