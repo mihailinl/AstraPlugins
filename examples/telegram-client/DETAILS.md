@@ -134,3 +134,23 @@ astra-plugin build
 - `icon.svg` — the store icon, hand-drawn SVG.
 
 MIT licensed.
+
+## `/new` and Telegram's topics
+
+**Where that is possible is Telegram's answer, not a guess.** `createForumTopic`
+is no longer only a group method: a bot with **topic mode** on has topics in its
+*private* chats too, and each is a chat of its own in the Telegram client. So
+`/new` asks, and uses what comes back — a topic in your private chat with the
+bot, a topic in a forum group, or a plain refusal. Reading `chat.is_forum`
+first would have been wrong in exactly the case this is for: `getChat` on a
+private chat with topic mode answers **no** `is_forum` at all.
+
+**`/new` cannot take you to the chat it opened, and nothing can.** The Bot API
+has no method that moves a client's view, and there is no `t.me` link form for a
+topic of a private chat — Telegram's deep-link reference has one for a group's
+topics and none for a bot's. So the reply says where the new chat is (with a
+link, where a link exists) and you open it. Telegram's own **New chat** button
+is the one path that opens a chat *and* takes you there, which is why it is not
+a worse way to do this: a chat opened that way gets its name from its first
+message exactly as `/new`'s does, because Telegram marks the name it gave as a
+placeholder and the bridge reads that mark.
