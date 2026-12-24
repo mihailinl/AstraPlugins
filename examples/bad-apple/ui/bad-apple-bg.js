@@ -103,7 +103,7 @@
       console.warn(
         "[bad-apple-bg] Could not start:",
         err.message || err,
-        "— place frames.bin in ui/ directory. See SETUP.md."
+        "— frames.bin could not be loaded."
       );
     }
   }
