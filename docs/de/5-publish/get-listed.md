@@ -76,6 +76,11 @@ ableitet:
 Lange READMEs werden bei 16 KB an einer Zeilengrenze abgeschnitten, mit
 einem Link zum Rest auf GitHub.
 
+`astra-plugin check` warnt davor, bevor du veröffentlichst. Es warnt auch, wenn
+die README, die Begründung einer Berechtigung oder eine ausgeschriebene
+Beschriftung einer Einstellung nicht auf Englisch ist und wenn eine deklarierte
+Berechtigung unbenutzt wirkt. Keine dieser Warnungen lässt die Prüfung scheitern.
+
 ## Das Repository binden
 
 [Das Repository binden](../publishing.md#das-repository-binden).

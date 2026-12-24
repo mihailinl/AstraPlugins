@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Minice — https://minice.ai
-"""C41: the page of every example plugin fits into what the catalogue keeps of it.
+"""C41: the page of every example plugin fits into what the catalogue keeps of it,
+and the CLI warns authors at the same number.
 
     python3 tools/check-example-pages.py                          # the couplings job
     python3 tools/check-example-pages.py --registry-dir _registry # proto-upstream: the number too
@@ -16,6 +17,10 @@ was green, the version was in the catalogue, and nobody in Astra saw the notice.
 The bytes counted are the file's. The registry counts after its own rewriting,
 which can add a little where a picture is linked, so a page close to the limit
 is worth a look with the registry's `rewriteReadme`.
+
+`astra-plugin check` warns an author about their own README with a constant of
+its own (`CLI_SOURCE`); it is held to the number here, and the number here to
+the registry's.
 """
 
 import argparse
@@ -25,11 +30,21 @@ import sys
 
 #: astra-registry's `MAX_README_BYTES`. `--registry-dir` compares the two.
 MAX_README_BYTES = 16 * 1024
+CLI_SOURCE = "astra-plugin-cli/src/commands/author_warnings.rs"
 
 
 def pages(root):
     return sorted(p.parent / "README.md" for p in root.glob("examples/*/plugin.toml")
                   if (p.parent / "README.md").is_file())
+
+
+def cli_limit(root):
+    source = root / CLI_SOURCE
+    if not source.is_file():
+        return None
+    m = re.search(r"^pub const MAX_README_BYTES: usize = (\d+) \* (\d+);$",
+                  source.read_text(encoding="utf-8"), re.M)
+    return int(m[1]) * int(m[2]) if m else None
 
 
 def registry_limit(registry):
@@ -47,6 +62,11 @@ def problems(root, registry=None):
             out.append(f"{page.relative_to(root)} is {size} bytes and the catalogue keeps the first "
                        f"{MAX_README_BYTES}: the end of the page is not shown in Astra. Move detail "
                        "into a file beside it and link that.")
+    warned_at = cli_limit(root)
+    if warned_at is None:
+        out.append(f"MAX_README_BYTES is not where this check reads it in {CLI_SOURCE}")
+    elif warned_at != MAX_README_BYTES:
+        out.append(f"the CLI warns at {warned_at} bytes of a README and this check says {MAX_README_BYTES}")
     if registry is not None:
         limit = registry_limit(registry)
         if limit is None:

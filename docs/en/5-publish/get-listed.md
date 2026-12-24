@@ -64,6 +64,10 @@ Three rules, all of which the registry applies when it derives your listing:
 Long READMEs are truncated at 16 KB on a line boundary, with a link to the rest
 on GitHub.
 
+`astra-plugin check` warns about this before you publish. It also warns when the
+README, a permission reason or a written-out config label is not in English, and
+when a declared permission looks unused. None of these warnings fails a run.
+
 ## Bind your repository
 
 [Bind your repository](../publishing.md#bind-your-repository).

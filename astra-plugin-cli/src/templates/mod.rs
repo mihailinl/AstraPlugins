@@ -625,6 +625,22 @@ mod tests {
         "dom_access",
     ];
 
+    /// `doctor` and `check` go by the shared table; a scaffold they object to would be ours.
+    #[test]
+    fn a_scaffold_declares_what_its_capabilities_need() {
+        for (cap, permission) in crate::commands::CAPABILITY_NEEDS {
+            // A UI panel is written without pushes; its line is there to uncomment.
+            if *cap == "ui_contributions" {
+                continue;
+            }
+            let block = generate_permissions(&[cap]);
+            assert!(
+                block.lines().any(|l| l.starts_with(&format!("{permission} = "))),
+                "`{cap}` is scaffolded without `{permission}`"
+            );
+        }
+    }
+
     /// Every id this module can write must be one the manifest crate knows.
     ///
     /// The scaffold is the one place an id is typed as a string literal rather
