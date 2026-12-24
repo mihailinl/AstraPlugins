@@ -33,7 +33,8 @@ astra-plugin build --all-targets
   `windows-2022` and `macos-15` (Apple Silicon) — because a cross-build is a different set of bugs.
 - **TypeScript and Python** produce a single `noarch` bundle. The index writes
   the same URL and digest under every supported platform key, so a `noarch`
-  bundle is found under `linux-x64`, `windows-x64` and `macos-arm64` like any other.
+  bundle is found under `linux-x64`, `windows-x64` and `macos-arm64` like any other. (With `[platform] os` that leaves a system out: one bundle for each
+  system named.)
 
 `--all-targets` builds everything the plugin needs to be installable everywhere
 Astra runs: one file for TypeScript and Python, one per platform for Rust, each

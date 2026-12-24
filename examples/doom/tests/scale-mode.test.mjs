@@ -52,6 +52,9 @@ async function open({ mode, page = [800, 700], dpr = 1 }) {
       },
     },
   };
+  // As Astra's bridge makes it: the object may be filled, never replaced.
+  Object.defineProperty(window, "__astraPluginCleanup", { value: {}, writable: false });
+  const keys = [];
   const document = {
     currentScript: { parentElement: root },
     head: element(),
@@ -59,8 +62,8 @@ async function open({ mode, page = [800, 700], dpr = 1 }) {
     createElement: element,
     getElementById: () => null,
     querySelectorAll: () => [],
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener: (name) => keys.push(name),
+    removeEventListener: (name) => keys.splice(keys.indexOf(name), 1),
   };
   class MutationObserver {
     constructor(f) {
@@ -91,6 +94,8 @@ async function open({ mode, page = [800, 700], dpr = 1 }) {
   return {
     calls,
     size,
+    window,
+    keys,
     /** The engine starts and gives the canvas the size it read from the page. */
     start() {
       [canvas.width, canvas.height] = size();
@@ -143,4 +148,23 @@ test("the picture follows the page when it is resized", async () => {
   page.start();
   page.resize(400, 700);
   assert.deepEqual(page.picture(), [400, 300]);
+});
+
+test("after the page is left Astra has its keyboard back, and the game waits without sound", async () => {
+  const page = await open({ mode: "fit" });
+  const engine = page.window.Module;
+  engine.ENV = {};
+  for (const step of engine.preRun) step();
+  assert.equal(engine.ENV.SDL_EMSCRIPTEN_KEYBOARD_ELEMENT, "#canvas", "the engine asks its own picture for keys");
+  assert.deepEqual(page.keys, ["keydown", "keyup"]);
+  assert.equal(engine.preMainLoop(), true);
+
+  const sound = { state: "running" };
+  sound.suspend = async () => (sound.state = "suspended");
+  sound.resume = async () => (sound.state = "running");
+  engine.SDL2 = { audioContext: sound };
+  page.window.__astraPluginCleanup.doom();
+  assert.deepEqual(page.keys, []);
+  assert.equal(sound.state, "suspended");
+  assert.equal(engine.preMainLoop(), false, "no frame is drawn while the page is closed");
 });

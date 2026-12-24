@@ -21,3 +21,10 @@ test("every file in ui/ is loaded by the backend or by a script that is", () => 
   follow(code("src/main.rs"));
   assert.deepEqual(files.filter((name) => !loaded.has(name)), []);
 });
+
+test("the effect cleans up through the object Astra made, and never replaces it", () => {
+  // Astra defines it read-only: assigning throws, and the film went on being drawn unseen.
+  const source = read("ui/bad-apple-bg.js");
+  assert.match(source, /if \(!window\.__astraPluginCleanup\) window\.__astraPluginCleanup = \{\};/);
+  assert.equal(source.match(/__astraPluginCleanup = /g).length, 1);
+});

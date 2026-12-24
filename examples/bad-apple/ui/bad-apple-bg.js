@@ -63,6 +63,7 @@
   }
 
   var renderer = null;
+  var gone = false; // switched off, perhaps before the film was loaded
 
   async function init() {
     var base = getBaseUrl();
@@ -93,12 +94,14 @@
       // Apply opacity to container
       wrap.style.opacity = String(config.opacity);
 
+      if (gone) return;
+
       // Create renderer
       renderer = new window.BadAppleRenderer(wrap, config);
 
       // Load frames and play
       await renderer.load(base + "frames.bin");
-      renderer.play();
+      if (!gone) renderer.play();
     } catch (err) {
       console.warn(
         "[bad-apple-bg] Could not start:",
@@ -115,8 +118,10 @@
   init();
 
   // ── Cleanup ────────────────────────────────────────────────────
-  window.__astraPluginCleanup = window.__astraPluginCleanup || {};
+  // Astra's bridge made this object and lets nobody replace it: assigning to it throws.
+  if (!window.__astraPluginCleanup) window.__astraPluginCleanup = {};
   window.__astraPluginCleanup[PLUGIN_ID] = function () {
+    gone = true;
     if (renderer) renderer.destroy();
     if (style.parentNode) style.parentNode.removeChild(style);
     root.innerHTML = "";

@@ -122,12 +122,24 @@
     return "http://astra-plugin.localhost/" + PLUGIN_ID + "/";
   }
 
+  // The engine lives on when the page is left, so the game waits there: no frames, no sound.
+  // Asked before every frame, because it may only finish loading after the page is left.
+  function letEngineRun(on) {
+    if (window.Module) window.Module.doomIsOpen = on;
+    var sound = window.Module && window.Module.SDL2 && window.Module.SDL2.audioContext;
+    if (sound && (sound.state === "running") !== on) {
+      (on ? sound.resume() : sound.suspend()).catch(function () {});
+    }
+    return on;
+  }
+
   // ── Check if DOOM was already loaded (persisted across tab switches) ──
   var holder = document.getElementById("doom-persist");
   if (holder && holder.querySelector("canvas")) {
     // Restore persisted canvas
     var canvas = holder.querySelector("canvas");
     wrap.appendChild(canvas);
+    letEngineRun(true);
     canvas.focus();
     gameFocused = true;
     loadingEl.style.display = "none";
@@ -144,6 +156,18 @@
 
     window.Module = {
       canvas: canvas,
+      // The engine takes the keys of the whole window unless told otherwise, and keeps them
+      // after the page is left: nobody could type in Astra until it was restarted.
+      preRun: [
+        function () {
+          window.Module.ENV.SDL_EMSCRIPTEN_KEYBOARD_ELEMENT = "#canvas";
+        },
+      ],
+      doomIsOpen: true,
+      preMainLoop: function () {
+        // Only an open page may start the sound, and browsers allow it after a key or click.
+        return window.Module.doomIsOpen || letEngineRun(false);
+      },
       print: function (text) {
         console.log("[doom]", text);
       },
@@ -200,7 +224,8 @@
   wrap.addEventListener("focusout", function () { gameFocused = false; });
 
   // ── Cleanup: persist canvas instead of destroying ──────────────
-  window.__astraPluginCleanup = window.__astraPluginCleanup || {};
+  // Astra's bridge made this object and lets nobody replace it: assigning to it throws.
+  if (!window.__astraPluginCleanup) window.__astraPluginCleanup = {};
   window.__astraPluginCleanup[PLUGIN_ID] = function () {
     resizeWatch.disconnect();
     pictureWatch.disconnect();
@@ -211,6 +236,8 @@
     if (origRequestFullscreen) {
       Element.prototype.requestFullscreen = origRequestFullscreen;
     }
+
+    letEngineRun(false);
 
     // Move canvas to hidden persist holder instead of destroying
     var c = wrap ? wrap.querySelector("canvas") : null;

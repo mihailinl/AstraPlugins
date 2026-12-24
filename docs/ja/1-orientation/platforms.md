@@ -40,7 +40,7 @@ astra-plugin build --all-targets
 - **TypeScript と Python** は単一の `noarch` バンドルを生成します。
   インデックスは、サポートされているすべてのプラットフォームキーの下に
   同じ URL とダイジェストを書き込むため、`noarch` バンドルは他のものと
-  同様に `linux-x64`、`windows-x64`、`macos-arm64` のすべての下で見つかります。
+  同様に `linux-x64`、`windows-x64`、`macos-arm64` のすべての下で見つかります。（`[platform] os` に含まれないシステムがある場合は、書かれたシステムごとに 1 つ。）
 
 `--all-targets` は、Astra が動くあらゆる場所でインストール可能になる
 ために必要なものをすべてビルドします: TypeScript と Python は 1 ファイル、
