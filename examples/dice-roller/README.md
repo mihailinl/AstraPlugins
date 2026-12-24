@@ -11,11 +11,12 @@ faces and the total. Ask it to flip five coins and it flips five coins.
 Beyond conversation, it plugs into the command editor in two directions:
 
 - **A "Roll Dice" action** you can drop into any command. It takes dice notation
-  (`d20`, `3d6`, `4d10`) and can store the result in a variable that later steps
-  read. Counts are clamped to 1–100 dice with 2–1000 sides each, so a typo
-  cannot ask for a million rolls.
+  (`d20`, `3d6`, `3d6+2`, `3d6-1`) and can store the result in a variable that
+  later steps read. Counts are clamped to 1–100 dice with 2–1000 sides each, so
+  a typo cannot ask for a million rolls. Text that is not dice notation stops the
+  step with a message that says how to write it.
 - **A "Dice Roll Value" trigger** that fires once per die, carrying `value`,
-  `roll` and `sum`. Set it to `20` and you have a command that runs on a natural
+  `roll` and `sum` (the total of the whole roll). Set it to `20` and you have a command that runs on a natural
   20; set it to `1` and you have one that runs on a fumble. Leave the value
   empty and it fires on every roll.
 
