@@ -332,9 +332,12 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
             dir.join(&root)
         };
         if path.is_file() {
-            hprintln!("  Packing {root}, which the plugin starts from this folder.");
+            hprintln!("  Packing {root}");
             builder.add_path(&root, &path)?;
         } else if path.exists() {
+            if !packed_source_roots(&language).contains(&root.as_str()) {
+                hprintln!("  Packing {root}/ with everything in it");
+            }
             add_directory_recursive(&path, &mut builder, &dir)?;
         }
     }
@@ -1260,9 +1263,10 @@ pub fn packed_source_roots(language: &str) -> &'static [&'static str] {
 /// `plugin.toml` may say `args = ["main.py"]`. Until 0.6.1 only `src/` was packed, `check` and the
 /// registry accepted the bundle, and three published plugins contained no code at all.
 ///
-/// Only code is taken: the script, the modules beside it, and packages (a folder with
-/// `__init__.py`). The folder as it stands would also ship whatever else lies there, a `.env`
-/// included.
+/// Taken are the script, the modules beside it, packages (a folder with `__init__.py`), and the
+/// folders this code names in quotes, `"data"` or `"data/x.json"`: two of the three plugins read
+/// their lists and a helper program from such folders, and without them start and do nothing.
+/// Everything else stays out. The folder as it stands would also ship a `.env`.
 pub fn packed_roots(dir: &Path) -> Vec<String> {
     let language = detect_language(dir);
     let mut roots: Vec<String> =
@@ -1283,22 +1287,34 @@ pub fn packed_roots(dir: &Path) -> Vec<String> {
     if top != script {
         roots.push(top.to_string());
     }
-    let mut beside: Vec<String> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().into_string().ok()?;
-            let kind = e.file_type().ok()?;
-            let module = kind.is_file() && name.ends_with(".py");
-            let package = kind.is_dir()
-                && e.path().join("__init__.py").is_file()
-                && !EXCLUDED_DIRS.contains(&name.as_str())
-                && !matches!(name.as_str(), "tests" | "test" | "src");
-            (module || package).then_some(name)
-        })
-        .filter(|name| !roots.contains(name))
+    let (mut files, mut folders) = (Vec::new(), Vec::new());
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let (Ok(name), Ok(kind)) = (e.file_name().into_string(), e.file_type()) else {
+            continue;
+        };
+        if kind.is_file() && name.ends_with(".py") {
+            files.push(name);
+        } else if kind.is_dir()
+            && !name.starts_with('.')
+            && !EXCLUDED_DIRS.contains(&name.as_str())
+            && !matches!(name.as_str(), "tests" | "test" | "src" | "ui" | "locales")
+        {
+            folders.push(name);
+        }
+    }
+    let code: String = files
+        .iter()
+        .chain([&script])
+        .filter_map(|f| fs::read_to_string(dir.join(f)).ok())
         .collect();
+    let named = |folder: &str| {
+        ['"', '\''].iter().any(|q| {
+            code.contains(&format!("{q}{folder}{q}")) || code.contains(&format!("{q}{folder}/"))
+        })
+    };
+    folders.retain(|f| dir.join(f).join("__init__.py").is_file() || named(f));
+    let mut beside: Vec<String> =
+        files.into_iter().chain(folders).filter(|name| !roots.contains(name)).collect();
     beside.sort();
     roots.extend(beside);
     roots
@@ -2135,7 +2151,8 @@ actions = true
         for f in files {
             let path = dir.join(f);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, "x = 1\n").unwrap();
+            let text = if *f == "logic.py" { "A = BASE / \"data\"\nB = 'prompts/one.txt'\n" } else { "x = 1\n" };
+            fs::write(path, text).unwrap();
         }
         let out = dir.join("out.astraplugin");
         let got = run(BuildOptions {
@@ -2160,13 +2177,16 @@ actions = true
 
     /// Three published plugins started `main.py` beside plugin.toml, and their bundles had no code.
     #[test]
-    fn a_script_beside_the_manifest_is_packed_with_its_modules_and_nothing_else() {
+    fn a_script_beside_the_manifest_is_packed_with_what_its_code_uses_and_nothing_else() {
         let names = packed_python(
             "py-root",
             r#"["-u", "main.py"]"#,
-            &["main.py", "logic.py", "pkg/__init__.py", "pkg/a.py", "tests/__init__.py", "tests/t.py", ".env", "notes/n.py", "venv/__init__.py"],
+            &["main.py", "logic.py", "pkg/__init__.py", "pkg/a.py", "tests/__init__.py", "tests/t.py", ".env", "notes/n.py", "venv/__init__.py", "data/list.txt", "prompts/one.txt"],
         );
-        assert_eq!(names.unwrap(), ["logic.py", "main.py", "pkg/__init__.py", "pkg/a.py"]);
+        assert_eq!(
+            names.unwrap(),
+            ["data/list.txt", "logic.py", "main.py", "pkg/__init__.py", "pkg/a.py", "prompts/one.txt"]
+        );
     }
 
     #[test]

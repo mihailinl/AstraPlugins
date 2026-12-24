@@ -34,8 +34,9 @@ reads to find out how to get the tool.
 
 - **`astra-plugin build` packs a Python plugin that is not started from `src/`.** With
   `args = ["main.py"]` in `[entry]` the bundle contained no code: only `src/` was packed, and
-  neither `check` nor the registry said so. The script, the modules beside it and the packages
-  beside it (folders with `__init__.py`, except `tests`) are packed now, and `build` names each.
+  neither `check` nor the registry said so. Packed now: the script, the modules and packages
+  beside it, and every folder this code names in quotes (`"data"`, `"prompts/one.txt"`). `build`
+  prints each. Other files and folders beside plugin.toml stay out, `.env` and `tests` too.
   Nothing changes for a plugin started from `src/`.
 - **`build` refuses a bundle that would not contain the file `[entry]` starts**, for Python and
   for Node.
