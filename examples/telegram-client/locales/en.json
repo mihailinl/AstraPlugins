@@ -33,7 +33,7 @@
   "bot.who_title": "Who can talk to Astra through this bot:",
   "config.allow_screenshot.description": "Let /screenshot send a picture of this machine's screen into the Telegram chat. Windows only: on other systems the command says so and nothing else changes. Off by default: everything else the bot does is a conversation with an AI, and this is a live view of the desktop. Set Allowed Usernames before turning it on.",
   "config.allow_screenshot.title": "Allow /screenshot",
-  "config.allowed_usernames.description": "Who may use the bot, in any chat. Write to your bot in Telegram: it answers with the number to put here. Telegram usernames (without @) work too, but not group ids; separate several with commas. A number keeps working when someone changes their username. If your bot already answers you, you can leave this empty: then it answers you alone.",
+  "config.allowed_usernames.description": "Who may use the bot, in any chat. Write to your bot in Telegram: it answers with the number to put here. Telegram usernames (without @) work too, but not group ids; separate several with commas. A number keeps working when someone changes their username. If this was always empty and your bot answers you, it can stay empty. Once filled in, keep yourself in it: with the field emptied, the bot answers nobody.",
   "config.allowed_usernames.title": "Allowed users",
   "config.bot_token.description": "Telegram Bot API token from @BotFather",
   "config.bot_token.title": "Bot Token",

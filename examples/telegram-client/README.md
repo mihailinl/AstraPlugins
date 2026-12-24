@@ -132,12 +132,14 @@ longer be what keeps strangers out. Exactly one of two gates is in force:
   dropped (and then taken by somebody else); bots like @userinfobot show yours. A
   group's id (negative, `-100…`) is not a user and matches nobody. This is the setting to use if more than one person should reach
   your Astra, or if you want to be explicit about who does.
-- **The bot's owner, when you leave it empty.** A bot that already answers you
+- **The bot's owner, if you never filled it in.** A bot that already answers you
   goes on answering you alone: the owner is remembered in `state.json`, and an
-  update takes that file along.
+  update takes that file along, unless the plugin was switched off at the time.
+  Once you fill the field in, only the field counts: empty it, and the bot
+  answers nobody.
 
-**A new bot answers nobody until you say who you are.** Write to it once: it
-answers with a number. Put that number into *Allowed users* in the plugin's
+**A new bot answers nobody until you say who you are.** Write to it in a private
+chat: it answers with a number. Put that number into *Allowed users* in the plugin's
 settings and save; from then on it is yours. Only somebody at your computer can
 do that, so finding the bot in Telegram gives a stranger nothing.
 

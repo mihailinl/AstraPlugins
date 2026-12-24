@@ -2014,6 +2014,17 @@ mod tests {
             assert!(!admit(&state, &config, out).await);
             assert!(!may_manage(&state, &config, out).await);
         }
+
+        // Emptying the field again does not hand the bot back to the stranger.
+        let path = std::env::temp_dir().join(format!("telegram-taken-back-{}", std::process::id()));
+        state.write().await.owned_by_the_settings(&path);
+        config.write().await.allowed_usernames.clear();
+        for who in [&stranger, &guest, &person] {
+            assert!(!admit(&state, &config, who).await);
+            assert!(unclaimed(&state, &config, who).await.is_some());
+        }
+        assert_eq!(BotState::load(&path).owner_user_id, None);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

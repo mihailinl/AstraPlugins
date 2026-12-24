@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use astra_plugin_sdk::prelude::*;
 use tokio::sync::{Mutex, RwLock, watch};
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 use state::BotState;
 use telegram::TelegramApi;
@@ -28,7 +28,9 @@ impl Default for TelegramBotPlugin {
     fn default() -> Self {
         Self {
             config: Arc::new(RwLock::new(BotConfig::default())),
-            state: Arc::new(RwLock::new(BotState::at_start())),
+            state: Arc::new(RwLock::new(
+                BotState::at_start(&BotState::state_file_path()),
+            )),
             // `discover()`: $ASTRA_PLUGIN_DIR/locales when the daemon sets it,
             // else ./locales. The bare path worked only because the daemon
             // happens to spawn a plugin with its install directory as the cwd.
@@ -125,6 +127,18 @@ impl PluginCapability for TelegramBotPlugin {
     /// Config has already been applied by the time this runs, so the bot token
     /// is there and the bot starts once, in one place.
     async fn on_start(&self, ctx: &PluginContext) -> anyhow::Result<()> {
+        // The state is read before the log exists: Astra drops the previous version's folder at the
+        // plugin's first line of output, and that folder may hold the state. So it is said here.
+        {
+            let state = self.state.read().await;
+            let owner = match state.owner_user_id {
+                Some(id) => id.to_string(),
+                None if state.owner_lost => "lost, its state could not be read".into(),
+                None => "nobody".into(),
+            };
+            let chats = state.conversations.len();
+            info!("Loaded state: owner {owner}, {chats} chat(s) with a conversation");
+        }
         let host = ctx.host().clone();
         *HOST.lock().await = Some(host.clone());
         self.start_bot(host).await;
@@ -142,7 +156,19 @@ impl PluginCapability for TelegramBotPlugin {
         // while it runs must take effect now, or it would go on reaching Telegram directly while
         // the settings say it goes through the proxy.
         let reconnect = self.config.read().await.connects_differently(&new_config);
+        let allowed = new_config.allowlist();
         *self.config.write().await = new_config;
+        if !allowed.is_empty() {
+            let impossible = allowed.impossible();
+            if !impossible.is_empty() {
+                warn!(
+                    "Allowed users: nobody on Telegram can be called {}",
+                    impossible.join(", ")
+                );
+            }
+            let mut state = self.state.write().await;
+            state.owned_by_the_settings(&BotState::state_file_path());
+        }
         if reconnect && let Some(host) = HOST.lock().await.clone() {
             info!("Bot token or proxy changed, restarting bot");
             self.start_bot(host).await;
@@ -167,7 +193,19 @@ impl PluginCapability for TelegramBotPlugin {
                 let state = self.state.read().await;
                 (state.conversations.len(), state.owner_user_id.is_some())
             };
-            if !owned && self.config.read().await.allowlist().is_empty() {
+            let allowed = self.config.read().await.allowlist();
+            let impossible = allowed.impossible();
+            if !impossible.is_empty() {
+                return (
+                    true,
+                    format!(
+                        "ok - but in Allowed users, nobody on Telegram can be called {}: separate \
+                         several with commas",
+                        impossible.join(", ")
+                    ),
+                );
+            }
+            if !owned && allowed.is_empty() {
                 return (
                     true,
                     "ok - nobody may use the bot yet: write to it and follow its answer".into(),
