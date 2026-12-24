@@ -83,8 +83,8 @@ The engine and data are committed, so there is nothing to download first.
 - `src/main.rs` — the backend: declares the page and serves its config.
 - `ui/doom.js` — the page: canvas, input, engine bootstrap.
 - `ui/chocolate-doom.{js,wasm,data}` — the engine build and Freedoom data.
-- `tests/` — where the picture lands in each Scale Mode:
-  `node --test examples/doom/tests/*.test.mjs`.
-- `icon.png` — the store icon.
+- `tests/`: where the picture lands in each Scale Mode.
+  Run `node --test examples/doom/tests/*.test.mjs`.
+- `icon.png`: the store icon.
 
 MIT licensed (`src/` and `ui/doom.js` — see the licensing section above).
