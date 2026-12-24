@@ -39,7 +39,7 @@ astra-plugin build --all-targets
 - **TypeScript y Python** producen un único paquete `noarch`. El índice
   escribe la misma URL y el mismo digest bajo cada clave de plataforma
   soportada, así que un paquete `noarch` se encuentra bajo `linux-x64`,
-  `windows-x64` y `macos-arm64` como cualquier otro.
+  `windows-x64` y `macos-arm64` como cualquier otro. (Si `[platform] os` deja algún sistema fuera: un paquete por cada sistema nombrado.)
 
 `--all-targets` construye todo lo que el plugin necesita para poder
 instalarse en cualquier lugar donde Astra se ejecute: un archivo para

@@ -15,17 +15,17 @@
 
 <!-- doctest: cli -->
 ```bash
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/astra-plugin-0.6.0-linux-x64-musl.tar.gz
-curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.0/SHA256SUMS.txt
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/astra-plugin-0.6.2-linux-x64-musl.tar.gz
+curl -fsSLO https://github.com/mihailinl/AstraPlugins/releases/download/cli-v0.6.2/SHA256SUMS.txt
 sha256sum -c --ignore-missing SHA256SUMS.txt
-tar xzf astra-plugin-0.6.0-linux-x64-musl.tar.gz
-./astra-plugin-0.6.0-linux-x64-musl/astra-plugin --version
+tar xzf astra-plugin-0.6.2-linux-x64-musl.tar.gz
+./astra-plugin-0.6.2-linux-x64-musl/astra-plugin --version
 ```
 
 把解压出来的 `astra-plugin` 放到 `PATH` 中的某个位置，比如
 `~/.local/bin`。任何 Linux 上都用 **musl** 那个归档 —— gnu 那个需要
 glibc 2.39 或更新版本，而 Ubuntu 22.04、Debian 12、RHEL 9 都没有。
-Windows 上用 `astra-plugin-0.6.0-windows-x64.zip`。`--ignore-missing`
+Windows 上用 `astra-plugin-0.6.2-windows-x64.zip`。`--ignore-missing`
 很重要：`SHA256SUMS.txt` 列出了全部四个归档文件，没有它，`sha256sum`
 会因为你没下载的那三个而以退出码 1 结束。
 
@@ -34,7 +34,7 @@ Windows 上用 `astra-plugin-0.6.0-windows-x64.zip`。`--ignore-missing`
 astra-plugin <version>
 ```
 
-下载的 `0.6.0` 二进制文件会打印出 `astra-plugin 0.6.0`。
+下载的 `0.6.2` 二进制文件会打印出 `astra-plugin 0.6.2`。
 
 **或者从源码构建** —— 这是 ARM Linux 和 Intel Mac 上的路，那里还没有
 归档文件。需要几分钟：

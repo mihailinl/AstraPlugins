@@ -22,8 +22,8 @@ behind a working interface.
 
 ## What it needs
 
-Nothing at run time — the frames and audio are inside the bundle. No network, no
-account.
+Nothing at run time: the frames are inside the bundle. No network, no account.
+There is no sound.
 
 `tools/extract_frames.py` is included for regenerating `frames.bin` from a video
 file (it needs `opencv-python` and `numpy`), but you only need it if you want a
@@ -42,8 +42,8 @@ background effect into a window without running code in that window; if that
 trade is not worth an animation to you, it should not be, and you should not
 install this.
 
-The code that runs in your window is `ui/bad-apple-bg.js`, `ui/renderer.js` and
-`ui/bad-apple-player.js`. Nothing else.
+The code that runs in your window is `ui/bad-apple-bg.js` and `ui/renderer.js`.
+Nothing else.
 
 ## Configuration
 
@@ -57,10 +57,10 @@ The code that runs in your window is `ui/bad-apple-bg.js`, `ui/renderer.js` and
 
 ## A note on the media
 
-`ui/bad-apple.mp3` and `ui/frames.bin` are derived from *Bad Apple!!* — the
-Touhou-derived song and the shadow-art music video built on it. Those are other
-people's work, and this example redistributes them for demonstration. The MIT
-licence on this directory covers **the code**, not the audio or the frame data.
+`ui/frames.bin` is derived from *Bad Apple!!*, the shadow-art music video built
+on a Touhou song. That is other people's work, and this example redistributes it
+for demonstration. The MIT licence on this directory covers **the code**, not the
+frame data.
 Before publishing a fork of this plugin anywhere, sort that out.
 
 ## Build it yourself
@@ -82,7 +82,7 @@ python tools/extract_frames.py bad-apple.mp4 ui/frames.bin 160 120 # sharper, co
 ## Files
 
 - `src/main.rs` — the backend: declares the effect and serves its config.
-- `ui/` — the renderers, the frame data and the audio.
+- `ui/` — the background effect, the renderer and the frame data.
 - `tools/extract_frames.py` — video to 1-bit RLE.
 - `icon.svg` — the store icon, hand-drawn SVG.
 

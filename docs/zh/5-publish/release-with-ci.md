@@ -29,7 +29,7 @@
 矩阵是根据你插件所用的语言决定的：Rust 是 `linux-x64` +
 `windows-x64` + `macos-arm64`，TypeScript 和 Python 是单一的 `noarch` 分支。
 
-对 Rust 来说，`plugin.toml` 里的 `[platform] os` 会收窄这个矩阵：`os = ["windows"]` 只构建 `windows-x64`，`os = ["linux", "macos"]` 构建 `linux-x64` 和 `macos-arm64`，缺省或为空的 `os` 则构建全部三个。取值只能是 `linux`、`windows` 和 `macos`；其他任何值都会在构建开始之前让发布在 `plan` 阶段停下。TypeScript 和 Python 插件会忽略 `os`：它们唯一的 `noarch` 包适用于所有主机。
+对 Rust 来说，`plugin.toml` 里的 `[platform] os` 会收窄这个矩阵：`os = ["windows"]` 只构建 `windows-x64`，`os = ["linux", "macos"]` 构建 `linux-x64` 和 `macos-arm64`，缺省或为空的 `os` 则构建全部三个。取值只能是 `linux`、`windows` 和 `macos`；其他任何值都会在构建开始之前让发布在 `plan` 阶段停下。TypeScript 和 Python 插件得到唯一的 `noarch` 包，提供给所有系统；如果 `os` 漏掉了某个系统，则为列出的每个系统各生成一个包，其他系统不会看到该插件。
 
 ### 唤醒注册表：`notify`
 

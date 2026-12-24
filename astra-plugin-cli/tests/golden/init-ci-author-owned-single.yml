@@ -33,7 +33,8 @@ jobs:
         with:
           persist-credentials: false
       # Check the tag against plugin.toml, then pick the builds: a Rust plugin gets one per
-      # [platform].os (all three when it names none), any other language one `noarch` build.
+      # [platform].os (all three when it names none). Any other language gets one `noarch` build,
+      # or one per system when [platform].os names only some of the three.
       - id: plan
         run: |
           python3 - <<'PY'
@@ -46,15 +47,17 @@ jobs:
               print(f"::error::tag {tag} does not match plugin.toml: expected {want}")
               sys.exit(1)
           OS = {"linux": ("linux-x64", "ubuntu-24.04"), "windows": ("windows-x64", "windows-2022"), "macos": ("macos-arm64", "macos-15")}
+          plat = m.get("platform") or {}
+          named = (plat.get("os") if isinstance(plat, dict) else plat) or list(OS)
+          if not (isinstance(named, list) and all(isinstance(o, str) and o in OS for o in named)):
+              print(f"::error::[platform].os must be a list of {', '.join(OS)}, not {named!r}")
+              sys.exit(1)
+          legs = [OS[o] for o in OS if o in named]
           if (d / "Cargo.toml").is_file():
-              plat = m.get("platform") or {}
-              named = (plat.get("os") if isinstance(plat, dict) else plat) or list(OS)
-              if not (isinstance(named, list) and all(isinstance(o, str) and o in OS for o in named)):
-                  print(f"::error::[platform].os must be a list of {', '.join(OS)}, not {named!r}")
-                  sys.exit(1)
-              lang, legs = "rust", [OS[o] for o in OS if o in named]
+              lang = "rust"
           else:
-              lang, legs = ("typescript" if (d / "package.json").is_file() else "python"), [("noarch", "ubuntu-24.04")]
+              lang = "typescript" if (d / "package.json").is_file() else "python"
+              legs = [("noarch", "ubuntu-24.04")] if len(legs) == len(OS) else [(t, "ubuntu-24.04") for t, _ in legs]
           include = [{"target": t, "runner": r, "language": lang, "artifact": f"{pid}-{ver}-{t}.astraplugin"} for t, r in legs]
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"id={pid}\nversion={ver}\nmatrix={json.dumps({'include': include})}\n")

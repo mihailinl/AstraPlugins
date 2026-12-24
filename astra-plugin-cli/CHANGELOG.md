@@ -28,6 +28,34 @@ and `cli-v0.2.1` was pushed 47 minutes later, on 2026-08-15; the paragraph was
 not part of either commit and stayed false for eight days, in the file an author
 reads to find out how to get the tool.
 
+## [0.6.2] — 2026-12-24
+
+### Fixed
+
+- **Hidden files and what git ignores stay out of the folders 0.6.1 began to pack** for a Python
+  plugin that starts beside plugin.toml, and git-ignored modules beside the script too. A build on
+  the author's own machine could take in a `data/.env`. `build` names what it leaves out.
+- `build` looks for the start file in `[entry] cwd`, finds `-m pkg` as `pkg/__main__.py` and
+  `main.pyw`, and does not refuse `-m uvicorn`, which starts an installed package.
+
+## [0.6.1] — 2026-12-24
+
+### Fixed
+
+- **`astra-plugin build` packs a Python plugin that is not started from `src/`.** With
+  `args = ["main.py"]` in `[entry]` the bundle contained no code: only `src/` was packed, and
+  neither `check` nor the registry said so. Packed now: the script, the modules and packages
+  beside it, and every folder this code names in quotes (`"data"`, `"prompts/one.txt"`). `build`
+  prints each. Other files and folders beside plugin.toml stay out, `.env` and `tests` too.
+  Nothing changes for a plugin started from `src/`.
+- **`[platform] os` counts for TypeScript and Python plugins.** `os = ["windows"]` was emptied in
+  the `noarch` bundle, so a plugin its author calls Windows-only was offered on Linux and macOS.
+  When `os` names some of the three systems, `build --all-targets` and the workflow `init-ci`
+  writes make one bundle for each; `build` alone does so when it names one, and otherwise packs
+  `noarch` and says what that means. The reusable `plugin-release.yml` still packs `noarch`.
+- **`build` refuses a bundle that would not contain the file `[entry]` starts**, for Python and
+  for Node.
+
 ## [0.6.0] — 2026-12-22
 
 ### Compatibility changes — read before upgrading a script

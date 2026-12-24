@@ -58,6 +58,8 @@ emitted_by:
   - cli-v0.5.1
   - cli-v0.5.2
   - cli-v0.6.0
+  - cli-v0.6.1
+  - cli-v0.6.2
 author_audience: null
 notify_path: null
 stopped_by: null

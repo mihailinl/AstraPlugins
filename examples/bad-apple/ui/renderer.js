@@ -1,5 +1,5 @@
 // Bad Apple Renderer — shared rendering core for all display modes.
-// Loaded by both bad-apple-bg.js and bad-apple-player.js.
+// Loaded by bad-apple-bg.js.
 //
 // Binary frame format (frames.bin):
 //   Header: 4 bytes frameCount (LE u32) + 2 bytes width (LE u16) + 2 bytes height (LE u16)

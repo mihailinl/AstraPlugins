@@ -30,7 +30,7 @@ que hasheó.
 La matriz se decide a partir del lenguaje de tu plugin: `linux-x64` +
 `windows-x64` + `macos-arm64` para Rust, una sola rama `noarch` para TypeScript y Python.
 
-En Rust, `[platform] os` en `plugin.toml` lo acota: `os = ["windows"]` compila solo `windows-x64`, `os = ["linux", "macos"]` compila `linux-x64` y `macos-arm64`, y un `os` ausente o vacío compila las tres. Los valores son `linux`, `windows` y `macos`; cualquier otro detiene el release en `plan`, antes de que empiece ninguna compilación. Los plugins de TypeScript y Python ignoran `os`: su único bundle `noarch` sirve a cualquier host.
+En Rust, `[platform] os` en `plugin.toml` lo acota: `os = ["windows"]` compila solo `windows-x64`, `os = ["linux", "macos"]` compila `linux-x64` y `macos-arm64`, y un `os` ausente o vacío compila las tres. Los valores son `linux`, `windows` y `macos`; cualquier otro detiene el release en `plan`, antes de que empiece ninguna compilación. Un plugin de TypeScript o Python recibe su único bundle `noarch`, que se ofrece en todos los sistemas, salvo que `os` deje alguno fuera: entonces recibe un bundle por cada sistema nombrado y no se ofrece en los demás.
 
 ### El aviso al registro: `notify`
 
