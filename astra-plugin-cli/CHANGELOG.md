@@ -28,6 +28,18 @@ and `cli-v0.2.1` was pushed 47 minutes later, on 2026-08-15; the paragraph was
 not part of either commit and stayed false for eight days, in the file an author
 reads to find out how to get the tool.
 
+## [0.6.1] — unreleased
+
+### Fixed
+
+- **`astra-plugin build` packs a Python plugin that is not started from `src/`.** With
+  `args = ["main.py"]` in `[entry]` the bundle contained no code: only `src/` was packed, and
+  neither `check` nor the registry said so. The script, the modules beside it and the packages
+  beside it (folders with `__init__.py`, except `tests`) are packed now, and `build` names each.
+  Nothing changes for a plugin started from `src/`.
+- **`build` refuses a bundle that would not contain the file `[entry]` starts**, for Python and
+  for Node.
+
 ## [0.6.0] — 2026-12-22
 
 ### Compatibility changes — read before upgrading a script

@@ -325,19 +325,23 @@ pub fn run(opts: BuildOptions<'_>) -> Result<()> {
         }
     }
 
-    for root in packed_source_roots(&language) {
-        let path = if *root == "." {
+    for root in packed_roots(&dir) {
+        let path = if root == "." {
             dir.clone()
         } else {
-            dir.join(root)
+            dir.join(&root)
         };
-        if path.exists() {
+        if path.is_file() {
+            hprintln!("  Packing {root}, which the plugin starts from this folder.");
+            builder.add_path(&root, &path)?;
+        } else if path.exists() {
             add_directory_recursive(&path, &mut builder, &dir)?;
         }
     }
     if matches!(language.as_str(), "python" | "py") {
         add_python_lockfiles(&dir, &mut builder)?;
     }
+    refuse_absent_entry(&manifest, &builder)?;
 
     // The plugin's face: whatever picture the author put next to plugin.toml,
     // plus the prose, the licence, and the staleness lock. The registry reads
@@ -1250,6 +1254,106 @@ pub fn packed_source_roots(language: &str) -> &'static [&'static str] {
     }
 }
 
+/// What `build` walks in THIS project: [`packed_source_roots`], and for a Python plugin that is
+/// not started from `src/` the code beside its script.
+///
+/// `plugin.toml` may say `args = ["main.py"]`. Until 0.6.1 only `src/` was packed, `check` and the
+/// registry accepted the bundle, and three published plugins contained no code at all.
+///
+/// Only code is taken: the script, the modules beside it, and packages (a folder with
+/// `__init__.py`). The folder as it stands would also ship whatever else lies there, a `.env`
+/// included.
+pub fn packed_roots(dir: &Path) -> Vec<String> {
+    let language = detect_language(dir);
+    let mut roots: Vec<String> =
+        packed_source_roots(&language).iter().map(|r| r.to_string()).collect();
+    if !matches!(language.as_str(), "python" | "py") {
+        return roots;
+    }
+    let manifest = fs::read_to_string(dir.join("plugin.toml"))
+        .ok()
+        .and_then(|s| toml::from_str::<toml::Value>(&s).ok());
+    let Some(script) = manifest.as_ref().and_then(|m| entry_files(m).into_iter().next()) else {
+        return roots;
+    };
+    let top = script.split('/').next().unwrap_or_default();
+    if top == "src" || !dir.join(&script).is_file() {
+        return roots;
+    }
+    if top != script {
+        roots.push(top.to_string());
+    }
+    let mut beside: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let kind = e.file_type().ok()?;
+            let module = kind.is_file() && name.ends_with(".py");
+            let package = kind.is_dir()
+                && e.path().join("__init__.py").is_file()
+                && !EXCLUDED_DIRS.contains(&name.as_str())
+                && !matches!(name.as_str(), "tests" | "test" | "src");
+            (module || package).then_some(name)
+        })
+        .filter(|name| !roots.contains(name))
+        .collect();
+    beside.sort();
+    roots.extend(beside);
+    roots
+}
+
+/// The files `[entry]` starts through an interpreter, as paths in the bundle. More than one when
+/// either would do: `-m pkg.plugin` is `pkg/plugin.py` or `pkg/plugin/__main__.py`.
+fn entry_files(manifest: &toml::Value) -> Vec<String> {
+    let Some(entry) = manifest.get("entry") else {
+        return Vec::new();
+    };
+    let args: Vec<&str> = entry
+        .get("args")
+        .and_then(|a| a.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.as_str())
+        .collect();
+    let command = entry.get("command").and_then(|c| c.as_str()).unwrap_or("");
+    let interpreter = command.rsplit(['/', '\\']).next().unwrap_or("").trim_end_matches(".exe");
+    let clean = |p: &str| p.replace('\\', "/").trim_start_matches("./").to_string();
+    match interpreter {
+        "python" | "python3" | "py" => {
+            if let Some(at) = args.iter().position(|a| *a == "-m") {
+                let Some(module) = args.get(at + 1) else {
+                    return Vec::new();
+                };
+                let path = module.replace('.', "/");
+                return vec![format!("{path}.py"), format!("{path}/__main__.py")];
+            }
+            args.iter().find(|a| a.ends_with(".py")).map(|a| clean(a)).into_iter().collect()
+        }
+        "node" => args
+            .iter()
+            .find(|a| [".js", ".cjs", ".mjs"].iter().any(|e| a.ends_with(e)))
+            .map(|a| clean(a))
+            .into_iter()
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A bundle without the file its own `[entry]` starts installs everywhere and runs nowhere.
+fn refuse_absent_entry(manifest: &toml::Value, builder: &BundleBuilder) -> Result<()> {
+    let wanted = entry_files(manifest);
+    if wanted.is_empty() || wanted.iter().any(|f| builder.contains(f)) {
+        return Ok(());
+    }
+    Err(crate::output::Rejected::err(format!(
+        "refusing to pack: `[entry]` starts {}, and the bundle would not contain it. Nothing was \
+         written.\n\n  Check the path in plugin.toml. It is relative to the plugin's folder.",
+        wanted[0]
+    )))
+}
+
 fn add_python_lockfiles(dir: &Path, builder: &mut BundleBuilder) -> Result<()> {
     for name in &["requirements.lock", "requirements.txt"] {
         let p = dir.join(name);
@@ -2015,5 +2119,76 @@ actions = true
             );
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A Python plugin's folder packed as `build` packs it: the names in the bundle, or the refusal.
+    fn packed_python(tag: &str, args: &str, files: &[&str]) -> Result<Vec<String>, String> {
+        let dir = dir_with(
+            tag,
+            &format!(
+                "[plugin]\nid = \"one\"\nname = \"One\"\nversion = \"1.0.0\"\ndescription = \"A plugin\"\n\n\
+                 [entry]\ncommand = \"python\"\nargs = {args}\nruntimes = [\"python\"]\n\n[capabilities]\ntools = true\n"
+            ),
+        );
+        fs::write(dir.join("requirements.txt"), "").unwrap();
+        fs::write(dir.join("pyproject.toml"), "").unwrap();
+        for f in files {
+            let path = dir.join(f);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x = 1\n").unwrap();
+        }
+        let out = dir.join("out.astraplugin");
+        let got = run(BuildOptions {
+            path: dir.to_str().unwrap(),
+            output: Some(out.to_str().unwrap()),
+            target: Some(Target::Noarch),
+            reproducible: true,
+            no_sign: false,
+        });
+        assert_eq!(got.is_ok(), out.exists(), "written if and only if it packed");
+        let names = got.map_err(|e| format!("{e:#}")).map(|()| {
+            let mut zip = zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
+            let mut names: Vec<String> =
+                (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().unwrap().to_string()).collect();
+            names.retain(|n| !n.ends_with(".json") && !n.starts_with("requirements") && n != "plugin.toml");
+            names.sort();
+            names
+        });
+        let _ = fs::remove_dir_all(&dir);
+        names
+    }
+
+    /// Three published plugins started `main.py` beside plugin.toml, and their bundles had no code.
+    #[test]
+    fn a_script_beside_the_manifest_is_packed_with_its_modules_and_nothing_else() {
+        let names = packed_python(
+            "py-root",
+            r#"["-u", "main.py"]"#,
+            &["main.py", "logic.py", "pkg/__init__.py", "pkg/a.py", "tests/__init__.py", "tests/t.py", ".env", "notes/n.py", "venv/__init__.py"],
+        );
+        assert_eq!(names.unwrap(), ["logic.py", "main.py", "pkg/__init__.py", "pkg/a.py"]);
+    }
+
+    #[test]
+    fn a_script_in_a_folder_of_its_own_is_packed_with_the_folder() {
+        let names = packed_python("py-app", r#"["./app/run.py"]"#, &["app/run.py", "app/data/x.txt"]);
+        assert_eq!(names.unwrap(), ["app/data/x.txt", "app/run.py"]);
+    }
+
+    /// The scaffold's shape stays as it was: a helper script at the root is not the plugin's.
+    #[test]
+    fn a_plugin_started_from_src_packs_src_alone() {
+        for args in [r#"["-m", "src.plugin"]"#, r#"["src/plugin.py"]"#] {
+            let names = packed_python("py-src", args, &["src/__init__.py", "src/plugin.py", "release.py"]);
+            assert_eq!(names.unwrap(), ["src/__init__.py", "src/plugin.py"], "{args}");
+        }
+    }
+
+    #[test]
+    fn a_bundle_without_its_own_start_file_is_refused() {
+        for args in [r#"["main.py"]"#, r#"["-m", "src.other"]"#] {
+            let said = packed_python("py-none", args, &["src/plugin.py"]).unwrap_err();
+            assert!(said.contains("`[entry]` starts "), "{said}");
+        }
     }
 }

@@ -1264,10 +1264,9 @@ fn is_packed(dir: &Path, rel: &str) -> bool {
     if rel.starts_with("ui/") || rel.starts_with("locales/") {
         return true;
     }
-    let language = crate::commands::build::detect_language(dir);
-    crate::commands::build::packed_source_roots(&language)
+    crate::commands::build::packed_roots(dir)
         .iter()
-        .any(|root| *root == "." || rel.starts_with(&format!("{root}/")))
+        .any(|root| root == "." || rel == root || rel.starts_with(&format!("{root}/")))
 }
 
 /// `*.json` elsewhere in the tree whose stem is a language code.
