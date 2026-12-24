@@ -313,6 +313,10 @@ Linux the command answers that it is unavailable and nothing else about the
 bridge changes. Lifting this means capturing through X11 directly rather than
 installing the packages, and that is a later version.
 
+## Changes
+
+**0.6.2** — A network error no longer writes the bot's token into the plugin's log. If you shared such a log, make a new token with [@BotFather](https://t.me/BotFather). A proxy address that cannot be read is no longer repeated in the log either: if you typed the proxy login into the address and shared that log, change the proxy password.
+
 ## Build it yourself
 
 ```bash
