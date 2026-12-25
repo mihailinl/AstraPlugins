@@ -839,6 +839,9 @@ struct Inner {
     /// `PluginContext::new` is public API a test calls with a fake host, in a
     /// working directory that is nobody's plugin.
     i18n: std::sync::OnceLock<crate::I18n>,
+    /// Settled on first use, and once: two handlers asking together must not
+    /// both move the old folder.
+    data_dir: std::sync::Mutex<Option<std::path::PathBuf>>,
 }
 
 impl PluginContext {
@@ -866,6 +869,7 @@ impl PluginContext {
                 host,
                 daemon: None,
                 i18n: std::sync::OnceLock::new(),
+                data_dir: std::sync::Mutex::new(None),
             }),
         }
     }
@@ -885,6 +889,48 @@ impl PluginContext {
     pub fn with_language(self, language: impl Into<String>) -> Self {
         self.set_language(language);
         self
+    }
+
+    /// Use this folder as [`data_dir`](Self::data_dir), whatever Astra names:
+    /// for a test, which must not write among the developer's own data.
+    pub fn with_data_dir(self, dir: impl Into<std::path::PathBuf>) -> Self {
+        *self.lock_data_dir() = Some(dir.into());
+        self
+    }
+
+    /// The folder for what this plugin saves: a sign-in, a history, a database.
+    /// It exists, and **an update of the plugin leaves it alone**, which the
+    /// plugin's own folder (its working directory) does not survive.
+    ///
+    /// ```rust,no_run
+    /// # use astra_plugin_sdk::PluginContext;
+    /// # fn f(ctx: &PluginContext) -> std::io::Result<()> {
+    /// std::fs::write(ctx.data_dir()?.join("history.json"), "[]")
+    /// # }
+    /// ```
+    ///
+    /// Astra names it in [`PLUGIN_DATA_DIR_ENV`](crate::PLUGIN_DATA_DIR_ENV).
+    /// Under an Astra that does not, it is `astra-plugin-data/<plugin id>`
+    /// among the user's local data, and what was saved there moves over once
+    /// Astra names one. The answer stays the same while the plugin runs.
+    ///
+    /// Removing the plugin can delete it. A document the person asked for
+    /// belongs where they said, not here.
+    pub fn data_dir(&self) -> std::io::Result<std::path::PathBuf> {
+        let mut known = self.lock_data_dir();
+        let dir = match known.as_ref() {
+            Some(dir) => dir.clone(),
+            None => crate::data_dir::resolve(self.plugin_id())?,
+        };
+        crate::data_dir::make(&dir)?;
+        Ok(known.insert(dir).clone())
+    }
+
+    fn lock_data_dir(&self) -> std::sync::MutexGuard<'_, Option<std::path::PathBuf>> {
+        self.inner
+            .data_dir
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// This plugin's id, as the daemon knows it.

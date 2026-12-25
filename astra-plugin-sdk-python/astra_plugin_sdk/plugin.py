@@ -14,13 +14,15 @@ import logging
 import os
 import signal
 import sys
+import threading
 from collections.abc import AsyncIterator
 from concurrent import futures
+from pathlib import Path
 from typing import Any
 
 import grpc
 
-from astra_plugin_sdk import limits, protocol, reserved
+from astra_plugin_sdk import data_dir as _data_dir, limits, protocol, reserved
 from astra_plugin_sdk.auth import CapabilityAuthInterceptor, capability_auth_mode
 from astra_plugin_sdk.causality import CauseInterceptor
 from astra_plugin_sdk.invocation import invocation_from_request, set_invocation
@@ -199,6 +201,12 @@ class Plugin:
         self._stop_event: asyncio.Event | None = None
         #: `locales/`, read on first use. Lazy because most plugins ship none.
         self._i18n: I18n | None = None
+        #: Set by `_run_async`, and by the harness.
+        self._astra_plugin_id: str = ""
+        #: What `data_dir` answered first, or the folder a harness was given.
+        #: Not `_data_dir`: that name is one plugins use for their own.
+        self._astra_data_dir: Path | None = None
+        self._astra_data_dir_lock = threading.Lock()
 
         # `stt_transcribe` gained an `options` parameter in 0.6 (§5.4). Asking
         # the signature once, here, is what lets a 0.5-era two-argument override
@@ -268,6 +276,30 @@ class Plugin:
             self._i18n.set_language(self._language)
         return self._i18n
 
+    def data_dir(self) -> Path:
+        """The folder for what this plugin saves: a sign-in, a history, a database.
+
+        It exists, and **an update of the plugin leaves it alone**, which the
+        plugin's own folder (its working directory) does not survive::
+
+            (self.data_dir() / "history.json").write_text("[]")
+
+        Astra names it in ``ASTRA_PLUGIN_DATA_DIR``. Under an Astra that does
+        not, it is ``astra-plugin-data/<plugin id>`` among the user's local
+        data, and what was saved there moves over once Astra names one. The
+        answer stays the same while the plugin runs. Not before ``on_start``:
+        the plugin does not know its id earlier.
+
+        Removing the plugin can delete it. A document the person asked for
+        belongs where they said, not here.
+        """
+        with self._astra_data_dir_lock:
+            if self._astra_data_dir is None:
+                self._astra_data_dir = _data_dir.resolve(self._astra_plugin_id)
+            else:
+                _data_dir.make(self._astra_data_dir)
+            return self._astra_data_dir
+
     def run(self):
         """Parse CLI args, start gRPC server, register with daemon, serve until shutdown."""
         # BEFORE anything else, including argument parsing: if the protobuf
@@ -319,6 +351,7 @@ class Plugin:
         auth_token: str = "",
         declared_capabilities: list[str] | None = None,
     ):
+        self._astra_plugin_id = plugin_id
         # The daemon's supervisor reads this process's stdout to decide the
         # plugin came up. Python block-buffers stdout when it is a pipe, so a
         # plugin that only prints would look hung and be killed at the start

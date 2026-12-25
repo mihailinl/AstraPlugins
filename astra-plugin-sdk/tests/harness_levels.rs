@@ -719,3 +719,48 @@ async fn a_daemon_event_decodes_from_the_daemons_own_key_names() {
         ["cmd-1//text/5f0a1c62-0000-0000-0000-000000000001/None"],
     );
 }
+
+// ── the data folder ──
+
+#[derive(Default)]
+struct Keeper;
+
+#[async_trait]
+impl PluginCapability for Keeper {
+    type Config = NoConfig;
+
+    async fn on_start(&self, ctx: &PluginContext) -> anyhow::Result<()> {
+        let file = ctx.data_dir()?.join("starts");
+        let n = std::fs::read_to_string(&file).map_or(0, |n| n.len());
+        std::fs::write(file, "x".repeat(n + 1))?;
+        Ok(())
+    }
+}
+
+/// A test never writes among the developer's own data, and two harnesses do
+/// not see each other's files; one that names a folder keeps it.
+#[tokio::test]
+async fn a_harness_has_a_data_folder_of_its_own() {
+    let starts = |h: &astra_plugin_sdk::testing::Running<Keeper>| {
+        std::fs::read_to_string(h.ctx().data_dir().unwrap().join("starts")).unwrap()
+    };
+    let (one, two) = (
+        Harness::new(Keeper).start().await.unwrap(),
+        Harness::new(Keeper).start().await.unwrap(),
+    );
+    assert_eq!((starts(&one).len(), starts(&two).len()), (1, 1));
+    let dir = one.ctx().data_dir().unwrap();
+    assert!(dir.starts_with(std::env::temp_dir()));
+    drop(one);
+    assert!(!dir.exists());
+
+    let mine = two.ctx().data_dir().unwrap();
+    let again = Harness::new(Keeper)
+        .with_data_dir(&mine)
+        .start()
+        .await
+        .unwrap();
+    assert_eq!(starts(&again).len(), 2);
+    drop(again);
+    assert!(mine.exists());
+}

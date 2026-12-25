@@ -31,8 +31,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import tempfile
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Iterable
 
 import grpc
@@ -227,6 +230,7 @@ class Harness:
         self._language = "en"
         self._started = False
         self._servicer = _CapabilityServicer(plugin)
+        self._scratch: tempfile.TemporaryDirectory | None = None
 
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(
@@ -242,6 +246,13 @@ class Harness:
 
     def with_language(self, language: str) -> "Harness":
         self._language = language
+        return self
+
+    def with_data_dir(self, folder: str | os.PathLike[str]) -> "Harness":
+        """Start with this folder as `plugin.data_dir()`: one with files from an
+        earlier version in it, say. Without it the plugin gets an empty one
+        among the temporary files, deleted by `stop()`."""
+        self.plugin._astra_data_dir = Path(folder)
         return self
 
     def with_host(self, host: RecordingHost) -> "Harness":
@@ -268,6 +279,9 @@ class Harness:
         if self._started:
             return self
         self.plugin.host = self.host
+        if self.plugin._astra_data_dir is None:
+            self._scratch = tempfile.TemporaryDirectory(prefix="astra-plugin-test-")
+            self.plugin._astra_data_dir = Path(self._scratch.name)
         self.host.config_json = json.dumps(self._config)
         self.run(self._start_async())
         self._started = True
@@ -299,6 +313,9 @@ class Harness:
             self._loop.call_soon_threadsafe(self._loop.stop)
             self._thread.join(timeout=self.timeout)
             self._loop.close()
+            if self._scratch is not None:
+                self._scratch.cleanup()
+                self._scratch = self.plugin._astra_data_dir = None
 
     def __enter__(self) -> "Harness":
         return self.start()

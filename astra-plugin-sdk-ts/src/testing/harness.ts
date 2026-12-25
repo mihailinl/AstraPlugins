@@ -25,6 +25,10 @@
  * the spawn-token guard. Both levels exist because neither is sufficient.
  */
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import type { Plugin } from "../plugin.js";
 import type {
   ActionResult,
@@ -121,6 +125,7 @@ export class Harness {
   private initialConfig: Record<string, unknown> = {};
   private initialLanguage = "en";
   private recordingHost: RecordingHost | null;
+  private scratch: string | null = null;
 
   private constructor(readonly plugin: Plugin) {
     this.recordingHost = new RecordingHost();
@@ -142,6 +147,16 @@ export class Harness {
   /** Daemon UI language delivered before `onStart`. */
   withLanguage(language: string): this {
     this.initialLanguage = language;
+    return this;
+  }
+
+  /**
+   * Start with this folder as `ctx.dataDir()`: one with files from an earlier
+   * version in it, say. Without it the plugin gets an empty one among the
+   * temporary files, deleted by `shutdown()`.
+   */
+  withDataDir(folder: string): this {
+    this.plugin.testDataDir = folder;
     return this;
   }
 
@@ -183,6 +198,10 @@ export class Harness {
     this.started = true;
     const p = this.plugin as Plugin & { pluginId: string };
     p.host = this.recordingHost;
+    if (p.testDataDir === undefined) {
+      this.scratch = mkdtempSync(join(tmpdir(), "astra-plugin-test-"));
+      p.testDataDir = this.scratch;
+    }
     if (!p.pluginId) p.pluginId = this.recordingHost?.getPluginId() ?? "test-plugin";
     // `capabilityHandlers` is `private`, and stays private: `tools/parity/check.py`
     // anchors its scan region on that exact declaration, and TypeScript's
@@ -228,6 +247,7 @@ export class Harness {
   async shutdown(): Promise<void> {
     await this.plugin.onShutdown();
     this.recordingHost?.close();
+    if (this.scratch) rmSync(this.scratch, { recursive: true, force: true });
   }
 
   /**

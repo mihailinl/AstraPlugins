@@ -163,6 +163,24 @@ def test_the_tool_is_registered_under_the_name_the_daemon_uses():
 клієнт передається в `on_daemon_client_ready(client)`, і лише для плагінів,
 що оголошують `client = true` і повертають `True` з `is_client()`.
 
+## Файли, які переживають оновлення
+
+Оновлення замінює теку плагіна, а вона ж і його робоча тека. Вхід в обліковий запис,
+історія чи база даних, записані туди, зникнуть із наступною версією. Зберігай такі файли
+в `self.data_dir()`: ця тека вже створена, належить лише цьому плагіну, і оновлення її
+не чіпають.
+
+<!-- doctest: illustrative reason="a fragment from inside a handler: `history` is the plugin's own. The behaviour is executed by tests/test_data_dir.py." -->
+```python
+(self.data_dir() / "history.json").write_text(json.dumps(history))
+```
+
+Astra називає теку в `ASTRA_PLUGIN_DATA_DIR`. Старіша Astra її не називає; тоді це
+`astra-plugin-data/<id плагіна>` серед локальних даних користувача, і збережене там
+переїде, щойно Astra назве теку. Під час видалення плагіна теку можуть видалити, тому
+документ, про який попросила людина, зберігай туди, куди вона сказала. У тесті
+`testing.Harness` починає з порожньої теки.
+
 ## Куди потрапляє результат спрацьованого тригера
 
 Тригер, який ви запалюєте, поки обробляєте виклик від Astra, приписується цьому

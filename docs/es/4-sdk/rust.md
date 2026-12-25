@@ -202,6 +202,25 @@ command, config, media, monitor — con métodos que incluyen
 `get_settings`, `get_system_stats`. Es `submit_user_message`, no
 `send_message`.
 
+## Archivos que sobreviven a una actualización
+
+Una actualización sustituye la carpeta del plugin, que es también su directorio de
+trabajo. Un inicio de sesión, un historial o una base de datos guardados ahí desaparecen
+con la siguiente versión. Guarda esos archivos en `ctx.data_dir()?`: la carpeta ya
+existe, pertenece solo a este plugin y las actualizaciones no la tocan.
+
+<!-- doctest: illustrative reason="a fragment from inside a handler: `history` is the plugin's own. The behaviour is executed by astra-plugin-sdk/src/data_dir.rs and tests/harness_levels.rs." -->
+```rust
+let file = ctx.data_dir()?.join("history.json");
+std::fs::write(&file, serde_json::to_vec(&history)?)?;
+```
+
+Astra indica la carpeta en `ASTRA_PLUGIN_DATA_DIR`. Una versión anterior de Astra no la
+indica; entonces es `astra-plugin-data/<id del plugin>` entre los datos locales del
+usuario, y lo guardado ahí se traslada en cuanto Astra indique una. Al quitar el plugin,
+la carpeta puede borrarse, así que un documento que pidió la persona va donde ella dijo.
+En una prueba, `testing::Harness` empieza con una carpeta vacía.
+
 ## Adónde va lo que produce un disparador activado
 
 Un disparador que activas a través de `ctx.host()` mientras atiendes una llamada

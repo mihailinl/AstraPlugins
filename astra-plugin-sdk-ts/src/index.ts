@@ -145,6 +145,7 @@ export {
 export type { LogLevel } from "./logging.js";
 export { DaemonClient } from "./daemon-client.js";
 export { I18n, key, PLUGIN_DIR_ENV } from "./i18n.js";
+export { PLUGIN_DATA_DIR_ENV } from "./data-dir.js";
 export { Field, ImageGeneration, UiContrib, WebSearch } from "./types.js";
 export { MUSIC_CONTROLS, MusicPublisher, MusicRefusal } from "./music.js";
 export type {

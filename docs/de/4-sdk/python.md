@@ -166,6 +166,24 @@ Für wenn die Daemon-Seite ankommt: Es ist **`submit_user_message`**, nicht
 `on_daemon_client_ready(client)` übergeben, und nur an Plugins, die
 `client = true` deklarieren und `True` von `is_client()` zurückgeben.
 
+## Dateien, die ein Update überstehen
+
+Ein Update ersetzt den Ordner des Plugins, und der ist zugleich sein Arbeitsverzeichnis.
+Eine Anmeldung, ein Verlauf oder eine Datenbank darin ist mit der nächsten Version weg.
+Lege solche Dateien in `self.data_dir()` ab: Der Ordner ist vorhanden, gehört nur diesem
+Plugin, und Updates lassen ihn in Ruhe.
+
+<!-- doctest: illustrative reason="a fragment from inside a handler: `history` is the plugin's own. The behaviour is executed by tests/test_data_dir.py." -->
+```python
+(self.data_dir() / "history.json").write_text(json.dumps(history))
+```
+
+Astra nennt den Ordner in `ASTRA_PLUGIN_DATA_DIR`. Ein älteres Astra nennt keinen; dann
+ist es `astra-plugin-data/<Plugin-ID>` in den lokalen Daten des Benutzers, und was dort
+liegt, zieht um, sobald Astra einen nennt. Wird das Plugin entfernt, kann der Ordner
+gelöscht werden. Ein Dokument, um das jemand gebeten hat, gehört deshalb dorthin, wo die
+Person es haben will. Im Test beginnt `testing.Harness` mit einem leeren Ordner.
+
 ## Wohin die Ausgabe eines ausgelösten Triggers geht
 
 Ein Trigger, den Sie während der Bearbeitung eines Aufrufs von Astra auslösen,

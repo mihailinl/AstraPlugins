@@ -36,6 +36,7 @@ import type { I18n } from "./i18n.js";
 import type { AiImage, ChatChunk, ThemeContribution } from "./types.js";
 import { currentInvocation, type Invocation } from "./invocation.js";
 import { currentAttachments } from "./attachments.js";
+import { makeDataDir, resolveDataDir } from "./data-dir.js";
 
 /** What a handler is given. Cheap to hold: it reads through to the plugin. */
 export interface PluginContext {
@@ -104,6 +105,26 @@ export interface PluginContext {
    * labels — use `key()` instead; see the `i18n` module docs for why.
    */
   readonly i18n: I18n;
+  /**
+   * The folder for what this plugin saves: a sign-in, a history, a database.
+   *
+   * It exists, and **an update of the plugin leaves it alone**, which the
+   * plugin's own folder (its working directory) does not survive.
+   *
+   * ```ts
+   * writeFileSync(join(ctx.dataDir(), "history.json"), "[]");
+   * ```
+   *
+   * Astra names it in `ASTRA_PLUGIN_DATA_DIR`. Under an Astra that does not, it
+   * is `astra-plugin-data/<plugin id>` among the user's local data, and what was
+   * saved there moves over once Astra names one. The answer stays the same while
+   * the plugin runs. Not before `onStart`: the plugin does not know its id
+   * earlier.
+   *
+   * Removing the plugin can delete it. A document the person asked for belongs
+   * where they said, not here.
+   */
+  dataDir(): string;
 
   /** Read one config key, with the type you assert and a fallback. */
   configValue<T>(key: string, fallback: T): T;
@@ -291,6 +312,8 @@ export interface ContextSource {
   readonly language: string;
   readonly activeTriggers: Set<string>;
   readonly i18n: I18n;
+  /** The folder a harness gives the plugin instead of the real one. */
+  readonly testDataDir?: string;
 }
 
 /** Raised when a handler reaches for the daemon before there is one. */
@@ -316,8 +339,10 @@ function predates(method: string, rpc: string): Error {
   );
 }
 
-/** The context implementation. One per plugin; it holds no state of its own. */
+/** The context implementation. One per plugin; the data folder it settled on is all it holds. */
 export class PluginContextImpl implements PluginContext {
+  private settledDataDir: string | null = null;
+
   constructor(private readonly source: ContextSource) {}
 
   get pluginId(): string {
@@ -352,6 +377,12 @@ export class PluginContextImpl implements PluginContext {
   /** Read through to the per-call store, for the reason `invocation` is. */
   get attachments(): readonly AiImage[] {
     return currentAttachments();
+  }
+
+  dataDir(): string {
+    this.settledDataDir ??= this.source.testDataDir ?? resolveDataDir(this.source.pluginId);
+    makeDataDir(this.settledDataDir);
+    return this.settledDataDir;
   }
 
   configValue<T>(key: string, fallback: T): T {
