@@ -5400,6 +5400,18 @@ export const descriptorJson: { nested: Record<string, unknown> } = {
               "rule": "repeated",
               "type": "string",
               "id": 1
+            },
+            "several": {
+              "type": "bool",
+              "id": 2
+            },
+            "severalOffered": {
+              "type": "bool",
+              "id": 3
+            },
+            "severalPackaged": {
+              "type": "bool",
+              "id": 4
             }
           }
         },

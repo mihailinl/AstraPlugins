@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: c8f1749a5b6ed0c30ba3ee897d4681c3f0b31691210ef9d4a8bd533c7358efe5
+// surface-sha256: f1881ea72303182d2ab6f1fa9554db51a1b3a2f910e54889ccb1cf3991338072
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -3391,6 +3391,20 @@ message IslandHomeItem {
 // (`builtin_phrases.off`); this is the read-only projection.
 message BuiltinPhrasesSettings {
     repeated string off = 1;
+
+    // Astra takes apart a phrase with several commands herself («открой Steam и поставь таймер на
+    // 10 минут»), with a small model on this computer. Written through SetSetting
+    // (`builtin_phrases.several`): on, the daemon downloads the model if it is missing; off, the
+    // model leaves memory. No restart either way.
+    bool several = 2;
+
+    // Whether THIS build can do it (the daemon's `phrase-router` build feature). Read-only, not a
+    // setting. False: draw no switch and offer nothing.
+    bool several_offered = 3;
+
+    // The model came with the program (the Steam package): nothing is downloaded, so do not say so.
+    // Read-only.
+    bool several_packaged = 4;
 }
 
 // Reminders-widget preferences that apply to every reminder. Written through
