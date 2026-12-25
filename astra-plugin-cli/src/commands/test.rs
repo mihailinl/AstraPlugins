@@ -386,8 +386,10 @@ pub async fn run(opts: TestOptions<'_>) -> Result<Verdict> {
     daemon.set_config_json(config_instance.to_string());
     let _ = SPAWN_TOKEN.set(daemon.spawn_token());
 
+    let data = DataDir::new()?;
     let (mut child, first_output) = spawn_plugin(
         &dir,
+        &data.0,
         &manifest,
         daemon.addr(),
         daemon.spawn_token(),
@@ -2597,9 +2599,30 @@ fn resolve_plugin_program(dir: &Path, command: &str) -> Result<PathBuf> {
     Ok(joined)
 }
 
+/// The folder the plugin saves in while it is tested: empty, and gone afterwards.
+/// Without one the SDK's `data_dir()` answers the folder among the author's own
+/// data, and every probe would run on what the plugin saved there for real.
+struct DataDir(PathBuf);
+
+impl DataDir {
+    fn new() -> Result<Self> {
+        let dir = std::env::temp_dir().join(format!("astra-plugin-test-data-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)
+            .with_context(|| format!("could not create {}", dir.display()))?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for DataDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Start the plugin the way the daemon starts it.
 fn spawn_plugin(
     dir: &Path,
+    data_dir: &Path,
     manifest: &astra_plugin_manifest::PluginManifest,
     daemon_addr: &str,
     spawn_token: &str,
@@ -2637,6 +2660,7 @@ fn spawn_plugin(
         // refuse the real daemon — a token compared wrongly, an interceptor an
         // author disabled — passes here and fails on a user's machine.
         .env("ASTRA_PLUGIN_CAPABILITY_AUTH", "require")
+        .env("ASTRA_PLUGIN_DATA_DIR", data_dir)
         .current_dir(dir)
         // BOTH streams are piped, and neither is inherited. The plugin's own
         // output is the author's most useful diagnostic and it is relayed line
