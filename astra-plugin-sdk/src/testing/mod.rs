@@ -101,6 +101,7 @@ pub struct Harness<P: PluginCapability> {
     host: Arc<RecordingHost>,
     daemon: Option<Arc<dyn crate::context::Daemon>>,
     install_ambient: bool,
+    data_dir: Option<std::path::PathBuf>,
 }
 
 impl<P: PluginCapability> Harness<P> {
@@ -115,6 +116,7 @@ impl<P: PluginCapability> Harness<P> {
             host: RecordingHost::new("test-plugin"),
             daemon: None,
             install_ambient: false,
+            data_dir: None,
         }
     }
 
@@ -177,6 +179,14 @@ impl<P: PluginCapability> Harness<P> {
         self
     }
 
+    /// Start with this folder as `ctx.data_dir()`: one with files from an
+    /// earlier version in it, say. Without it the plugin gets an empty one
+    /// among the temporary files, deleted with the [`Running`] plugin.
+    pub fn with_data_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.data_dir = Some(dir.into());
+        self
+    }
+
     /// Publish the context as the ambient one, so [`ctx()`](crate::ctx) works.
     ///
     /// Off by default and deliberately: the ambient context is process-global,
@@ -201,6 +211,14 @@ impl<P: PluginCapability> Harness<P> {
         if let Some(daemon) = self.daemon {
             ctx = ctx.with_daemon(daemon);
         }
+        let (data_dir, scratch) = match self.data_dir {
+            Some(dir) => (dir, None),
+            None => {
+                let scratch = Scratch::new();
+                (scratch.0.clone(), Some(scratch))
+            }
+        };
+        ctx = ctx.with_data_dir(data_dir);
         ctx.set_language(self.language.clone());
         ctx.active_triggers().set(self.active_triggers.clone());
 
@@ -221,7 +239,26 @@ impl<P: PluginCapability> Harness<P> {
             plugin,
             ctx,
             host: self.host,
+            _scratch: scratch,
         })
+    }
+}
+
+/// The data folder of a harness that was given none. Named, not made: only a
+/// plugin that asks for it gets one.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Self(std::env::temp_dir().join(format!("astra-plugin-test-{}-{n}", std::process::id())))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -231,6 +268,7 @@ pub struct Running<P: PluginCapability> {
     plugin: Arc<P>,
     ctx: PluginContext,
     host: Arc<RecordingHost>,
+    _scratch: Option<Scratch>,
 }
 
 impl<P: PluginCapability> Running<P> {

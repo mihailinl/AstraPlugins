@@ -198,6 +198,25 @@ config, media, monitor — з методами включно з `submit_user_me
 `start_listening`, `execute_command`, `get_settings`, `get_system_stats`. Це
 `submit_user_message`, а не `send_message`.
 
+## Файли, які переживають оновлення
+
+Оновлення замінює теку плагіна, а вона ж і його робоча тека. Вхід в обліковий запис,
+історія чи база даних, записані туди, зникнуть із наступною версією. Зберігай такі файли
+в `ctx.data_dir()?`: ця тека вже створена, належить лише цьому плагіну, і оновлення її
+не чіпають.
+
+<!-- doctest: illustrative reason="a fragment from inside a handler: `history` is the plugin's own. The behaviour is executed by astra-plugin-sdk/src/data_dir.rs and tests/harness_levels.rs." -->
+```rust
+let file = ctx.data_dir()?.join("history.json");
+std::fs::write(&file, serde_json::to_vec(&history)?)?;
+```
+
+Astra називає теку в `ASTRA_PLUGIN_DATA_DIR`. Старіша Astra її не називає; тоді це
+`astra-plugin-data/<id плагіна>` серед локальних даних користувача, і збережене там
+переїде, щойно Astra назве теку. Під час видалення плагіна теку можуть видалити, тому
+документ, про який попросила людина, зберігай туди, куди вона сказала. У тесті
+`testing::Harness` починає з порожньої теки.
+
 ## Куди потрапляє результат спрацьованого тригера
 
 Тригер, який ви запалюєте через `ctx.host()`, поки обробляєте виклик від Astra,

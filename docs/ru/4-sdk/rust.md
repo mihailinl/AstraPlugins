@@ -200,6 +200,25 @@ config, media, monitor — с методами включая `submit_user_messa
 `start_listening`, `execute_command`, `get_settings`, `get_system_stats`. Это
 `submit_user_message`, а не `send_message`.
 
+## Файлы, которые переживают обновление
+
+Обновление заменяет папку плагина, а она же и его рабочая папка. Вход в аккаунт, история
+или база данных, записанные туда, пропадут со следующей версией. Храни такие файлы в
+`ctx.data_dir()?`: эта папка уже создана, принадлежит только этому плагину, и обновления
+её не трогают.
+
+<!-- doctest: illustrative reason="a fragment from inside a handler: `history` is the plugin's own. The behaviour is executed by astra-plugin-sdk/src/data_dir.rs and tests/harness_levels.rs." -->
+```rust
+let file = ctx.data_dir()?.join("history.json");
+std::fs::write(&file, serde_json::to_vec(&history)?)?;
+```
+
+Astra называет папку в `ASTRA_PLUGIN_DATA_DIR`. Более старая Astra её не называет; тогда
+это `astra-plugin-data/<id плагина>` среди локальных данных пользователя, и сохранённое
+там переедет, как только Astra назовёт папку. При удалении плагина папку могут удалить,
+поэтому документ, о котором попросил человек, сохраняй туда, куда он сказал. В тесте
+`testing::Harness` начинает с пустой папки.
+
 ## Куда уходит результат сработавшего триггера
 
 Триггер, который вы зажигаете через `ctx.host()`, пока обрабатываете вызов от

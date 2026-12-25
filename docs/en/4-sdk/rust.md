@@ -320,6 +320,25 @@ with methods including `submit_user_message`, `subscribe_chat_events`,
 `execute_command`, `get_settings`, `get_system_stats`. It is
 `submit_user_message`, not `send_message`.
 
+## Files that survive an update
+
+An update replaces the plugin's folder, which is also its working directory. A sign-in,
+a history or a database written there is gone with the next version. Keep such files in
+`ctx.data_dir()?`: that folder exists, belongs to this plugin, and updates leave it
+alone.
+
+<!-- doctest: illustrative reason="a fragment from inside a handler: `history` is the plugin's own. The behaviour is executed by astra-plugin-sdk/src/data_dir.rs and tests/harness_levels.rs." -->
+```rust
+let file = ctx.data_dir()?.join("history.json");
+std::fs::write(&file, serde_json::to_vec(&history)?)?;
+```
+
+Astra names the folder in `ASTRA_PLUGIN_DATA_DIR`. An older Astra names none; then it is
+`astra-plugin-data/<plugin id>` among the user's local data, and what was saved there
+moves over once Astra names one. Removing the plugin can delete the folder, so a
+document the person asked for belongs where they said. In a test, `testing::Harness`
+starts with an empty one.
+
 ## Where a fired trigger's output goes
 
 A trigger you fire through `ctx.host()` while handling a call from Astra is

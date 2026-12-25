@@ -186,6 +186,24 @@ gesperrt ist, kommt nur das Sperr-Event. `events.on` (und `onStateChanged` in ei
 `setVariable`, `pushToUi` und der UI-Aufrufpfad existieren alle und sind
 gebunden; ältere Dokumentation sagte etwas anderes, weil sie spät kamen.
 
+## Dateien, die ein Update überstehen
+
+Ein Update ersetzt den Ordner des Plugins, und der ist zugleich sein Arbeitsverzeichnis.
+Eine Anmeldung, ein Verlauf oder eine Datenbank darin ist mit der nächsten Version weg.
+Lege solche Dateien in `ctx.dataDir()` ab: Der Ordner ist vorhanden, gehört nur diesem
+Plugin, und Updates lassen ihn in Ruhe.
+
+<!-- doctest: illustrative reason="a fragment from inside a handler: `history` is the plugin's own. The behaviour is executed by tools/data-dir.test.mjs." -->
+```ts
+fs.writeFileSync(path.join(ctx.dataDir(), "history.json"), JSON.stringify(history));
+```
+
+Astra nennt den Ordner in `ASTRA_PLUGIN_DATA_DIR`. Ein älteres Astra nennt keinen; dann
+ist es `astra-plugin-data/<Plugin-ID>` in den lokalen Daten des Benutzers, und was dort
+liegt, zieht um, sobald Astra einen nennt. Wird das Plugin entfernt, kann der Ordner
+gelöscht werden. Ein Dokument, um das jemand gebeten hat, gehört deshalb dorthin, wo die
+Person es haben will. Im Test beginnt `Harness` mit einem leeren Ordner.
+
 ## Wohin die Ausgabe eines ausgelösten Triggers geht
 
 Ein Trigger, den Sie während der Bearbeitung eines Aufrufs von Astra auslösen,

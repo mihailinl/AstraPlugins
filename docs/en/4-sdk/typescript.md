@@ -311,6 +311,23 @@ on every service but `PluginHostService`, so it has done nothing since SDK
 `setVariable`, `pushToUi` and the UI call path all exist and are bound; older
 documentation said otherwise because they landed late.
 
+## Files that survive an update
+
+An update replaces the plugin's folder, which is also its working directory. A sign-in,
+a history or a database written there is gone with the next version. Keep such files in
+`ctx.dataDir()`: that folder exists, belongs to this plugin, and updates leave it alone.
+
+<!-- doctest: illustrative reason="a fragment from inside a handler: `history` is the plugin's own. The behaviour is executed by tools/data-dir.test.mjs." -->
+```ts
+fs.writeFileSync(path.join(ctx.dataDir(), "history.json"), JSON.stringify(history));
+```
+
+Astra names the folder in `ASTRA_PLUGIN_DATA_DIR`. An older Astra names none; then it is
+`astra-plugin-data/<plugin id>` among the user's local data, and what was saved there
+moves over once Astra names one. Removing the plugin can delete the folder, so a
+document the person asked for belongs where they said. In a test, `Harness` starts with
+an empty one.
+
 ## Where a fired trigger's output goes
 
 A trigger you fire while handling a call from Astra is attributed to that call,

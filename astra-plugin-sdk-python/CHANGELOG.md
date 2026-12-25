@@ -17,8 +17,15 @@ are removable in.
 
 ## [0.6.7] — unreleased
 
-Nothing yet. The version is open so that the next change has an entry to land under: couplings C4
-wants each CHANGELOG's newest entry to be the version its manifest names.
+### Added
+
+- **A folder an update leaves alone: `Plugin.data_dir()`.** An update replaces the plugin's own folder, which is its
+  working directory too, so a sign-in or a history saved there was gone with the next version. The new
+  folder is the one Astra names in `ASTRA_PLUGIN_DATA_DIR`; an Astra that names none gets
+  `astra-plugin-data/<plugin id>` among the user's local data, and what was saved there moves over in one
+  rename once Astra names one. What cannot be moved stays in use where it is.
+- `testing.Harness.with_data_dir(..)`. Without it a plugin under test gets an empty folder among the temporary
+  files, never the developer's own.
 
 ## [0.6.6] — 2026-12-18
 

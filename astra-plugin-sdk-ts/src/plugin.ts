@@ -379,6 +379,9 @@ export abstract class Plugin {
   /** This plugin's id, as the daemon spawned it. `""` until `run()` parses argv. */
   pluginId: string = "";
 
+  /** @internal The folder a harness gives this plugin as `ctx().dataDir()`. */
+  testDataDir?: string;
+
   private server: grpc.Server | null = null;
   /** Set by `stopServing`; stops the two reconnect loops from resurrecting. */
   private stopped = false;

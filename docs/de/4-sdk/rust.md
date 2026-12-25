@@ -204,6 +204,25 @@ config, media, monitor — mit Methoden wie `submit_user_message`,
 `start_listening`, `execute_command`, `get_settings`,
 `get_system_stats`. Es heißt `submit_user_message`, nicht `send_message`.
 
+## Dateien, die ein Update überstehen
+
+Ein Update ersetzt den Ordner des Plugins, und der ist zugleich sein Arbeitsverzeichnis.
+Eine Anmeldung, ein Verlauf oder eine Datenbank darin ist mit der nächsten Version weg.
+Lege solche Dateien in `ctx.data_dir()?` ab: Der Ordner ist vorhanden, gehört nur diesem
+Plugin, und Updates lassen ihn in Ruhe.
+
+<!-- doctest: illustrative reason="a fragment from inside a handler: `history` is the plugin's own. The behaviour is executed by astra-plugin-sdk/src/data_dir.rs and tests/harness_levels.rs." -->
+```rust
+let file = ctx.data_dir()?.join("history.json");
+std::fs::write(&file, serde_json::to_vec(&history)?)?;
+```
+
+Astra nennt den Ordner in `ASTRA_PLUGIN_DATA_DIR`. Ein älteres Astra nennt keinen; dann
+ist es `astra-plugin-data/<Plugin-ID>` in den lokalen Daten des Benutzers, und was dort
+liegt, zieht um, sobald Astra einen nennt. Wird das Plugin entfernt, kann der Ordner
+gelöscht werden. Ein Dokument, um das jemand gebeten hat, gehört deshalb dorthin, wo die
+Person es haben will. Im Test beginnt `testing::Harness` mit einem leeren Ordner.
+
 ## Wohin die Ausgabe eines ausgelösten Triggers geht
 
 Ein Trigger, den Sie über `ctx.host()` während der Bearbeitung eines Aufrufs von

@@ -174,6 +174,17 @@ if (require.main === module) app.run();
 `setVariable`、`pushToUi` 以及 UI 调用路径现在都已经存在并且完成了
 绑定；旧文档说的不是这样，是因为它们落地得比较晚。
 
+## 更新后仍会保留的文件
+
+更新会替换插件的文件夹，而这个文件夹也是插件的工作目录。写在那里的登录信息、历史记录或数据库会随下一个版本消失。请把这类文件放在 `ctx.dataDir()` 中：该文件夹已经创建好，只属于这个插件，更新不会改动它。
+
+<!-- doctest: illustrative reason="a fragment from inside a handler: `history` is the plugin's own. The behaviour is executed by tools/data-dir.test.mjs." -->
+```ts
+fs.writeFileSync(path.join(ctx.dataDir(), "history.json"), JSON.stringify(history));
+```
+
+Astra 通过 `ASTRA_PLUGIN_DATA_DIR` 给出这个文件夹。较旧的 Astra 不会给出；这时使用用户本地数据中的 `astra-plugin-data/<插件 id>`，等 Astra 给出文件夹后，保存在那里的内容会移过去。移除插件时可能会删除这个文件夹，所以用户要求生成的文档应保存在用户指定的位置。在测试中，`Harness` 从一个空文件夹开始。
+
 ## 触发器点燃后，产出去了哪里
 
 在处理来自 Astra 的调用时点燃的触发器，会被归属到那次调用。因此它引发的一切都会

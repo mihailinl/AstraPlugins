@@ -74,6 +74,7 @@ mod capability;
 mod command_offer;
 mod context;
 mod daemon_client;
+mod data_dir;
 mod error;
 pub mod events;
 mod host_client;
@@ -106,6 +107,7 @@ pub use context::{
 // still compiles, and the author sees the deprecation at their own use site.
 #[allow(deprecated)]
 pub use daemon_client::DaemonClient;
+pub use data_dir::PLUGIN_DATA_DIR_ENV;
 pub use error::{ActionError, HookUnimplemented, ToolError, ToolErrorCode, unimplemented};
 pub use host_client::HostClient;
 pub use i18n::{I18n, key};

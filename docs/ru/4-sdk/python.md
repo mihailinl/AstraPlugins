@@ -163,6 +163,24 @@ def test_the_tool_is_registered_under_the_name_the_daemon_uses():
 `on_daemon_client_ready(client)`, и только для плагинов, объявляющих `client
 = true` и возвращающих `True` из `is_client()`.
 
+## Файлы, которые переживают обновление
+
+Обновление заменяет папку плагина, а она же и его рабочая папка. Вход в аккаунт, история
+или база данных, записанные туда, пропадут со следующей версией. Храни такие файлы в
+`self.data_dir()`: эта папка уже создана, принадлежит только этому плагину, и обновления
+её не трогают.
+
+<!-- doctest: illustrative reason="a fragment from inside a handler: `history` is the plugin's own. The behaviour is executed by tests/test_data_dir.py." -->
+```python
+(self.data_dir() / "history.json").write_text(json.dumps(history))
+```
+
+Astra называет папку в `ASTRA_PLUGIN_DATA_DIR`. Более старая Astra её не называет; тогда
+это `astra-plugin-data/<id плагина>` среди локальных данных пользователя, и сохранённое
+там переедет, как только Astra назовёт папку. При удалении плагина папку могут удалить,
+поэтому документ, о котором попросил человек, сохраняй туда, куда он сказал. В тесте
+`testing.Harness` начинает с пустой папки.
+
 ## Куда уходит результат сработавшего триггера
 
 Триггер, который вы зажигаете, пока обрабатываете вызов от Astra, приписывается

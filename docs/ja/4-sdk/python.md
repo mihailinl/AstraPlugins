@@ -166,6 +166,17 @@ def test_the_tool_is_registered_under_the_name_the_daemon_uses():
 `client = true` を宣言し、`is_client()` から `True` を返すプラグインに
 対してのみです。
 
+## 更新後も残るファイル
+
+更新するとプラグインのフォルダーは置き換えられます。このフォルダーは作業ディレクトリでもあるため、そこに保存したサインイン情報、履歴、データベースは次のバージョンで失われます。こうしたファイルは `self.data_dir()` に保存してください。このフォルダーは作成済みで、このプラグイン専用であり、更新しても変更されません。
+
+<!-- doctest: illustrative reason="a fragment from inside a handler: `history` is the plugin's own. The behaviour is executed by tests/test_data_dir.py." -->
+```python
+(self.data_dir() / "history.json").write_text(json.dumps(history))
+```
+
+Astra はこのフォルダーを `ASTRA_PLUGIN_DATA_DIR` で渡します。古い Astra は渡しません。その場合はユーザーのローカルデータ内の `astra-plugin-data/<プラグイン ID>` になり、Astra がフォルダーを渡すようになった時点で、保存済みの内容がそこへ移ります。プラグインを削除するとこのフォルダーも削除されることがあるため、ユーザーに頼まれた文書は、ユーザーが指定した場所に保存してください。テストでは `testing.Harness` が空のフォルダーで始まります。
+
 ## 発火したトリガーの出力はどこへ行くか
 
 Astra からの呼び出しを処理している最中に発火したトリガーは、その呼び出しに帰属
