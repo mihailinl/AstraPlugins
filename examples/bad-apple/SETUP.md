@@ -10,8 +10,8 @@ cd examples/bad-apple
 cargo build --release
 ```
 
-The frame data (`ui/frames.bin`) and audio (`ui/bad-apple.mp3`) are committed —
-there is nothing to generate before the plugin runs.
+The frame data (`ui/frames.bin`) is committed: there is nothing to generate
+before the plugin runs.
 
 ## Dev loop
 

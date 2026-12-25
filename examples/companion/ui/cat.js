@@ -389,12 +389,19 @@
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden && mischief.active) resetAfk();
   });
-  var mouseMoveThrottle = 0;
-  document.addEventListener("mousemove", function () {
+  // Anything a person does counts, not only the mouse: somebody typing is not away. Listened to on
+  // the way down, so a page that stops the event cannot hide them.
+  var ACTIVITY = ["mousemove", "pointerdown", "keydown", "input", "wheel", "touchstart"];
+  var lastActivity = 0;
+  function onActivity() {
     var now = Date.now();
-    if (now - mouseMoveThrottle < 2000) return;
-    mouseMoveThrottle = now;
-    if (mischief.active) resetAfk();
+    // A cat at work stops at once; otherwise once a second is enough to push the timer back.
+    if (!mischief.active && now - lastActivity < 1000) return;
+    lastActivity = now;
+    resetAfk();
+  }
+  ACTIVITY.forEach(function (name) {
+    document.addEventListener(name, onActivity, { capture: true, passive: true });
   });
 
   // ── Is this element a standalone UI component? ──
@@ -472,6 +479,12 @@
       if (!comp) continue;
       if (seen.has(comp)) continue;
       seen.add(comp);
+
+      // A field somebody writes in stays, and whatever holds the keyboard: hiding either takes the
+      // keyboard away from it.
+      var FIELDS = "input, textarea, select, [contenteditable]";
+      if (comp.matches(FIELDS) || comp.querySelector(FIELDS)) continue;
+      if (comp.contains(document.activeElement)) continue;
 
       // Check size
       var rect = comp.getBoundingClientRect();
@@ -566,7 +579,8 @@
   }
 
   function startMischief() {
-    if (mischief.active || sleeping) return;
+    if (mischief.active) return;
+    if (sleeping) { afkTimer = setTimeout(startMischief, 5000); return; } // after the nap
     mischief.active = true;
     mischiefLoop();
   }
@@ -661,6 +675,9 @@
     mischief.grabbed = [];
     mischief.active = false;
 
+    ACTIVITY.forEach(function (name) {
+      document.removeEventListener(name, onActivity, { capture: true });
+    });
     clearTimeout(afkTimer);
     timers.forEach(clearTimeout);
     if (flyRaf) cancelAnimationFrame(flyRaf);

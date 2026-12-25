@@ -1,8 +1,8 @@
 [plugin]
 id = "doom"
 name = "Doom"
-version = "0.1.3"
-description = "Play DOOM (1993 shareware) inside Astra via js-dos"
+version = "0.1.4"
+description = "Play Freedoom inside Astra with the Chocolate Doom engine"
 author = "Mihailin"
 license = "GPL-2.0-or-later"
 
@@ -14,7 +14,7 @@ ui_contributions = true
 dom_access = true
 
 [permissions]
-dom_access = { reason = "Runs the js-dos emulator inside the Astra window, which is what playing DOOM in a panel requires" }
+dom_access = { reason = "Runs the Chocolate Doom engine inside the Astra window, which playing in a panel requires" }
 
 [config]
 schema = """

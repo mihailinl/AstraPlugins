@@ -39,7 +39,7 @@ astra-plugin build --all-targets
 - **TypeScript und Python** erzeugen ein einziges `noarch`-Bundle. Der Index
   schreibt dieselbe URL und denselben Digest unter jedem unterstützten
   Plattform-Schlüssel, sodass ein `noarch`-Bundle wie jedes andere unter
-  `linux-x64`, `windows-x64` und `macos-arm64` gefunden wird.
+  `linux-x64`, `windows-x64` und `macos-arm64` gefunden wird. (Lässt `[platform] os` ein System aus: ein Bundle je genanntem System.)
 
 `--all-targets` baut alles, was das Plugin braucht, um überall installierbar
 zu sein, wo Astra läuft: eine Datei für TypeScript und Python, eine pro

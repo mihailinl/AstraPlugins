@@ -34,7 +34,7 @@ astra-plugin build --all-targets
   跨平台构建会遇到另一套完全不同的 bug。
 - **TypeScript 和 Python** 生成单一的 `noarch` 包。索引会把同一个 URL
   和摘要写在每一个受支持的平台键下面，所以一个 `noarch` 包和其他任何
-  包一样，在 `linux-x64`、`windows-x64` 和 `macos-arm64` 下都能被找到。
+  包一样，在 `linux-x64`、`windows-x64` 和 `macos-arm64` 下都能被找到。（如果 `[platform] os` 漏掉了某个系统，则为列出的每个系统各生成一个。）
 
 `--all-targets` 会构建出让插件在 Astra 运行的每个地方都可安装所需要的
 一切：TypeScript 和 Python 各一个文件，Rust 每个平台一个文件，各自来自

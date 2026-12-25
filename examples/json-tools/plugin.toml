@@ -1,7 +1,7 @@
 [plugin]
 id = "json-tools"
 name = "JSON Tools"
-version = "0.1.2"
+version = "0.1.3"
 description = "Format, query, and diff JSON — with actions and triggers"
 author = "Mihailin"
 license = "MIT"
@@ -21,6 +21,7 @@ triggers = true
 # nothing beyond Register, PluginLog and GetPluginSelfConfig, so declaring
 # `actions = true` is not what lets `set_variable` through. This is.
 [permissions]
+fire_trigger = { reason = "Fires the on_invalid_json trigger so your commands can react to a document that does not parse" }
 set_variable = { reason = "Publishes the transformed JSON as the variable your command names in 'Store Result In'", scopes = ["session"] }
 
 [config]

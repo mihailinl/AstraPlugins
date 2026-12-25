@@ -10,6 +10,10 @@ drawn at random from a phrase list. The phrase list is translated: it ships
 English and Russian, and follows Astra's own language setting, so switching
 Astra to Russian switches the cat.
 
+When you have not touched the mouse or the keyboard for 20 seconds, it also picks
+up a few buttons and carries them about. It returns them the moment you are back,
+and leaves the fields you write in where they are.
+
 It is decorative. It does nothing to your conversations, your settings or your
 files.
 

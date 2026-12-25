@@ -197,6 +197,18 @@ pub fn run_full(opts: CheckOptions<'_>) -> Result<Verdict> {
     check_registry_ids(&manifest, &mut report);
     let binding = check_binding(dir, opts.tag, &mut report)?;
 
+    // A note and no error: `check` runs before a build step that may write the script. `build` looks
+    // into the bundle itself and refuses (`refuse_absent_entry`).
+    if let Some(script) = toml::from_str(&content)
+        .ok()
+        .and_then(|m| crate::commands::build::absent_start_file(&m, dir))
+    {
+        report.notes.push(format!(
+            "[entry] starts {script}, and there is no such file. `build` refuses a plugin without \
+             it: installed, it would never start. The path is relative to the plugin's folder."
+        ));
+    }
+
     check_versions_agree(dir, &manifest.plugin.version, &mut report.warnings);
     check_release_workflow(dir, opts.resolve_pin, &mut report.warnings, &mut report.notes);
 
@@ -2148,6 +2160,34 @@ label = "Sink"
     use super::reserved_key_fixtures::{
         FUTURE_ITEM, KIND_REFUSAL, REQUIRES_REFUSAL, dir_with, plugin_with,
     };
+
+    /// drinking-buddy, project-map and vrm-workshop were published without the script they start.
+    #[test]
+    fn check_names_a_start_script_that_is_not_there_and_still_passes() {
+        for (tag, args, files, absent) in [
+            ("start-py", r#"["-u", "main.py"]"#, &["main.py"][..], None),
+            ("start-py-none", r#"["-u", "main.py"]"#, &["src/main.py"], Some("main.py")),
+            ("start-pkg", r#"["-m", "uvicorn", "app:app"]"#, &[], None),
+            // `build` may be what writes it.
+            ("start-js", r#"["dist/index.js"]"#, &["package.json"], None),
+        ] {
+            let dir = plugin_dir(tag, "start-file");
+            let command = if tag == "start-js" { "node" } else { "python" };
+            let entry = format!("[entry]\ncommand = \"{command}\"\nargs = {args}\n");
+            let toml = std::fs::read_to_string(dir.join("plugin.toml")).unwrap();
+            let mut toml: toml::Table = toml::from_str(&toml).unwrap();
+            toml.extend(toml::from_str::<toml::Table>(&entry).unwrap());
+            std::fs::write(dir.join("plugin.toml"), toml::to_string(&toml).unwrap()).unwrap();
+            for name in files {
+                std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+                std::fs::write(dir.join(name), "{}").unwrap();
+            }
+            let manifest = toml::Value::Table(toml);
+            let found = crate::commands::build::absent_start_file(&manifest, &dir);
+            assert_eq!(found.as_deref(), absent, "{tag}");
+            assert_eq!(check_verdict(&dir, true, Gate::Check), Verdict::Pass, "{tag}");
+        }
+    }
 
     /// `check`'s answer for a manifest the reserved keys refuse: an error, the
     /// sentence, exit 1. Anything else — a `Verdict`, exit 2 — is a test failure

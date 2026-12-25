@@ -202,10 +202,15 @@ async function parseAnnouncing(
     return parse(text, argument);
   } catch (e) {
     if (ctx.activeTriggers.has("on_invalid_json")) {
-      await ctx.fireTrigger("on_invalid_json", {
-        source: argument,
-        error: (e as Error).message,
-      });
+      try {
+        await ctx.fireTrigger("on_invalid_json", {
+          source: argument,
+          error: (e as Error).message,
+        });
+      } catch (refused) {
+        // The caller asked about the JSON: a trigger that did not go out is the log's business.
+        console.error(`on_invalid_json was not fired: ${(refused as Error).message}`);
+      }
     }
     throw e;
   }

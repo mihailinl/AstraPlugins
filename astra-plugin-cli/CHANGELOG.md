@@ -28,6 +28,57 @@ and `cli-v0.2.1` was pushed 47 minutes later, on 2026-08-15; the paragraph was
 not part of either commit and stayed false for eight days, in the file an author
 reads to find out how to get the tool.
 
+## [0.6.3] — 2026-12-24
+
+### Fixed
+
+- **Where git cannot say what is ignored** (not installed, failing, no repository), files named like
+  a key stay out of the packed folders of a Python plugin: `*.pem`, `*.key`, `*.pfx`, `*.p12`, `id_rsa`,
+  `credentials*`, and names with `password`, `secret` or `token`. Code is never judged by its name,
+  and neither is the program `[entry]` starts.
+- `build` asks git about the plugin's own repository inside a git hook too, and a repository inside
+  an ignored folder stays out.
+- A Python module that is left out gets a warning, because a plugin that imports it does not start.
+- **Private files stay out of `src/` too**, and out of a project without requirements.txt or
+  pyproject.toml, which is packed as it stands: hidden files, and what git ignores when its name is
+  that of a key or password. Hidden files stay out of `ui/`,
+  `locales/` and `dist/` too. Until now `build` on the author's own machine packed `src/.env`.
+- `check` has a note for a Python plugin whose `[entry]` starts a script that isn't there. `build`
+  refuses it since 0.6.1.
+- `[entry] args` are read as Python and Node read them: options and their values are not the script
+  (`--import=./hook.mjs`, `-X dev`, `main.py -m models`), and `python3.12`, `bun` and `deno` count.
+- A folder of code that the plugin imports is packed without an `__init__.py` as well, and what the
+  code of a packed folder names or imports counts too.
+- A warning for a file beside plugin.toml that the code names and the bundle does not hold.
+
+## [0.6.2] — 2026-12-24
+
+### Fixed
+
+- **Hidden files and what git ignores stay out of the folders 0.6.1 began to pack** for a Python
+  plugin that starts beside plugin.toml, and git-ignored modules beside the script too. A build on
+  the author's own machine could take in a `data/.env`. `build` names what it leaves out.
+- `build` looks for the start file in `[entry] cwd`, finds `-m pkg` as `pkg/__main__.py` and
+  `main.pyw`, and does not refuse `-m uvicorn`, which starts an installed package.
+
+## [0.6.1] — 2026-12-24
+
+### Fixed
+
+- **`astra-plugin build` packs a Python plugin that is not started from `src/`.** With
+  `args = ["main.py"]` in `[entry]` the bundle contained no code: only `src/` was packed, and
+  neither `check` nor the registry said so. Packed now: the script, the modules and packages
+  beside it, and every folder this code names in quotes (`"data"`, `"prompts/one.txt"`). `build`
+  prints each. Other files and folders beside plugin.toml stay out, `.env` and `tests` too.
+  Nothing changes for a plugin started from `src/`.
+- **`[platform] os` counts for TypeScript and Python plugins.** `os = ["windows"]` was emptied in
+  the `noarch` bundle, so a plugin its author calls Windows-only was offered on Linux and macOS.
+  When `os` names some of the three systems, `build --all-targets` and the workflow `init-ci`
+  writes make one bundle for each; `build` alone does so when it names one, and otherwise packs
+  `noarch` and says what that means. The reusable `plugin-release.yml` still packs `noarch`.
+- **`build` refuses a bundle that would not contain the file `[entry]` starts**, for Python and
+  for Node.
+
 ## [0.6.0] — 2026-12-22
 
 ### Compatibility changes — read before upgrading a script

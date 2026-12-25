@@ -323,10 +323,10 @@ jobs:
           # `publish` exists to refuse. A leg is only ever left out because the
           # author asked for it.
           #
-          # Interpreted code is not filtered: `astra-plugin build` stamps its
-          # `[platform]` as two empty lists (one `noarch` bundle serves every
-          # host), so what the source manifest says about `os` never reaches
-          # the artifact and is not this step's to judge.
+          # Interpreted code follows `os` too, and is packed on Linux whatever
+          # it names. One `noarch` bundle serves every host and its stamp empties
+          # `[platform]`, so a plugin that calls PowerShell and says
+          # `os = ["windows"]` used to be offered on Linux and macOS.
           NATIVE_LEGS = {
               "linux": {"target": "linux-x64", "runner": "ubuntu-24.04"},
               "windows": {"target": "windows-x64", "runner": "windows-2022"},
@@ -337,32 +337,31 @@ jobs:
               "macos": {"target": "macos-arm64", "runner": "macos-15"},
           }
           native_os = list(NATIVE_LEGS)
-          if language == "rust":
-              platform = data.get("platform", {})
-              declared = platform.get("os", []) if isinstance(platform, dict) else None
-              known = ", ".join(f'"{o}"' for o in NATIVE_LEGS)
-              if not isinstance(platform, dict):
+          platform = data.get("platform", {})
+          declared = platform.get("os", []) if isinstance(platform, dict) else None
+          known = ", ".join(f'"{o}"' for o in NATIVE_LEGS)
+          if not isinstance(platform, dict):
+              fail.append(
+                  f"[platform] in {rel}/plugin.toml must be a table "
+                  "(`[platform]` with `os = [\"windows\"]` under it)"
+              )
+          elif not isinstance(declared, list):
+              fail.append(
+                  f"[platform].os in {rel}/plugin.toml must be a list of strings "
+                  f"such as [\"windows\"], not {declared!r}. Known values: {known}."
+              )
+          else:
+              unknown = [v for v in declared if not (isinstance(v, str) and v in NATIVE_LEGS)]
+              if unknown:
                   fail.append(
-                      f"[platform] in {rel}/plugin.toml must be a table "
-                      "(`[platform]` with `os = [\"windows\"]` under it)"
+                      f"[platform].os in {rel}/plugin.toml names {unknown!r}, which has no "
+                      f"release leg. Known values: {known}. Leave `os` empty or absent "
+                      "to build for all three."
                   )
-              elif not isinstance(declared, list):
-                  fail.append(
-                      f"[platform].os in {rel}/plugin.toml must be a list of strings "
-                      f"such as [\"windows\"], not {declared!r}. Known values: {known}."
-                  )
-              else:
-                  unknown = [v for v in declared if not (isinstance(v, str) and v in NATIVE_LEGS)]
-                  if unknown:
-                      fail.append(
-                          f"[platform].os in {rel}/plugin.toml names {unknown!r}, which has no "
-                          f"release leg. Known values: {known}. Leave `os` empty or absent "
-                          "to build all three."
-                      )
-                  elif declared:
-                      # Canonical order, not the author's: the legs, the artifact
-                      # list and the log read the same on every run.
-                      native_os = [o for o in NATIVE_LEGS if o in declared]
+              elif declared:
+                  # Canonical order, not the author's: the legs, the artifact
+                  # list and the log read the same on every run.
+                  native_os = [o for o in NATIVE_LEGS if o in declared]
 
           if fail:
               for f in fail:
@@ -371,14 +370,16 @@ jobs:
 
           # Native code gets one leg per platform its `[platform] os` allows
           # (all three when it says nothing). Interpreted code gets ONE leg,
-          # `noarch` — the same collapse `astra-plugin build` makes when no
-          # --target is given, so the target key in the filename and the
-          # platform key the registry indexes under agree by construction.
+          # `noarch`, or one per platform when `os` leaves one out: what
+          # `astra-plugin build --all-targets` packs, so the target key in the
+          # filename and the platform key the registry indexes under agree.
           # `publish` takes its expected file set from these legs' artifacts,
           # never from a list of its own, so a planned subset is the whole
           # release.
           if language == "rust":
               legs = [dict(NATIVE_LEGS[o]) for o in native_os]
+          elif len(native_os) < len(NATIVE_LEGS):
+              legs = [{**NATIVE_LEGS[o], "runner": "ubuntu-24.04"} for o in native_os]
           else:
               legs = [{"target": "noarch", "runner": "ubuntu-24.04"}]
 
@@ -505,18 +506,16 @@ jobs:
       # below in the same commit, so the CLI and the workflow that publishes
       # with it stay one version by construction.
       ASTRA_TOOLING_REPO: "mihailinl/AstraPlugins"
-      # This pin names the commit tagged cli-v0.5.2 (the CLI published to
-      # crates.io as astra-plugin-cli 0.5.2), whose `check` knows the plugin-API
-      # permissions and host RPCs astra-registry took in #509 (image_provider,
-      # web_search, music_provider, GetAiSettings, ...). The previous pin
-      # (7612664, the macos-arm64 merge) refused a manifest declaring them, so
-      # an author's release using them failed at the tag. It must always name
+      # This pin names the commit tagged cli-v0.6.2 (the CLI published to
+      # crates.io as astra-plugin-cli 0.6.2). The previous pin, cli-v0.5.2,
+      # packed only `src/` of a Python plugin: three plugins that start `main.py`
+      # beside plugin.toml were published without any code. It must always name
       # a commit whose CLI knows every target in the matrix below and in
       # TARGETS: CI's `release-tooling-pin` job builds the CLI at this pin and
       # fails if it does not, because an unknown target kills a leg and leaves
       # the WHOLE release (every platform) a draft. Move it only AFTER the
       # registry has the same names (R12: registry first, then this pin).
-      ASTRA_TOOLING_REF: "298b8bb534ccbe8adde228380bcce01dba072268"
+      ASTRA_TOOLING_REF: "ae23df17c91a0ba2b37a9914178c624704cd0002"
       PLUGIN_DIR: plugin-src/${{ inputs.plugin-dir }}
       ARTIFACT: ${{ matrix.artifact }}
     steps:
@@ -988,10 +987,36 @@ jobs:
           if [ -n "$hit" ]; then
             echo "::error::a noarch bundle must hold no native binary, but contains:"
             printf '%s\n' "$hit" | sed "s|$RUNNER_TEMP/unpacked/|  |"
-            echo "Ship it as a native plugin (one bundle per platform), or drop the compiled dependency."
+            echo "Drop the compiled dependency. If the file is a program for one system, name that system in plugin.toml, for example [platform] os = [\"windows\"]."
             exit 1
           fi
           echo "noarch: no ELF, Mach-O or PE file in the archive"
+
+      # A script plugin that names its systems is packed on Linux for all of
+      # them, so `bun install` hands every leg the LINUX build of an addon. A
+      # program for Windows in the Windows bundle is fine; a Windows bundle with
+      # nothing but an ELF in it starts nowhere. No Mac binary at all: its
+      # signature and minimum macOS can only be judged on a Mac.
+      - name: Assert a script bundle's native files are for its own system
+        if: matrix.language != 'rust' && matrix.target != 'noarch'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          native=$(find "$RUNNER_TEMP/unpacked" -type f -exec file -b {} + | grep -E '^ELF|Mach-O|PE32' || true)
+          [ -n "$native" ] || { echo "no native file in the archive"; exit 0; }
+          case "$TARGET" in
+            linux-x64)   own='^ELF 64-bit.*x86-64' ;;
+            windows-x64) own='PE32' ;;
+            *)           own='' ;;
+          esac
+          if [ -z "$own" ] || ! grep -qE "$own" <<<"$native"; then
+            echo "::error::the $TARGET bundle holds native files, but none this workflow can vouch for on $TARGET:"
+            printf '  %s\n' "$native"
+            echo "Ship the program for $TARGET, or write the plugin in Rust: then each system's bundle is built on that system."
+            exit 1
+          fi
+          echo "native files for $TARGET present"
 
       # ── TypeScript self-containment gate ──────────────────────────────────
       #
