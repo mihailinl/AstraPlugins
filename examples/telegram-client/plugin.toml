@@ -1,7 +1,8 @@
 [plugin]
 id = "telegram-client"
 name = "Telegram Bot"
-version = "0.6.4"
+version = "0.6.5"
+min_astra_version = "0.2.7"
 description = "Talk to Astra from Telegram — every chat its own conversation, the reply streamed back as it is written"
 author = "Mihailin"
 license = "MIT"
@@ -13,6 +14,8 @@ command = "target/release/telegram_client"
 # `spec/hooks.yaml` files `SendChatMessage` under `client`. The capability is
 # what this plugin IS; the permission below is what lets it call.
 client = true
+# The page that says whether the bot runs and what it is waiting for.
+ui_contributions = true
 
 [permissions]
 client = { reason = "Acts as a chat front-end: what you write in Telegram is sent to Astra as if you had typed it" }

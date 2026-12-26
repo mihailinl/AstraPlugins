@@ -11,6 +11,7 @@ use tokio_stream::StreamExt;
 use tracing::{debug, info, warn};
 
 use crate::state::{Change, Guest, manages};
+use crate::status::{Link, SharedLink};
 use crate::telegram::{Incoming, MAX_MESSAGE_LENGTH, Refusal, TelegramApi};
 use crate::types::{
     Allowlist, ChatKey, Entry, NEW_CONVERSATION, PLUGIN_THREAD, SharedConfig, SharedHost,
@@ -172,6 +173,7 @@ pub async fn run_polling_loop(
     host: SharedHost,
     config: SharedConfig,
     i18n: SharedI18n,
+    link: SharedLink,
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
     info!("Starting Telegram polling loop");
@@ -182,12 +184,18 @@ pub async fn run_polling_loop(
 
     loop {
         let polled = tokio::select! {
-            result = telegram.poll_updates(offset, 30) => result,
+            // Until Telegram has answered once, it is asked for an answer at once: a first long
+            // poll would leave the page saying "connecting" for half a minute.
+            result = telegram.poll_updates(offset, if link.get() == Link::Up { 30 } else { 0 }) => result,
             _ = shutdown_rx.changed() => break,
         };
         let (next_offset, updates) = match polled {
-            Ok(polled) => polled,
+            Ok(polled) => {
+                link.set(Link::Up);
+                polled
+            }
             Err(e) => {
+                link.set(Link::after(&e));
                 warn!("Poll error: {e}");
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_secs(5)) => continue,

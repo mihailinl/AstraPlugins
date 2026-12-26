@@ -30,6 +30,22 @@ pub enum Incoming {
     Stopped { chat: ChatKey, draft_id: i32 },
 }
 
+/// Why a poll brought nothing: what Telegram answered, or that it could not be asked.
+#[derive(Debug)]
+pub enum PollError {
+    Refused { code: u64, why: String },
+    Unreachable(String),
+}
+
+impl std::fmt::Display for PollError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused { why, .. } => write!(f, "get_updates: Telegram refused: {why}"),
+            Self::Unreachable(why) => write!(f, "get_updates: {why}"),
+        }
+    }
+}
+
 /// Why Telegram refused a call — at the three granularities this bridge reacts
 /// differently to, and no finer.
 ///
@@ -403,7 +419,7 @@ impl TelegramApi {
         &self,
         offset: i64,
         timeout: u32,
-    ) -> anyhow::Result<(i64, Vec<Incoming>)> {
+    ) -> Result<(i64, Vec<Incoming>), PollError> {
         let response = self
             .http
             .post(format!("{}/getUpdates", self.api_url))
@@ -417,16 +433,18 @@ impl TelegramApi {
             .timeout(std::time::Duration::from_secs(u64::from(timeout) + 15))
             .send()
             .await
-            .map_err(|e| anyhow::anyhow!("get_updates: {}", transport_why(&e.without_url())))?;
+            .map_err(|e| PollError::Unreachable(transport_why(&e.without_url())))?;
 
         let envelope: GetUpdates = response.json().await.map_err(|e| {
             let why = transport_why(&e.without_url());
-            anyhow::anyhow!("get_updates: reading the envelope: {why}")
+            PollError::Unreachable(format!("reading the envelope: {why}"))
         })?;
 
         if !envelope.ok {
-            let described = envelope.description.unwrap_or_else(|| "no reason".into());
-            return Err(anyhow::anyhow!("get_updates: Telegram refused: {described}"));
+            return Err(PollError::Refused {
+                code: envelope.error_code.unwrap_or_default(),
+                why: envelope.description.unwrap_or_else(|| "no reason".into()),
+            });
         }
 
         let (next_offset, updates) = digest_updates(envelope.result);
@@ -442,6 +460,7 @@ struct GetUpdates {
     #[serde(default)]
     result: Vec<serde_json::Value>,
     description: Option<String>,
+    error_code: Option<u64>,
 }
 
 /// Turn a batch of raw updates into the offset to ask from next and the ones

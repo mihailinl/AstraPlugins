@@ -2,6 +2,7 @@ mod bot;
 mod proxy;
 mod screen;
 mod state;
+mod status;
 mod telegram;
 mod types;
 
@@ -12,6 +13,7 @@ use tokio::sync::{Mutex, RwLock, watch};
 use tracing::{error, info, warn};
 
 use state::BotState;
+use status::{Link, SharedLink, Standing};
 use telegram::TelegramApi;
 use types::{BotConfig, SharedConfig, SharedHost, SharedI18n};
 
@@ -20,6 +22,7 @@ struct TelegramBotPlugin {
     state: types::SharedState,
     i18n: SharedI18n,
     telegram: Arc<Mutex<Option<Arc<TelegramApi>>>>,
+    link: SharedLink,
     shutdown_tx: Arc<Mutex<Option<watch::Sender<bool>>>>,
     polling_handle: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
 }
@@ -36,6 +39,7 @@ impl Default for TelegramBotPlugin {
             // happens to spawn a plugin with its install directory as the cwd.
             i18n: Arc::new(I18n::discover()),
             telegram: Arc::new(Mutex::new(None)),
+            link: SharedLink::default(),
             shutdown_tx: Arc::new(Mutex::new(None)),
             polling_handle: Arc::new(Mutex::new(None)),
         }
@@ -77,15 +81,17 @@ impl TelegramBotPlugin {
         };
         *self.telegram.lock().await = Some(tg.clone());
 
+        self.link.set(Link::Connecting);
         let (tx, rx) = watch::channel(false);
         *self.shutdown_tx.lock().await = Some(tx);
 
         let state = self.state.clone();
         let config = self.config.clone();
         let i18n = self.i18n.clone();
+        let link = self.link.clone();
 
         let handle = tokio::spawn(async move {
-            bot::run_polling_loop(tg, state, host, config, i18n, rx).await;
+            bot::run_polling_loop(tg, state, host, config, i18n, link, rx).await;
         });
         *self.polling_handle.lock().await = Some(handle);
 
@@ -106,6 +112,16 @@ impl TelegramBotPlugin {
             info!("Telegram bot stopped");
         }
         *self.telegram.lock().await = None;
+    }
+
+    async fn standing(&self) -> Standing {
+        let running = self.telegram.lock().await.is_some();
+        let (chats, owned) = {
+            let state = self.state.read().await;
+            (state.conversations.len(), state.owner_user_id.is_some())
+        };
+        let config = self.config.read().await;
+        Standing::of(&config, running, self.link.get(), owned, chats)
     }
 }
 
@@ -145,6 +161,24 @@ impl PluginCapability for TelegramBotPlugin {
         Ok(())
     }
 
+    /// The page that says whether the bot runs and what it is waiting for: Astra's card says
+    /// "Running" of the process, token or not.
+    async fn ui_contributions(&self) -> Vec<UiContribution> {
+        vec![UiContribution::page("status", "Telegram Bot", "index.html")]
+    }
+
+    async fn handle_ui_call(
+        &self,
+        _ctx: &PluginContext,
+        method: &str,
+        _params_json: &str,
+    ) -> Result<String, ToolError> {
+        match method {
+            "status" => Ok(self.standing().await.page(&self.i18n).to_string()),
+            _ => Err(ToolError::NotFound(format!("no UI method `{method}`"))),
+        }
+    }
+
     async fn on_language_changed(&self, _ctx: &PluginContext, language: &str) {
         self.i18n.set_language(language);
         info!("Language changed to: {}", language);
@@ -181,47 +215,8 @@ impl PluginCapability for TelegramBotPlugin {
         state.save(&BotState::state_file_path());
     }
 
-    /// **Unconfigured is not unhealthy.** Without a bot token there is no bot
-    /// to start, and answering `false` there made Astra show a freshly
-    /// installed plugin as failing until the user pasted a token — the health
-    /// pane saying "broken" about the one state that is simply "not set up
-    /// yet". It also failed `astra-plugin test`, which configures a plugin from
-    /// its schema's defaults and then asks.
     async fn health_check(&self) -> (bool, String) {
-        if self.telegram.lock().await.is_some() {
-            let (bridged, owned) = {
-                let state = self.state.read().await;
-                (state.conversations.len(), state.owner_user_id.is_some())
-            };
-            let allowed = self.config.read().await.allowlist();
-            let impossible = allowed.impossible();
-            if !impossible.is_empty() {
-                return (
-                    true,
-                    format!(
-                        "ok - but in Allowed users, nobody on Telegram can be called {}: separate \
-                         several with commas",
-                        impossible.join(", ")
-                    ),
-                );
-            }
-            if !owned && allowed.is_empty() {
-                return (
-                    true,
-                    "ok - nobody may use the bot yet: write to it and follow its answer".into(),
-                );
-            }
-            return if bridged > 0 {
-                (true, format!("ok - bridged to {bridged} conversation(s)"))
-            } else {
-                (true, "ok - no conversation opened yet".into())
-            };
-        }
-        if self.config.read().await.bot_token.is_empty() {
-            (true, "ok - waiting for a bot token".into())
-        } else {
-            (false, "bot not running".into())
-        }
+        self.standing().await.health()
     }
 }
 
