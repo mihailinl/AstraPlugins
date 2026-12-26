@@ -12,7 +12,7 @@
 // Output: astra-proto/generated/plugin.proto
 //
 // protocol: 1
-// surface-sha256: dbc33503692b2052ad44a9aecd6516c5424b87ca9bb2892e38a5718455dfbe3f
+// surface-sha256: c8f1749a5b6ed0c30ba3ee897d4681c3f0b31691210ef9d4a8bd533c7358efe5
 // ─────────────────────────────────────────────────────────────────────────────
 
 syntax = "proto3";
@@ -1543,6 +1543,7 @@ message ConversationEventMsg {
         BuiltinPhraseEvt builtin_phrase = 36;
         CodingChangesEvt coding_changes = 37;
         CodingRestoredEvt coding_restored = 38;
+        AssistantCardEvt assistant_card = 39;
     }
 }
 
@@ -1562,6 +1563,51 @@ message AssistantFilesEvt {
     string message_id = 1;
     string call_id = 2;
     repeated ResultFileRef files = 3;
+}
+
+// A block in the reply: what a tool looked up (`get_weather`, `show_info_card`), drawn inside the
+// bubble. Display only. A later one with the same `call_id` replaces it (an info card's picture
+// comes after the card).
+message AssistantCardEvt {
+    string message_id = 1;
+    string call_id = 2;
+
+    oneof card {
+        WeatherCardMsg weather = 3;
+        InfoCardMsg info = 4;
+    }
+}
+
+// One weather lookup, frozen: Celsius and metres a second on the wire; `temperature_unit` and
+// `wind_speed_unit` are the person's units when it was looked up, as `general` spells them.
+message WeatherCardMsg {
+    string place = 1;  // empty: «where you are»
+    string symbol = 2;  // MET symbol code; empty for none
+    double temp_c = 3;
+    double feels_c = 4;
+    double wind_ms = 5;
+    double wind_from_deg = 6;
+    double humidity_percent = 7;
+    string date = 8;  // the day looked at, YYYY-MM-DD
+    repeated WeatherCardDayMsg days = 9;  // today first
+    string temperature_unit = 10;
+    string wind_speed_unit = 11;
+}
+
+message WeatherCardDayMsg {
+    string date = 1;
+    string symbol = 2;
+    double min_c = 3;
+    double max_c = 4;
+}
+
+// An answer to be read: the card beside the pet, as the chat draws it.
+message InfoCardMsg {
+    string title = 1;
+    string text = 2;  // paragraphs and "- " list lines, one a line
+    string source = 3;
+    string picture_mime_type = 4;  // empty: no picture (yet)
+    string picture_base64 = 5;
 }
 
 message ActOnResultFileRequest {
@@ -3076,12 +3122,9 @@ service ConfigService {
     // 7-day weather forecast for lat/lon (MET Norway)
     rpc GetWeatherForecast(WeatherRequest) returns (WeatherForecastResponse);
 
-    // Detect user location via IP geolocation
-    rpc DetectLocation(Empty) returns (DetectedLocationResponse);
-
     // The weather where the person is, for a surface that is not told where that is (the
-    // dock): the daemon picks the place — the one pinned in Settings
-    // (general.weather_location_*), else the one an IP lookup finds, kept for an hour — and
+    // dock): the daemon takes the city chosen in the settings
+    // (general.weather_location_*; without one there is no weather) and
     // answers its name, never its coordinates (nor what gives them away: the days come without
     // sunrise and sunset, a refusal without the request's text). No forecast when it failed.
     rpc GetLocalWeather(Empty) returns (LocalWeatherResponse);
@@ -3526,8 +3569,9 @@ message DockSettings {
     string style = 10;
 
     // The bar's colours (`astra_core::config::DockTheme`): "wallpaper" (the default: the
-    // wallpaper through its glass), or one of Astra's palettes — "obsidian", "titanium", "ember",
-    // "steel", "aurora", "pearl".
+    // wallpaper through its glass), "windows" (the Windows taskbar's colours, followed as they
+    // change), or one of Astra's palettes — "obsidian", "titanium", "ember", "steel", "aurora",
+    // "pearl".
     string theme = 11;
 
     // The screen's edge the bar stands on (`astra_core::config::DockEdge`): "bottom" (the
@@ -3545,6 +3589,15 @@ message DockSettings {
     // While the person types in the Astra menu, the search engine of their browser suggests
     // what they may be looking for (`LinkService.SearchSuggestions`). On by default.
     bool web_suggestions = 15;
+
+    // The Astra menu shows the person's phone beside itself (Astra Connect): its link and
+    // battery, sending files and the clipboard, the last transfers. On by default; the menu's own
+    // phone button writes it. Nothing shows in a build without Astra Connect.
+    bool start_phone = 16;
+
+    // How the search stands on the bar while it is among `items` (`astra_core::config::DockSearch`):
+    // "field" (the default) or "icon" (its magnifier alone, as on a bar at a side of the screen).
+    string search = 17;
 }
 
 // One item of the dock: one of `astra_core::config::DOCK_ITEMS`, its label `dock.item.<id>`; or a
@@ -3961,7 +4014,9 @@ message AiSettings {
     reserved 10;  // was search_base_url (now hardcoded)
     int32 context_length = 11;  // Context window size in tokens (0 = unlimited)
 
-    // How hard the model should think: "" (auto — send no parameter) | "off" |
+    // How hard the model should think: "" («по умолчанию» — the level
+    // recommended for the mode on the model the turn runs on, see
+    // `ModelInfo.reasoning_recommended_by_mode`) | "off" |
     // "low" | "medium" | "high" | "max". A string rather than an enum because
     // the rung set is open: a new level must not force a proto regen plus an
     // exhaustive match in three shells, and an unknown value from a newer
@@ -4089,7 +4144,8 @@ message AiSettings {
     optional string work_worker_model = 35;
 
     // Saved reasoning default for Fast chats. Absent on older clients: preserve
-    // the stored preference on bulk updates. Empty explicitly chooses auto.
+    // the stored preference on bulk updates. Empty is «по умолчанию» — the Chat
+    // recommendation for the model — and the factory value.
     optional string fast_reasoning_effort = 36;
 
     // Saved default for coding agents using Astra's model. Empty lets the agent choose.
@@ -4394,13 +4450,18 @@ message SteamPurchaseEvent {
     string tier = 1;
 
     // "checking" (Steam and the account) → "opening" (the order is being made) →
-    // "awaiting_steam" (Steam's dialog is open: the person confirms there) → "finalizing" (paid;
-    // the access is being granted) → "done".
+    // "awaiting_steam" (Steam's payment page is open: the person confirms there, and may ask for it
+    // again or stop, `PressSteamPurchase`) → "finalizing" (paid; the access is being granted) →
+    // "done". Or "news": no step of a purchase, but what became of an order left behind.
     string stage = 2;
 
-    // Set on "done" only: "granted" (the pass is active; `AuthChanged` and `CreditsChanged`
+    // Set on "done" and "news" only: "granted" (the pass is active; `AuthChanged` and `CreditsChanged`
     // follow), "pending" (paid; the access arrives within minutes), "sandbox" (a test purchase,
-    // nothing granted), "cancelled" (the person declined in Steam's dialog), "failed" (see `error`).
+    // nothing granted), "earlier_granted" / "earlier_pending" (not this
+    // purchase but an earlier one was paid, and its pass is active / on its way; nothing was charged
+    // for this one), "not_completed" (an order an earlier run of
+    // Astra left behind was closed unpaid), "refunded" (Steam gave the money back), "stopped" (the person stopped waiting; the payment page can still be
+    // approved in Steam), "failed" (see `error`).
     string outcome = 3;
 
     // On "failed": a keyed refusal (`error.steamPurchase.*`, `server::user_error::keyed_text`) the
@@ -4485,11 +4546,14 @@ message ModelInfo {
     string id = 1;  // Model identifier (e.g., "gpt-4.1-mini")
     string name = 2;  // Display name (e.g., "GPT-4.1 Mini")
 
-    // Reasoning rungs this model accepts, ASCENDING. Empty = the model has no
-    // reasoning control and no picker should be shown for it. The client
-    // resolves `model.reasoning_levels`, falling back to the provider's list
-    // (AiProviderInfo) for a model typed into the free-solo combobox or served
-    // by a discovery endpoint that knows nothing about it.
+    // The reasoning rungs a picker offers, ASCENDING: always Off, Low, Medium,
+    // High — one scale for every provider and model — each marked `supported`
+    // when this model on this endpoint has it. A rung it lacks is still a
+    // choice: the daemon sends it as the nearest rung the model has, and a model
+    // with no reasoning control (no rung supported) is sent nothing. Max is not
+    // offered; a stored Max still counts. The client resolves
+    // `model.reasoning_levels`, falling back to the provider's list
+    // (AiProviderInfo) for a model typed into the free-solo combobox.
     repeated ReasoningLevelOption reasoning_levels = 3;
 
     // The rung that applies when no parameter is sent, for rendering
@@ -4510,6 +4574,15 @@ message ModelInfo {
     // tooltip; the badge itself is a fixed word. Empty when unknown, which is
     // every provider but astra.
     string gate_tier = 6;
+
+    // The rung recommended for this model in each mode, keyed by the mode's wire
+    // name ("fast", "work", "game") → a rung id ("off" … "max"). It is what a
+    // setting on «по умолчанию» ("") runs at in that mode, and where the picker
+    // puts «Рекомендуется». Astra AI's catalogue names it per model; every other
+    // provider's is the generic rule (fast/game "low", work "medium"). NOT
+    // narrowed to the model's rungs: the client finds the rung it is sent as
+    // among `reasoning_levels` marked `supported`, as the daemon will.
+    map<string, string> reasoning_recommended_by_mode = 7;
 }
 
 // One selectable reasoning rung, ready to render.
@@ -4522,7 +4595,14 @@ message ModelInfo {
 message ReasoningLevelOption {
     string id = 1;  // canonical: "off" | "low" | "medium" | "high" | "max"
     string label = 2;  // display text, already localized
-    bool recommended = 3;  // the model's own default rung
+
+    // The model's own default rung (what it does with nothing sent). The
+    // recommendation per mode is `ModelInfo.reasoning_recommended_by_mode`.
+    bool recommended = 3;
+
+    // The model on this endpoint has this rung. False: choosing it sends the
+    // nearest rung the model has (none at all for a model with no control).
+    bool supported = 4;
 }
 
 message TestAiProviderRequest {
@@ -5221,9 +5301,10 @@ message AiProviderInfo {
     string section_title_key = 8;  // i18n key, e.g. "ai.configOpenai"
     bool supports_model_discovery = 9;  // GET <api_base_url>/v1/models
 
-    // The rungs this provider's endpoint SCHEMA can express — the floor a
-    // client falls back to when the selected model is in no catalogue (the
-    // model combobox is free-solo, and discovery endpoints return id+name only).
+    // The picker's scale (Off, Low, Medium, High), each rung marked `supported`
+    // when this provider's endpoint SCHEMA can express it — the floor a client
+    // falls back to when the selected model is in no catalogue (the model
+    // combobox is free-solo, and discovery endpoints return id+name only).
     repeated ReasoningLevelOption reasoning_levels = 10;
 
     // True for an endpoint THIS user saved (`ai.custom_providers`, id
@@ -5243,6 +5324,10 @@ message AiProviderInfo {
     map<string, string> config_values = 14;
     bool unavailable_for_coding = 15;
     string api_key_label = 16;
+
+    // The secret is the password of the person's own server and not a key: it may be left out, and
+    // no text calls it a key (the local server of a build without outside services).
+    bool secret_is_password = 17;
 }
 
 message AiProvidersResponse {
@@ -5323,12 +5408,6 @@ message WeatherForecastResponse {
     repeated DayForecastEntry days = 1;  // the coming days, today NOT included
     repeated HourlyForecastEntry hours = 2;  // next ~24h, hourly resolution
     DayForecastEntry today = 3;  // what is left of today; absent from an older daemon
-}
-
-message DetectedLocationResponse {
-    double lat = 1;
-    double lon = 2;
-    string city = 3;
 }
 
 message LocalWeatherResponse {
@@ -5976,6 +6055,11 @@ message PluginStatusMsg {
     // is false whenever this is set. The daemon re-checks the token against the
     // catalogue at the update; this is the hint that lets the card ask first.
     string update_owner_change = 25;
+
+    // The signed withdrawal list blocks NEW installs of this copy (`block_install`)
+    // and lets this one run: the card says so, with the public reason. Absent for
+    // anything else; a copy the list turns off says it in `status`.
+    PluginRevocationMsg installs_blocked = 26;
 }
 
 message PluginListResponse {
@@ -8302,6 +8386,10 @@ message ConnectTransfer {
 
     // A pushed folder's file: its place inside the folder, as `PhoneFileOffer.rel_dir`.
     string rel_dir = 11;
+
+    // Its file is on the PC: `ActOnTransfer` opens it or shows it in its folder. Told also to the
+    // surfaces that get no `path`.
+    bool on_pc = 12;
 }
 
 message PhoneTransferEvent {
