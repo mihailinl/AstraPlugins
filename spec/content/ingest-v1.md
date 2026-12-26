@@ -117,11 +117,13 @@ stands in for a missing `parts[].licence`.
 At `finalize`: the assembled file's sha256 and size equal what `begin`
 declared (`E_CONTENT_DIGEST_MISMATCH`).
 
-**The scan itself** (§8a) runs on every image the upload carries, including
+**The scan itself** (§8a) runs on the images the extraction reads, including
 textures embedded in a VRM, GLB or glTF (through a `bufferView`, a `data:` URI or
-a relative file). A scanner **error or timeout**, or an image the extraction
-cannot decode, **holds** the version with **`F_CONTENT_CSAM_UNSCANNED`**: it is
-never published unscanned, whatever the §8 policy says. What a MATCH does (hide,
+a relative file). No automatic check finds everything: this one looks only for
+material that is already known, and it does not read every kind of file. A
+scanner **error or timeout**, or an image the extraction cannot decode,
+**holds** the version with **`F_CONTENT_CSAM_UNSCANNED`**: it is never published
+unscanned, whatever the §8 policy says. What a MATCH does (hide,
 sanction, quarantine, report) is §8a's and has no code here.
 
 ## 2. Size caps (knobs; compiled to these values, every kind compiled CLOSED)
