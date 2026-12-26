@@ -168,15 +168,68 @@ async fn the_action_parses_dice_notation() {
         .unwrap();
     assert!(out.starts_with("2d10: "), "{out}");
 
-    // Nonsense notation falls back rather than failing the command.
-    let out = h
-        .execute_action("roll_dice", json!({ "dice_notation": "nonsense" }))
-        .await
-        .unwrap();
-    assert!(out.starts_with("1d6: "), "{out}");
-
     let err = h.execute_action("nope", json!({})).await.unwrap_err();
     assert!(matches!(err, ActionError::NotFound(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn a_modifier_is_added_to_the_total() {
+    let h = dice().start().await.unwrap();
+    for (notation, shown, modifier) in [("3d6+2", "3d6+2", 2_i64), (" 3 D6 - 1 ", "3d6-1", -1)] {
+        let out = h
+            .execute_action("roll_dice", json!({ "dice_notation": notation }))
+            .await
+            .unwrap();
+        assert!(out.starts_with(&format!("{shown}: [")), "{out}");
+        let faces = &out[out.find('[').unwrap() + 1..out.find(']').unwrap()];
+        let faces: i64 = faces.split(", ").map(|v| v.parse::<i64>().unwrap()).sum();
+        assert!(out.ends_with(&format!(" = {}", faces + modifier)), "{out}");
+    }
+}
+
+/// `sum` is the whole roll on every die's trigger, the modifier included.
+#[tokio::test]
+async fn the_trigger_carries_the_total_of_the_roll() {
+    let h = dice().start().await.unwrap();
+    let out = h
+        .execute_action("roll_dice", json!({ "dice_notation": "4d6+100" }))
+        .await
+        .unwrap();
+    let total = out.rsplit(" = ").next().unwrap();
+
+    let fired = h.wait_for_triggers("on_roll_value", 4).await;
+    for t in &fired {
+        let payload: serde_json::Value = serde_json::from_str(&t.payload_json).unwrap();
+        assert_eq!(payload["sum"], total, "{out}: {payload}");
+        assert_eq!(payload["roll"], "1d6");
+    }
+}
+
+#[tokio::test]
+async fn what_is_not_dice_notation_is_refused_with_an_example() {
+    let h = dice().start().await.unwrap();
+    for notation in [
+        "abc", "", "20", "3d", "d", "3x6", "3d6+", "3d6+x", "3d6+2+1", "-1d6", "+3d6", "3d+6",
+        "1d6+99999999999",
+    ] {
+        let err = h
+            .execute_action("roll_dice", json!({ "dice_notation": notation }))
+            .await
+            .expect_err(notation);
+        assert!(matches!(&err, ActionError::BadArguments(m) if m.contains("3d6")), "{err:?}");
+    }
+}
+
+#[tokio::test]
+async fn absurd_counts_and_sides_are_clamped() {
+    let h = dice().start().await.unwrap();
+    for (notation, shown) in [("99999999999d99999999999", "100d1000: "), ("0d0", "1d2: ")] {
+        let out = h
+            .execute_action("roll_dice", json!({ "dice_notation": notation }))
+            .await
+            .unwrap();
+        assert!(out.starts_with(shown), "{out}");
+    }
 }
 
 /// Every config payload the daemon can produce. The plugin has to be serving

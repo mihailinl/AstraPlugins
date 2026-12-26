@@ -64,7 +64,7 @@ class TextUtils(Plugin):
         return {
             "words": len(text.split()),
             "characters": len(text),
-            "lines": text.count("\n") + (1 if text else 0),
+            "lines": len(text.splitlines()),
         }
 
     @tool("Convert text case: upper, lower, title, snake, camel.")
@@ -155,7 +155,7 @@ class TextUtils(Plugin):
         if operation == "lower":
             return input_text.lower()
         if operation == "title":
-            return input_text.title()
+            return self._title_case(input_text)
         if operation == "reverse":
             return input_text[::-1]
         if operation == "base64_encode":
@@ -245,17 +245,24 @@ class TextUtils(Plugin):
             )
 
     @staticmethod
+    def _title_case(text: str) -> str:
+        # Not `str.title()`, which starts a new word after an apostrophe: "It'S".
+        return re.sub(r"[^\W_]+(?:['’][^\W_]+)*", lambda word: word[0].capitalize(), text)
+
+    @staticmethod
     def _convert_case(text: str, mode: str) -> str:
         if mode == "upper":
             return text.upper()
         if mode == "lower":
             return text.lower()
         if mode == "title":
-            return text.title()
+            return TextUtils._title_case(text)
         if mode == "snake":
-            s = re.sub(r"([A-Z])", r"_\1", text).lower()
-            s = re.sub(r"[\s\-]+", "_", s)
-            return s.strip("_")
+            # A word starts at a capital that follows a small letter or a digit
+            # (helloWorld), or that ends a run of capitals (HTTPServer). Spaces,
+            # hyphens and underscores between words become ONE underscore.
+            s = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", text)
+            return re.sub(r"[\s_\-]+", "_", s).strip("_").lower()
         # camel
         words = re.split(r"[\s_\-]+", text)
         if not words:

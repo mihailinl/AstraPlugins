@@ -50,7 +50,7 @@ export const app = plugin({
         // the SDK rejected anything else before this line ran, in-band, as a
         // BAD_ARGUMENTS result the model can read and correct.
         const parsed = await parseAnnouncing(json, "json", ctx);
-        return JSON.stringify(parsed, null, indent ?? defaultIndent(ctx.config));
+        return write(parsed, indent ?? defaultIndent(ctx.config));
       },
     }),
 
@@ -79,7 +79,7 @@ export const app = plugin({
           await parseAnnouncing(b, "b", ctx),
           "",
         );
-        return diffs.length === 0 ? "Documents are identical" : JSON.stringify(diffs, null, 2);
+        return diffs.length === 0 ? "Documents are identical" : write(diffs, 2);
       },
     }),
   },
@@ -128,13 +128,13 @@ export const app = plugin({
         let result: string;
         switch (operation) {
           case "format":
-            result = JSON.stringify(parsed, null, indent);
+            result = write(parsed, indent);
             break;
           case "minify":
-            result = JSON.stringify(parsed);
+            result = write(parsed);
             break;
           case "sort_keys":
-            result = JSON.stringify(sortKeys(parsed), null, indent);
+            result = write(sortKeys(parsed), indent);
             break;
           case "extract_path":
             if (!path) throw new BadArguments({ message: "`path` is required for Extract Path." });
@@ -216,17 +216,53 @@ async function parseAnnouncing(
   }
 }
 
+// JavaScript keeps a whole number exactly only up to 2^53: past that,
+// `JSON.parse` turns 12345678901234567890 into 12345678901234567000 without a
+// word. Such a number travels as a marked string and is written back as the
+// digits it arrived in. (Node 21 can do this in a reviver; this runs on 18.)
+// The random part keeps a string in somebody's document from passing for one.
+const BIG = `\u0000int${Math.random().toString(36).slice(2)}:`;
+
+/** A whole string, or a number. Strings are matched so their digits are left alone. */
+const TOKEN = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+function markBigIntegers(text: string): string {
+  return text.replace(TOKEN, (token) =>
+    /^-?\d+$/.test(token) && !Number.isSafeInteger(Number(token)) ? JSON.stringify(BIG + token) : token,
+  );
+}
+
+/** Puts the digits back, in a JSON document or in a value rendered bare. */
+function unmark(text: string): string {
+  const quoted = JSON.stringify(BIG).slice(1, -1);
+  return text
+    .replace(new RegExp(`"${quoted.replace("\\", "\\\\")}(-?\\d+)"`, "g"), "$1")
+    .replace(new RegExp(`${BIG}(-?\\d+)`, "g"), "$1");
+}
+
+/** `JSON.stringify`, with long whole numbers as they arrived. */
+function write(value: unknown, indent?: number): string {
+  return unmark(JSON.stringify(value, null, indent));
+}
+
 function parse(text: string, argument = "json"): unknown {
   try {
-    return JSON.parse(text);
+    // The text as it came is parsed first, so the error quotes the caller's own.
+    JSON.parse(text);
   } catch (e) {
     throw new BadArguments({ message: `\`${argument}\` is not valid JSON: ${(e as Error).message}` });
   }
+  return JSON.parse(markBigIntegers(text));
 }
 
 /** A value as the string a tool returns: JSON for structures, raw for scalars. */
 function render(value: unknown): string {
-  return typeof value === "object" && value !== null ? JSON.stringify(value, null, 2) : String(value);
+  return typeof value === "object" && value !== null ? write(value, 2) : unmark(String(value));
+}
+
+/** Only what the document says: `constructor` and `toString` are not keys of `{}`. */
+function has(object: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(object, key);
 }
 
 function queryPath(obj: unknown, path: string): unknown {
@@ -240,6 +276,9 @@ function queryPath(obj: unknown, path: string): unknown {
     if (typeof current !== "object") {
       throw new BadArguments({ message: `Path '${path}' not found: '${part}' is not an object.` });
     }
+    if (!has(current, part)) {
+      throw new BadArguments({ message: `Path '${path}' not found: there is no key '${part}'.` });
+    }
     current = (current as Record<string, unknown>)[part];
   }
   return current;
@@ -248,11 +287,9 @@ function queryPath(obj: unknown, path: string): unknown {
 function sortKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortKeys);
   if (value !== null && typeof value === "object") {
-    const sorted: Record<string, unknown> = {};
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      sorted[key] = sortKeys((value as Record<string, unknown>)[key]);
-    }
-    return sorted;
+    // `fromEntries`, not assignment: assigning `__proto__` would drop the key.
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(object).sort().map((key) => [key, sortKeys(object[key])]));
   }
   return value;
 }
@@ -286,8 +323,8 @@ function diffObjects(a: unknown, b: unknown, prefix: string): Diff[] {
     const bObj = b as Record<string, unknown>;
     for (const key of new Set([...Object.keys(aObj), ...Object.keys(bObj)])) {
       const p = prefix ? `${prefix}.${key}` : key;
-      if (!(key in aObj)) diffs.push({ path: p, type: "added", newValue: bObj[key] });
-      else if (!(key in bObj)) diffs.push({ path: p, type: "removed", oldValue: aObj[key] });
+      if (!has(aObj, key)) diffs.push({ path: p, type: "added", newValue: bObj[key] });
+      else if (!has(bObj, key)) diffs.push({ path: p, type: "removed", oldValue: aObj[key] });
       else diffs.push(...diffObjects(aObj[key], bObj[key], p));
     }
     return diffs;

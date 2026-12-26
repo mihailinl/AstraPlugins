@@ -71,6 +71,16 @@ pub struct DiceRoller {
     last_conversation: std::sync::Mutex<Option<String>>,
 }
 
+/// The most a `+K` or `-K` may add.
+const MAX_MODIFIER: u32 = 1_000_000;
+
+/// A roll as the command editor writes it: `3d6+2`.
+struct Notation {
+    count: u32,
+    sides: u32,
+    modifier: i64,
+}
+
 // ── helpers: an ordinary inherent impl the macro never looks at ──────────────
 
 impl DiceRoller {
@@ -97,27 +107,56 @@ impl DiceRoller {
         results
     }
 
-    fn parse_notation(&self, notation: &str) -> (u32, u32) {
-        let notation = notation.trim().to_lowercase();
-        match notation.find('d') {
-            Some(pos) => {
-                let count: u32 = if pos == 0 {
-                    1
-                } else {
-                    notation[..pos].parse().unwrap_or(1)
-                };
-                let sides: u32 = notation[pos + 1..].parse().unwrap_or(self.default_sides());
-                (count.clamp(1, 100), sides.clamp(2, 1000))
+    /// `NdS`, `dS`, and either one with `+K` or `-K`. Anything else is refused:
+    /// a command that rolled some other dice than it was written for would look
+    /// like it worked.
+    fn parse_notation(&self, notation: &str) -> Result<Notation, ActionError> {
+        let text: String = notation.chars().filter(|c| !c.is_whitespace()).collect();
+        let text = text.to_lowercase();
+        let refused = || {
+            ActionError::BadArguments(format!(
+                "{notation:?} is not dice notation; write it like 3d6, d20 or 2d8+1"
+            ))
+        };
+        // Digits only: `str::parse` would also take a leading `+`. A number too
+        // long for `u32` is still a number, and the clamp below answers it.
+        let number = |digits: &str| {
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(refused());
             }
-            None => (1, self.default_sides()),
-        }
+            Ok(digits.parse().unwrap_or(u32::MAX))
+        };
+
+        let (count, rest) = text.split_once('d').ok_or_else(refused)?;
+        let (sides, modifier) = match rest.find(['+', '-']) {
+            Some(at) => (&rest[..at], Some(&rest[at..])),
+            None => (rest, None),
+        };
+        let count = if count.is_empty() { 1 } else { number(count)? };
+        let modifier = match modifier {
+            Some(signed) => {
+                let size = number(&signed[1..])?;
+                if size > MAX_MODIFIER {
+                    return Err(ActionError::BadArguments(format!(
+                        "the number added in {notation:?} is too large; the most is {MAX_MODIFIER}, as in 3d6+{MAX_MODIFIER}"
+                    )));
+                }
+                if signed.starts_with('-') { -i64::from(size) } else { i64::from(size) }
+            }
+            None => 0,
+        };
+        Ok(Notation {
+            count: count.clamp(1, 100),
+            sides: number(sides)?.clamp(2, 1000),
+            modifier,
+        })
     }
 
     /// Fire `on_roll_value` for each die, without blocking the caller. One `Arc`
     /// clone off the handler's context — this used to be a
     /// `Mutex<Option<Arc<Mutex<HostClient>>>>` and a `try_lock` that, when it
     /// lost, logged "host client not available yet" and fired nothing.
-    fn fire_roll_values(&self, ctx: &PluginContext, results: &[u32], sides: u32) {
+    fn fire_roll_values(&self, ctx: &PluginContext, results: &[u32], sides: u32, sum: i64) {
         let host = ctx.host().clone();
         let results = results.to_vec();
         tokio::spawn(async move {
@@ -125,7 +164,7 @@ impl DiceRoller {
                 let payload = json!({
                     "value": v.to_string(),
                     "roll": format!("1d{sides}"),
-                    "sum": v.to_string(),
+                    "sum": sum.to_string(),
                 });
                 if let Err(e) = host
                     .fire_trigger("on_roll_value", &payload.to_string())
@@ -154,7 +193,7 @@ impl DiceRoller {
         let (count, sides) = (a.count.clamp(1, 100), sides.min(1000));
         let results = self.roll(count, sides);
         let sum: u32 = results.iter().sum();
-        self.fire_roll_values(ctx, &results, sides);
+        self.fire_roll_values(ctx, &results, sides, i64::from(sum));
         Ok(format!("Rolled {count}d{sides}: {results:?} = {sum}"))
     }
 
@@ -244,7 +283,7 @@ impl DiceRoller {
                 FieldDef::text("dice_notation", "Dice Notation")
                     .with_placeholder("3d6")
                     .with_default("1d6")
-                    .with_description("Dice notation like 2d10, d20, 4d6"),
+                    .with_description("Dice notation like 2d10, d20, 4d6 or 3d6+2"),
                 FieldDef::text("store_in", "Store Result In")
                     .with_placeholder("roll_result")
                     .with_description("Variable name to store the result")
@@ -281,10 +320,15 @@ impl DiceRoller {
             .and_then(|v| v.as_str())
             .unwrap_or("1d6");
 
-        let (count, sides) = self.parse_notation(notation);
+        let Notation { count, sides, modifier } = self.parse_notation(notation)?;
         let results = self.roll(count, sides);
-        let sum: u32 = results.iter().sum();
-        self.fire_roll_values(ctx, &results, sides);
+        let sum = i64::from(results.iter().sum::<u32>()) + modifier;
+        self.fire_roll_values(ctx, &results, sides, sum);
+        // `+2` or `-1` after the faces, and nothing when there is no modifier.
+        let added = match modifier {
+            0 => String::new(),
+            m => format!("{m:+}"),
+        };
 
         // An action is told its conversation on exactly the same terms a tool
         // is — one field, one meaning, both arms. Logged rather than answered,
@@ -296,7 +340,7 @@ impl DiceRoller {
         };
         let _ = ctx.host().log_info(&told).await;
 
-        Ok(format!("{count}d{sides}: {results:?} = {sum}"))
+        Ok(format!("{count}d{sides}{added}: {results:?}{added} = {sum}"))
     }
 
     #[hook]

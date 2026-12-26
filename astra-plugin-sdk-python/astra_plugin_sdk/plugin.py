@@ -37,7 +37,7 @@ from astra_plugin_sdk.capability_types import (
     VoiceInfo,
     coerce,
 )
-from astra_plugin_sdk.errors import NotFound, PluginError
+from astra_plugin_sdk.errors import ErrorCode, NotFound, PluginError
 from astra_plugin_sdk.host_client import HostClient, HostClientBootstrap
 from astra_plugin_sdk.i18n import I18n
 from astra_plugin_sdk.logging_bridge import install_logging_bridge
@@ -1473,7 +1473,7 @@ def _result_response(message_cls, result: dict):
 
 
 def adopt(exc: BaseException, where: str) -> PluginError:
-    """Turn anything a handler raised into a `PluginError`, and log the stack.
+    """Turn anything a handler raised into a `PluginError`, and log it.
 
     THE POINT OF `BaseException` (production plan §5.10). Every catch site in the
     servicer used to be `except Exception`, which does not include `SystemExit`
@@ -1488,6 +1488,11 @@ def adopt(exc: BaseException, where: str) -> PluginError:
     is not a failure, it is the loop telling this coroutine to stop, and
     swallowing it turns a clean shutdown into a hang.
 
+    A refusal the plugin chose (a `PluginError` with a code of its own, such as
+    `BadArguments` or `Unavailable`) is one warning line: the plugin worked, and
+    a stack under "that city is unknown" reads as a crash. An exception nobody
+    classified, or `INTERNAL`, is an error with its stack.
+
     The formatted traceback goes to the logger — which the §5.10 bridge routes
     into `PluginLog`, and from there into the daemon's per-plugin log file — and
     NOT into the response. The response's `error` string is read by the AI loop,
@@ -1496,6 +1501,12 @@ def adopt(exc: BaseException, where: str) -> PluginError:
     """
     if isinstance(exc, asyncio.CancelledError):
         raise exc
+    if isinstance(exc, PluginError) and exc.code is not ErrorCode.INTERNAL:
+        # A `detail` the author wrote still goes to the log; read it before
+        # `from_exception` fills an empty one with the traceback.
+        line = " ".join(exc.to_error_string().splitlines())
+        log.warning("%s failed: %s", where, f"{line}\n{exc.detail}" if exc.detail else line)
+        return PluginError.from_exception(exc)
     error = PluginError.from_exception(exc)
     if error.detail:
         log.error("%s failed: %s\n%s", where, error.to_error_string(), error.detail)

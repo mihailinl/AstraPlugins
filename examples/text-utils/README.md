@@ -78,12 +78,12 @@ rewriting the English makes the translations report themselves stale instead of
 quietly describing a sentence that no longer exists.
 
 The action label, its field labels and its dropdown options are **deliberately
-literal English**. Astra's current release resolves `$keys` inside
-`[config] schema` and nowhere else, so a key there would reach the command
-editor as the text `$action.transform.label`; `src/plugin.py` says so where the
-labels are written, and one test in the suite holds the line.
+literal English**. Astra 0.2.1 and later resolve `$keys` in labels too; this
+example keeps English to install on older ones, where a key would reach the
+command editor as the text `$action.transform.label`. `src/plugin.py` says so
+where the labels are written, and one test in the suite holds the line.
 
-The other seven languages are not translated and do not need to be: lookup falls
+The other eight languages are not translated and do not need to be: lookup falls
 back per key to English, so a `de` user reads the English label and everything
 works.
 

@@ -86,6 +86,47 @@ test("json_query walks a dot-path and reports a miss usefully", async () => {
   assert.match(miss.error, /Path 'data.teams\[0\].name' not found/);
 });
 
+test("json_query finds only what the document holds, and names the key it misses", async () => {
+  const h = await start();
+  for (const [json, path, key] of [
+    ["{}", "constructor", "constructor"],
+    ['{"a":{}}', "a.toString", "toString"],
+    ['{"a":1}', "b", "b"],
+    ['{"list":[1]}', "list[3]", "3"],
+  ]) {
+    const res = await h.callTool("json_query", { json, path });
+    assert.equal(res.success, false, path);
+    assert.ok(res.error.includes(`there is no key '${key}'`), res.error);
+  }
+  // A key the document does hold is found, whatever it is called.
+  const own = await h.callTool("json_query", { json: '{"constructor":null}', path: "constructor" });
+  assert.equal(own.result, "null");
+});
+
+test("a whole number too long for JavaScript keeps its digits", async () => {
+  const h = await start();
+  const json = '{"id":12345678901234567890,"neg":-9007199254740993,"s":"a \\" 12345678901234567890"}';
+  const minified = await h.executeAction("json_transform", { operation: "minify", input_json: json });
+  assert.equal(minified.result, json);
+  const sorted = await h.executeAction("json_transform", { operation: "sort_keys", input_json: json });
+  assert.match(sorted.result, /"id": 12345678901234567890,/);
+  assert.match((await h.callTool("json_format", { json })).result, /"neg": -9007199254740993,/);
+  assert.equal((await h.callTool("json_query", { json, path: "id" })).result, "12345678901234567890");
+  assert.equal((await h.callTool("json_format", { json: "12345678901234567890" })).result, "12345678901234567890");
+
+  // Two ids that JavaScript reads as one number are still two ids.
+  const diff = await h.callTool("json_diff", { a: "[12345678901234567890]", b: "[12345678901234567891]" });
+  assert.match(diff.result, /"oldValue": 12345678901234567890,\s*"newValue": 12345678901234567891/);
+});
+
+test("keys that are names of JavaScript's own are ordinary keys", async () => {
+  const h = await start();
+  const diff = await h.callTool("json_diff", { a: "{}", b: '{"constructor":1}' });
+  assert.deepEqual(JSON.parse(diff.result), [{ path: "constructor", type: "added", newValue: 1 }]);
+  const sorted = await h.executeAction("json_transform", { operation: "sort_keys", input_json: '{"__proto__":1,"a":2}' });
+  assert.equal(sorted.result, '{\n  "__proto__": 1,\n  "a": 2\n}');
+});
+
 test("json_diff reports added, removed and changed by path", async () => {
   const h = await start();
   const res = await h.callTool("json_diff", {

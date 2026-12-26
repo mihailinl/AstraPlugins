@@ -9,9 +9,12 @@ Three things the assistant can do for you in a conversation:
 - **`json_format`** — pretty-print a JSON string at a chosen indent, or tell you
   precisely where it is malformed.
 - **`json_query`** — pull a value out with a dot-path such as
-  `data.users[0].name`.
+  `data.users[0].name`. A key that is not there is an error that names it.
 - **`json_diff`** — compare two JSON documents and list what was added, removed
   and changed, path by path.
+
+Whole numbers too long for JavaScript (long ids, for instance) come out with all
+their digits.
 
 And one **"JSON Transform" action** for the command editor, which does *format*,
 *minify*, *sort keys* or *extract path* on a value from an earlier step and can

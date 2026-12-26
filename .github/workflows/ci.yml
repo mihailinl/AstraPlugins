@@ -2488,6 +2488,14 @@ jobs:
             echo "::endgroup::"
           done
 
+      # Building an example runs none of its tests.
+      - name: the Rust examples' own suites
+        run: |
+          set -euo pipefail
+          for e in companion dice-roller; do
+            cargo test --release --locked --manifest-path "examples/$e/Cargo.toml"
+          done
+
       # E2 — the c811ca9 canary. Nine examples pinned `target/release/<name>.exe`
       # and no example declared a [platform] section, so the daemon on Linux
       # tried to spawn a file that cannot exist. The examples are the de-facto
