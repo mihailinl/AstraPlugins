@@ -4,11 +4,14 @@ import asyncio
 import logging
 import threading
 
+import pytest
+
 from astra_plugin_sdk.logging_bridge import (
     DEFAULT_EXCLUDED_LOGGERS,
     PluginLogHandler,
     install_logging_bridge,
     level_name,
+    redact_keys,
 )
 from astra_plugin_sdk.testing import RecordingHost
 
@@ -166,3 +169,71 @@ def test_install_is_idempotent():
     bridges = [h for h in logger.handlers if isinstance(h, PluginLogHandler)]
     assert bridges == [second] and first is not second
     logger.handlers.clear()
+
+
+# ── keys in web addresses ──
+
+
+@pytest.fixture
+def http_loggers():
+    """`httpx` and `httpcore` as a fresh process has them, and put back after."""
+    loggers = [logging.getLogger(name) for name in ("httpx", "httpcore")]
+    before = [logger.level for logger in loggers]
+    for logger in loggers:
+        logger.setLevel(logging.NOTSET)
+    yield loggers
+    for logger, level in zip(loggers, before):
+        logger.setLevel(level)
+
+
+def test_the_bridge_keeps_an_http_clients_request_lines_out(http_loggers):
+    logger = logging.getLogger("test.bridge.http")
+    install_logging_bridge(_Plugin(RecordingHost()), logger=logger)
+    logger.handlers.clear()
+    for client in http_loggers:
+        assert not client.isEnabledFor(logging.INFO)
+        assert client.isEnabledFor(logging.WARNING)
+
+
+def test_an_author_who_set_the_clients_level_keeps_it(http_loggers):
+    http_loggers[0].setLevel(logging.INFO)
+    logger = logging.getLogger("test.bridge.http.asked")
+    install_logging_bridge(_Plugin(RecordingHost()), logger=logger)
+    logger.handlers.clear()
+    assert http_loggers[0].isEnabledFor(logging.INFO)
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("GET https://a.example/m?access_token=K1&v=5", "GET https://a.example/m?access_token=…&v=5"),
+        ("for url 'https://a.example/m?v=5&api_key=K1'", "for url 'https://a.example/m?v=5&api_key=…'"),
+        ("https://a.example/m?X-Amz-Signature=K1#top", "https://a.example/m?X-Amz-Signature=…#top"),
+        ("POST https://t.example/bot123456:K1-x/sendMessage", "POST https://t.example/bot…/sendMessage"),
+        ("GET https://a.example/m?q=cats&page=2", "GET https://a.example/m?q=cats&page=2"),
+        ("the key is under the mat", "the key is under the mat"),
+    ],
+)
+def test_a_key_in_an_address_is_cut(said, kept):
+    assert redact_keys(said) == kept
+
+
+def test_a_traceback_that_spells_out_the_address_carries_no_key(http_loggers, capsys):
+    host = RecordingHost()
+    logger = logging.getLogger("test.bridge.traceback")
+    logger.propagate = False
+    handler = install_logging_bridge(_Plugin(host), logger=logger)
+    try:
+        try:
+            raise RuntimeError("401 for url 'https://a.example/m?access_token=K1'")
+        except RuntimeError:
+            logger.exception("search failed")
+        _drain(handler, host, expect=1)
+    finally:
+        logger.handlers.clear()
+        logger.propagate = True
+
+    forwarded, written = host.logs()[0].message, capsys.readouterr().err
+    for text in (forwarded, written):
+        assert "search failed" in text and "access_token=…" in text
+        assert "K1" not in text

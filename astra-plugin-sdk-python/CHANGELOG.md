@@ -17,8 +17,15 @@ are removable in.
 
 ## [0.6.7] — unreleased
 
-Nothing yet. The version is open so that the next change has an entry to land under: couplings C4
-wants each CHANGELOG's newest entry to be the version its manifest names.
+### Fixed
+
+- **A key in a web address no longer lands in the plugin's log.** The SDK turns logging up to `INFO`
+  for the whole process, and at that level `httpx` writes the full address of every request:
+  `?access_token=…`, or Telegram's `/bot<token>/`. People attach that log to public bug reports. Now
+  `httpx` and `httpcore` log from `WARNING` up unless your plugin gives them a level of its own, and
+  the lines the SDK writes have the values of parameters named like a key cut out, tracebacks
+  included. Update the SDK and release the plugin again; nothing in your code changes. A key that was
+  already logged should be replaced.
 
 ## [0.6.6] — 2026-12-18
 

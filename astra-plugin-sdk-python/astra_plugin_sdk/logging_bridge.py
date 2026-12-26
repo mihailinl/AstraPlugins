@@ -37,6 +37,15 @@ THREE THINGS THAT MAKE THIS HARDER THAN IT LOOKS
    over a `grpc` call which logs again, the process spins. Two guards: a
    thread-local re-entrancy flag around the forward, and a default deny-list of
    logger names belonging to the transport itself.
+
+AND ONE THAT IS ABOUT THE PERSON
+
+People attach a plugin's log to a public bug report, and turning the root logger
+up to INFO is this module's doing. `httpx` then writes the whole address of every
+request, and an address often IS the key (`?access_token=…`, `/bot<token>/…`). So
+the HTTP client's own lines stay out unless the author asks for them, and what
+still names an address, an exception's text above all, has its keys cut
+(`redact_keys`).
 """
 
 from __future__ import annotations
@@ -44,6 +53,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import logging
+import re
 import sys
 import threading
 from typing import Any, Iterable
@@ -53,11 +63,42 @@ __all__ = [
     "install_logging_bridge",
     "DEFAULT_EXCLUDED_LOGGERS",
     "level_name",
+    "redact_keys",
 ]
 
 #: Loggers never forwarded, because forwarding them is how the bridge eats
 #: itself: they belong to the transport the forward travels over.
 DEFAULT_EXCLUDED_LOGGERS: tuple[str, ...] = ("grpc", "asyncio", "h2", "hpack", "urllib3")
+
+#: HTTP clients that log the full address of a request below WARNING. Installing
+#: the bridge raises them to WARNING, unless the author gave them a level.
+QUIET_HTTP_LOGGERS: tuple[str, ...] = ("httpx", "httpcore")
+
+_KEY_IN_QUERY = re.compile(
+    r"""([?&][\w.\-\[\]%]*(?:token|key|secret|passw|signature|session|credential|auth|sig)[\w.\-\[\]%]*=)[^&\s'"<>)#]+""",
+    re.IGNORECASE,
+)
+#: Telegram puts the bot's token in the path, not in the query.
+_KEY_IN_PATH = re.compile(r"(/bot)\d+:[\w\-]+")
+
+
+def redact_keys(text: str) -> str:
+    """`text` with the keys inside web addresses replaced by `…`.
+
+    Cuts values by the NAME of their query parameter, so it is a net under a
+    mistake and no permission to log a key: one in a header, a body or a
+    parameter called `x` passes through.
+    """
+    return _KEY_IN_PATH.sub(r"\1…", _KEY_IN_QUERY.sub(r"\1…", text))
+
+
+class _RedactingFormatter(logging.Formatter):
+    """The bridge's own format. It sees the traceback too, where httpx's
+    `HTTPStatusError` spells the address out."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_keys(super().format(record))
+
 
 #: How many records may wait for the loop before the oldest are dropped.
 #: A daemon that has stopped reading must cost this plugin a bounded amount of
@@ -262,6 +303,10 @@ def install_logging_bridge(
     and a plugin whose only log path is the daemon RPC has no diagnostics at all
     on the failure that matters most — the one where registration never
     succeeded.
+
+    `httpx` and `httpcore` log at WARNING from here on: below it they write every
+    request's full address, keys included. `logging.getLogger("httpx").setLevel(…)`,
+    before or after, brings the lines back.
     """
     target = logger or logging.getLogger()
     for existing in list(target.handlers):
@@ -269,9 +314,14 @@ def install_logging_bridge(
             target.removeHandler(existing)
             existing.close()
 
+    for name in QUIET_HTTP_LOGGERS:
+        client = logging.getLogger(name)
+        if client.level == logging.NOTSET:
+            client.setLevel(logging.WARNING)
+
     handler = PluginLogHandler(plugin, capacity=capacity)
     handler.setLevel(level)
-    handler.setFormatter(logging.Formatter("%(name)s: %(message)s"))
+    handler.setFormatter(_RedactingFormatter("%(name)s: %(message)s"))
     target.addHandler(handler)
 
     if also_stderr and not any(
@@ -280,7 +330,7 @@ def install_logging_bridge(
     ):
         stream = logging.StreamHandler(sys.stderr)
         stream.setLevel(level)
-        stream.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        stream.setFormatter(_RedactingFormatter("%(levelname)s %(name)s: %(message)s"))
         target.addHandler(stream)
 
     if target.level == logging.NOTSET or target.level > level:

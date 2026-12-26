@@ -62,6 +62,12 @@ dieselbe Weise. Benutze es statt `print`: das SDK konfiguriert stdout auf
 liest, um zu erfahren, dass das Plugin lebt, und blockgepufferte Ausgabe
 ließ den Supervisor einst gesunde Plugins beim Start-Timeout abräumen.
 
+`httpx` und `httpcore` protokollieren erst ab `WARNING`: Darunter schreiben sie
+die volle Adresse jeder Anfrage, und in einer Adresse kann ein Schlüssel stehen.
+In den Zeilen, die trotzdem hinausgehen, sind die Werte von Parametern mit Namen
+wie `access_token` oder `api_key` entfernt. Das ist ein Netz, keine Erlaubnis:
+Protokolliere nie selbst einen Schlüssel.
+
 ## Das eigene Trace der CLI hochdrehen
 
 `RUST_LOG` steuert `astra-plugin` selbst. Es war seit 0.1 dokumentiert
