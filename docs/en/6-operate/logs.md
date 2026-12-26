@@ -57,6 +57,11 @@ because the daemon's supervisor reads stdout to learn the plugin is alive, and
 block-buffered output once had the supervisor reap healthy plugins at the start
 timeout.
 
+`httpx` and `httpcore` log from `WARNING` up, because below it they write the
+full address of every request, and an address can carry a key. In the lines that
+do go out, values of parameters named like a key (`access_token`, `api_key`) are
+cut. That is a net, not a permission: never log a key yourself.
+
 ## Turning up the CLI's own trace
 
 `RUST_LOG` controls `astra-plugin` itself. It was documented from 0.1 and did

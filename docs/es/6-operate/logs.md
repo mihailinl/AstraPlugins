@@ -63,6 +63,12 @@ saber que el plugin está vivo, y una salida con buffering por bloques
 llegó a hacer que el supervisor recogiera plugins sanos al llegar al
 tiempo de espera de arranque.
 
+`httpx` y `httpcore` registran a partir de `WARNING`: por debajo escriben la
+dirección completa de cada petición, y una dirección puede llevar una clave. En
+las líneas que sí salen se recortan los valores de los parámetros con nombres
+como `access_token` o `api_key`. Es una red, no un permiso: nunca registres tú
+una clave.
+
 ## Subir el trace propio de la CLI
 
 `RUST_LOG` controla `astra-plugin` mismo. Estuvo documentado desde 0.1 y
