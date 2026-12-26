@@ -1826,7 +1826,10 @@ def ingest_bundle(raw: bytes, ctx: dict) -> dict:
         flags.append("F_CONTENT_VRM_META_UNKNOWN")
     if any_declared:
         flags.append("F_CONTENT_LICENCE_DECLARED")
-    out = {"verdict": "held" if flags else "accept", "flags": flags,
+    credits, incomplete = item_credits(man, [files[p] for p in sorted(verdicts, key=lambda p: (p != body, p))])
+    if incomplete:
+        flags.append("F_CONTENT_CREDIT_MISSING")
+    out = {"verdict": "held" if flags else "accept", "flags": flags, "credits": credits,
            "parts": {f"{pk}:{root}": part_digest_of(root, pf) for (pk, root), pf in parts.items()},
            "licence_of": licence_of}
     if animset_kind is not None:  # what its index entry will say (animsets-index-v1.md §2.1)
@@ -1884,12 +1887,53 @@ def character_credits(man: dict) -> list[dict]:
     """common-v1.md §3.2: `astrachar.json` `credits` is `{author, license,
     url, notes}`, the author's own words about the whole file. Only `author`
     and an https `url` are published, as at most ONE row; `license` and
-    `notes` are never copied, and neither is anything from a VRM meta."""
+    `notes` are never copied."""
     c = man.get("credits")
     author = c.get("author") if isinstance(c, dict) else None
     if not isinstance(author, str) or not (1 <= len(author) <= MAX_CREDIT_NAME):
         return []
     return [{"name": author, "role": "author", "url": https_or_none(c.get("url"))}]
+
+
+MAX_CREDITS = 32
+BIDI = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"  # Unicode's Bidi_Control
+
+
+def author_name(written) -> str | None:
+    """common-v1.md §3.2: an author's name out of a VRM without the spaces around it, or None when
+    it is missing. `str.isspace` counts a tab as a space; here it is a control."""
+    if not isinstance(written, str):
+        return None
+    name = written.strip("".join(c for c in set(written) if c.isspace() and unicodedata.category(c) != "Cc"))
+    if len(name) > MAX_CREDIT_NAME or any(unicodedata.category(c) == "Cc" or c in BIDI for c in name):
+        return None
+    return name if any(not c.isspace() and unicodedata.category(c) != "Cf" for c in name) else None
+
+
+def vrm_authors(raw: bytes) -> tuple[bool, list[str | None]] | None:
+    """Whether the VRM's licence asks for a credit, and its authors as it names them (`None` for a
+    missing name). 1.0 is read when the file has both metas; no meta at all is `None`."""
+    exts = _obj(_obj(glb_json(raw) if raw[:4] == GLB_MAGIC else gltf_json(raw)).get("extensions"))
+    meta1, meta0 = _obj(exts.get("VRMC_vrm")).get("meta"), _obj(exts.get("VRM")).get("meta")
+    if isinstance(meta1, dict):
+        authors = meta1.get("authors")
+        return (meta1.get("creditNotation") != "unnecessary",
+                [author_name(a) for a in authors] if isinstance(authors, list) else [None])
+    if isinstance(meta0, dict):  # 0.x has no word for "no credit needed", so it always asks for one
+        return True, [author_name(meta0.get("author"))]
+    return None
+
+
+def item_credits(man: dict, vrms: list[bytes]) -> tuple[list[dict], bool]:
+    """common-v1.md §3.2 for a character or a model: the rows, and whether a licence asks for a
+    credit they don't fully give. `vrms` are the item's own: the body, then the others by path."""
+    rows = character_credits(man)
+    own = [a for a in map(vrm_authors, vrms) if a is not None]
+    for name in (n for _required, names in own for n in names if n is not None):
+        if all(r["name"] != name for r in rows):
+            rows.append({"name": name, "role": "author", "url": None})
+    incomplete = any(required and (None in names or not names or len(rows) > MAX_CREDITS) for required, names in own)
+    return rows[:MAX_CREDITS], incomplete
 
 
 def character_thumbnail_fact(files: dict[str, bytes]) -> "ReEncodingOf":
@@ -1999,19 +2043,19 @@ def entry_facts(kind: str, raw: bytes, entry: dict, ctx: dict) -> dict:
                 "licence": declared_licence_object(ctx["item_licence"])}
     if entry.get("format") == "vrm":  # a bare .vrm: the artefact IS the body
         spec = entry["licence"]["spec"]
-        return {"min_astra": table[("vrm", {"vrm0": "0.x", "vrm1": "1.0"}[spec])], "credits": [],
+        return {"min_astra": table[("vrm", {"vrm0": "0.x", "vrm1": "1.0"}[spec])], "credits": item_credits({}, [raw])[0],
                 "thumbnail": model_thumbnail_fact(raw),
                 "licence": {"source": "vrm", "spdx": None, "license_url": vrm_licence_url(raw, spec)}}
     got = ingest_bundle(raw, ctx)
     files, man = read_bundle(raw)
     facts = {"min_astra": table[(man["format"], str(man["format_version"]))], "credits": [], "thumbnail": None}
     if kind == "characters":
-        facts.update(credits=character_credits(man), thumbnail=character_thumbnail_fact(files),
+        facts.update(credits=got["credits"], thumbnail=character_thumbnail_fact(files),
                      licence=declared_licence_object(ctx["item_licence"]))
     elif kind == "models":
         body = man["body"]["file"]
         spec = entry["licence"]["spec"]
-        facts["thumbnail"] = model_thumbnail_fact(files[body])
+        facts.update(credits=got["credits"], thumbnail=model_thumbnail_fact(files[body]))
         facts["licence"] = ({"source": "vrm", "spdx": None, "license_url": vrm_licence_url(files[body], spec)}
                             if got["licence_of"][body]["licence_source"] == "vrm" else got["licence_of"][body]["licence"])
     elif kind == "animsets":
@@ -2508,7 +2552,7 @@ def main() -> int:
             outcome, flags, parts = got["verdict"], got["flags"], got["parts"]
             licence_of, animset = got.get("licence_of", {}), got.get("animset")
         except Refusal as r:
-            outcome, flags, parts, licence_of, animset, detail = r.code, [], {}, {}, None, r.detail
+            got, outcome, flags, parts, licence_of, animset, detail = {}, r.code, [], {}, {}, None, r.detail
         want = v["verdict"] if v["verdict"] in ("accept", "held") else v["code"]
         report(f"archives/{v['name']}", outcome == want and flags == v.get("flags", []), f"got {outcome} flags={flags}")
         if "detail_contains" in v:  # B2: the code alone can't tell a real size check from a
@@ -2516,6 +2560,8 @@ def main() -> int:
             report(f"archives/{v['name']} detail", v["detail_contains"] in detail, detail)
         for pk, digest in v.get("parts", {}).items():
             report(f"archives/{v['name']} part {pk}", parts.get(pk) == digest, f"got {parts.get(pk)}")
+        if "credits" in v:  # the rows its index entry carries, listed or held (common-v1.md §3.2)
+            report(f"archives/{v['name']} credits", got.get("credits") == v["credits"], f"got {got.get('credits')}")
         if "animset" in v:  # the `clips` and `states` its index entry carries
             report(f"archives/{v['name']} clips and states", animset == v["animset"], f"got {animset}")
         for root, want_licence in v.get("licence_of", {}).items():

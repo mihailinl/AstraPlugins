@@ -427,6 +427,10 @@ def vrm1(meta: dict | None) -> bytes:
     return glb(g)
 
 
+def vrm0(meta: dict) -> bytes:
+    return glb({"asset": {"version": "2.0"}, "extensions": {"VRM": {"meta": meta}}, "extensionsUsed": ["VRM"]})
+
+
 VRM1_ALLOWED = {
     "name": "Aiko", "version": "1.0", "authors": ["test-author"],
     "licenseUrl": "https://vrm.dev/licenses/1.0/",
@@ -863,7 +867,9 @@ def gen_index(cmds: dict[str, bytes], bundles: dict[str, bytes]) -> dict[str, di
 
     put_doc("index/commands/no-thumbnail.json", "commands", "index", index_signed("commands", [
         as_published(e, licence=DECLARED_CC_BY) for e in c_entries]))
-    put_doc("index/models/no-thumbnail.json", "models", "index", index_signed("models", [as_published(model)]))
+    model_credits = [{"name": "test-author", "role": "author", "url": None}]  # whom model-aiko's VRM names
+    put_doc("index/models/no-thumbnail.json", "models", "index", index_signed("models", [
+        as_published(model, credits=model_credits)]))
     # a body that names its preview through a bufferView: the entry lists the publisher's re-encoding of it
     # (common-v1.md §3.3.1). The checker cannot reproduce a re-encoding; it holds that the member is not
     # the picture's own bytes, and that a body naming no readable picture has no member
@@ -872,11 +878,11 @@ def gen_index(cmds: dict[str, bytes], bundles: dict[str, bytes]) -> dict[str, di
                              "media_type": "application/vnd.astra.character+zip"}
     model_pic["parts"] = [{"part_kind": "character", "digest": PICTURE_PART, "size": len(PICTURE_BODY)}]
     put_doc("index/models/vrm-thumbnail.json", "models", "index", index_signed("models", [
-        as_published(model_pic, thumbnail=VRM_THUMBNAIL)]))
+        as_published(model_pic, thumbnail=VRM_THUMBNAIL, credits=model_credits)]))
     # a body whose VRM names no readable picture (model-aiko's) and an upload the checker cannot see: the entry
     # may list the re-encoding of that preview, which a v1 publisher does for a model with an uploaded one
     put_doc("index/models/uploaded-preview.json", "models", "index", index_signed("models", [
-        as_published(model, thumbnail=PREVIEW_THUMBNAIL)]))
+        as_published(model, thumbnail=PREVIEW_THUMBNAIL, credits=model_credits)]))
     # character-aiko has no root thumb.png: her picture is the preview her author uploaded (Astra's export uploads
     # its card render rather than put it in the bundle, where it would be an `art` part and raise a licence hold)
     put_doc("index/characters/uploaded-preview.json", "characters", "index", index_signed("characters", [
@@ -1269,6 +1275,23 @@ def gen_archives() -> None:
                                                  "characters/aiko/body.bin"))
     hostile("accessory-glb-renamed.astrachar", bundle(
         "astra.character", {**model_files, "characters/aiko/accessories/hat/hat.dat": hat}, BODY_PATH))
+    # whom a VRM names (common-v1.md §3.2): the rows are in vectors.json, by hand
+    def named(name: str, body: bytes, folder: str = "valid") -> None:
+        put(f"archives/{folder}/{name}.astrachar", bundle("astra.character", {BODY_PATH: body}, BODY_PATH))
+
+    authors = lambda names, **kw: vrm1(dict(VRM1_ALLOWED, authors=names, **kw))  # noqa: E731
+    named("model-authors", authors(["\u3000\u85e4\u5c71 ", "Ann", "Ann", "ni\u200cma"]))
+    named("model-vrm0-author", vrm0(dict(VRM0_ALLOWED, author="Ann, Bob, and Co.")))
+    named("model-both-metas-authors", vrm_both(dict(VRM0_ALLOWED, author="Zero"), dict(VRM1_ALLOWED, authors=["One"])))
+    broken = ["\u200b", "\u202eBob", "x" * 129, "Ann\nBob", 7]
+    named("model-credit-unnecessary",
+          authors(["Ann", *broken, *(f"A{n}" for n in range(40))], creditNotation="unnecessary"))
+    for name, names in (("none", []), ("invisible", [" \u200b\u2060"]), ("bidi", ["\u202eAnn"]), ("long", ["x" * 129]),
+                        ("33", [f"A{n}" for n in range(33)]), ("half", ["Ann", *broken])):
+        named(f"model-authors-{name}", authors(names), "hostile")
+    put("archives/valid/character-own-vrm.astrachar", bundle(
+        "astra.character", {**model_files, "characters/aiko/accessories/hat/hat.vrm": authors(["Hat Author"])},
+        BODY_PATH, credits=MANIFEST_CREDITS))
     hat_gltf = json.dumps({"asset": {"version": "2.0"}, "extensions": {"VRMC_vrm": {
         "specVersion": "1.0", "meta": dict(VRM1_ALLOWED, avatarPermission="onlyAuthor")}},
         "extensionsUsed": ["VRMC_vrm"]}, sort_keys=True).encode()
@@ -1297,8 +1320,6 @@ def gen_archives() -> None:
     put("archives/hostile/animset-glb-duplicate-key.astrapack", bundle(
         "astra.animpack", {**ASCII_PART, "clips/hat.glb": dup}, body=None))
     # unrecognised licence tokens are UNKNOWN, never Allowed (meta.rs at 045b0bf; F3)
-    def vrm0(meta: dict) -> bytes:
-        return glb({"asset": {"version": "2.0"}, "extensions": {"VRM": {"meta": meta}}, "extensionsUsed": ["VRM"]})
     hostile("vrm0-licence-other.astrachar", bundle(
         "astra.character", {BODY_PATH: vrm0(dict(VRM0_ALLOWED, licenseName="Other"))}, BODY_PATH))
     hostile("vrm0-user-unrecognised.astrachar", bundle(

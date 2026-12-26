@@ -89,6 +89,8 @@ flags:
   F_CONTENT_VRM_META_UNKNOWN: live
   # a declared licence (no VRM meta) ALWAYS holds, an established author too (ingest-v1.md §4.3)
   F_CONTENT_LICENCE_DECLARED: live
+  # held: the VRM's licence asks for a credit and a name is missing, or there are too many (common-v1.md §3.2)
+  F_CONTENT_CREDIT_MISSING: live
   F_COMMAND_EXEC_AND_NETWORK: live
   # held: a CSAM scanner error or timeout, or an image that cannot be decoded (§8a)
   F_CONTENT_CSAM_UNSCANNED: live
