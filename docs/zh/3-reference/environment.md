@@ -28,6 +28,12 @@ import os
 may_sell = os.environ.get("ASTRA_DISTRIBUTION", "website") != "steam"
 ```
 
+<!-- doctest: ts-plugin -->
+```ts
+// 只在允许销售的地方提供订阅。
+export const maySell = (process.env.ASTRA_DISTRIBUTION ?? "website") !== "steam";
+```
+
 ## Astra 还会设置什么
 
 | 变量 | 含义 |

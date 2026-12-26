@@ -29,6 +29,12 @@ import os
 may_sell = os.environ.get("ASTRA_DISTRIBUTION", "website") != "steam"
 ```
 
+<!-- doctest: ts-plugin -->
+```ts
+// Пропонуємо підписку лише там, де її можна продавати.
+export const maySell = (process.env.ASTRA_DISTRIBUTION ?? "website") !== "steam";
+```
+
 ## Що ще задає Astra
 
 | Змінна | Значення |

@@ -27,6 +27,12 @@ import os
 may_sell = os.environ.get("ASTRA_DISTRIBUTION", "website") != "steam"
 ```
 
+<!-- doctest: ts-plugin -->
+```ts
+// Offer the subscription only where it may be sold.
+export const maySell = (process.env.ASTRA_DISTRIBUTION ?? "website") !== "steam";
+```
+
 ## What else Astra sets
 
 | Variable | Meaning |
