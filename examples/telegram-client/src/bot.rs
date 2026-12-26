@@ -915,7 +915,8 @@ async fn name_topic(chat: ChatKey, telegram: &Arc<TelegramApi>, state: &SharedSt
     let name = topic_name(text);
     match telegram.rename_topic(chat.chat_id, thread, &name).await {
         Ok(()) => {
-            info!("{chat} is now called {name:?}");
+            // Not the name: it is the beginning of what the person wrote.
+            info!("{chat} is now named after its first message");
             state.write().await.set_awaiting_title(chat, false);
         }
         Err(refusal @ Refusal::Settled { .. }) => {
