@@ -165,6 +165,8 @@
     "--color-talk-highlight",
     "--color-talk-pulse",
     "--color-talk-pulse-end",
+    "--color-talk-rim",
+    "--color-talk-rim-shade",
     "--color-talk-scrim",
     "--color-talk-scrim-deep",
     "--color-talk-scrim-soft",
@@ -558,5 +560,5 @@
       "jsxDEV"
     ]
   },
-  "sourceHash": "44dbb9a181b7c1df02b5aa3d332af3c57f8d19603347d72db73006a6dd671f28"
+  "sourceHash": "ab3d8f2963f59a24315f1b60efb3ed2e9add2cfb2e2a0ca8915ce29c360ece7c"
 }

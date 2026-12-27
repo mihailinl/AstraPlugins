@@ -4,10 +4,10 @@
 
 プロトコル世代 **1**。10 個のサービス、209 個の RPC。出典:
 [`proto/plugin.proto`](../../../proto/plugin.proto)、Astra の
-`astra.proto` から生成された一部(`surface-sha256: dbc33503692b2052…`
+`astra.proto` から生成された一部(`surface-sha256: f1881ea72303182d…`
 — このページが説明しているプラグイン向け本体のダイジェスト)、
 [`proto/PROTO_VERSION`](../../../proto/PROTO_VERSION)
-によって `sha256:cecf0d11e9114128…` に固定されています。3 つの SDK
+によって `sha256:1b5eee2dd9f28417…` に固定されています。3 つの SDK
 それぞれに vendor されたコピーはすべて同じハッシュを持っています;
 `tools/check-proto.sh` がそれを保証します。
 

@@ -17,8 +17,14 @@ are removable in.
 
 ## [0.7.6] — unreleased
 
-Nothing yet. The version is open so that the next change has an entry to land under: couplings C4
-wants each CHANGELOG's newest entry to be the version its manifest names.
+### BREAKING
+
+- **`ConfigService.DetectLocation` is gone upstream**, and `DetectedLocationResponse` with it
+  (Astra `0116b4e22`): from Astra 0.2.9 the person chooses the city for the weather, and nothing
+  looks a place up from the IP address. No SDK function wrapped it; it could be reached only
+  through the generated `ConfigService` client, whose descriptor no longer lists it. A plugin on an
+  older SDK gets `UNIMPLEMENTED` from Astra 0.2.9 on. Nothing replaces it: ask the person for the
+  place in your plugin's own settings.
 
 ## [0.7.5] — 2026-12-18
 

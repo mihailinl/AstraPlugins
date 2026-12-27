@@ -4550,11 +4550,6 @@ class ConfigServiceStub(object):
                 request_serializer=plugin__pb2.WeatherRequest.SerializeToString,
                 response_deserializer=plugin__pb2.WeatherForecastResponse.FromString,
                 _registered_method=True)
-        self.DetectLocation = channel.unary_unary(
-                '/astra.ConfigService/DetectLocation',
-                request_serializer=plugin__pb2.Empty.SerializeToString,
-                response_deserializer=plugin__pb2.DetectedLocationResponse.FromString,
-                _registered_method=True)
         self.GetLocalWeather = channel.unary_unary(
                 '/astra.ConfigService/GetLocalWeather',
                 request_serializer=plugin__pb2.Empty.SerializeToString,
@@ -4814,17 +4809,10 @@ class ConfigServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def DetectLocation(self, request, context):
-        """Detect user location via IP geolocation
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def GetLocalWeather(self, request, context):
         """The weather where the person is, for a surface that is not told where that is (the
-        dock): the daemon picks the place — the one pinned in Settings
-        (general.weather_location_*), else the one an IP lookup finds, kept for an hour — and
+        dock): the daemon takes the city chosen in the settings
+        (general.weather_location_*; without one there is no weather) and
         answers its name, never its coordinates (nor what gives them away: the days come without
         sunrise and sunset, a refusal without the request's text). No forecast when it failed.
         """
@@ -5039,11 +5027,6 @@ def add_ConfigServiceServicer_to_server(servicer, server):
                     servicer.GetWeatherForecast,
                     request_deserializer=plugin__pb2.WeatherRequest.FromString,
                     response_serializer=plugin__pb2.WeatherForecastResponse.SerializeToString,
-            ),
-            'DetectLocation': grpc.unary_unary_rpc_method_handler(
-                    servicer.DetectLocation,
-                    request_deserializer=plugin__pb2.Empty.FromString,
-                    response_serializer=plugin__pb2.DetectedLocationResponse.SerializeToString,
             ),
             'GetLocalWeather': grpc.unary_unary_rpc_method_handler(
                     servicer.GetLocalWeather,
@@ -5815,33 +5798,6 @@ class ConfigService(object):
             '/astra.ConfigService/GetWeatherForecast',
             plugin__pb2.WeatherRequest.SerializeToString,
             plugin__pb2.WeatherForecastResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def DetectLocation(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/astra.ConfigService/DetectLocation',
-            plugin__pb2.Empty.SerializeToString,
-            plugin__pb2.DetectedLocationResponse.FromString,
             options,
             channel_credentials,
             insecure,
