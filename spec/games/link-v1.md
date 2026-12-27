@@ -398,16 +398,15 @@ Never into a «Code» turn (an external coding agent), a sub-agent's turn or a
 background one. The context goes into a turn only when it changed since the
 last turn that carried it, not into every turn.
 
-**A cloud model only with the person's consent, for each game.** Off by
-default for every game. The first time a turn whose model is not local would
-carry a game's data, Astra asks once in the chat, for that game: allow its
-game data to go to a cloud model, or not now. The answer is kept for that
-game key and can be changed in Settings at any time. While a game is not
-allowed ("its cloud consent is off"), none of its game data goes into any
-turn whose model is not local, and "Not now" runs the turn without it. A
-model is local when its endpoint is a loopback address (`127.0.0.0/8`,
-`::1`, `localhost`); every other endpoint, Astra's own server included, is a
-cloud model.
+**A cloud model only with the person's consent, for each game.** Starting the
+game with Play in Astra is that consent: a game's data exists only through its
+Link, and a Link only through Play. So it is on until the person switches it
+off for that game, in the Games section, and no card asks for it. The switch
+is kept for that game key and is read again before every model call. While it
+is off ("its cloud consent is off"), none of the game's data goes into any
+turn whose model is not local. A model is local when its endpoint is a
+loopback address (`127.0.0.0/8`, `::1`, `localhost`); every other endpoint,
+Astra's own server included, is a cloud model.
 
 **How much game data a turn carries.** At most **4 KiB** of game data per
 turn in all: the current `context` value first, then the events, newest
