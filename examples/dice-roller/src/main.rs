@@ -44,6 +44,9 @@ pub struct RollArgs {
     count: u32,
     /// Sides per die. Omitted means "whatever the user configured".
     sides: Option<u32>,
+    /// Added to the total once: 2 for "3d6+2", -1 for "3d6-1". Omitted means 0.
+    #[serde(default)]
+    modifier: i64,
 }
 
 /// `coin_flip` arguments.
@@ -69,6 +72,24 @@ pub struct DiceRoller {
     /// because a dice roller has nothing to say hours later; a plugin that did
     /// would write it beside its own state.
     last_conversation: std::sync::Mutex<Option<String>>,
+}
+
+/// The most a `+K` or `-K` may add.
+const MAX_MODIFIER: u32 = 1_000_000;
+
+/// `+2` or `-1` as a roll shows it, and nothing when there is no modifier.
+fn signed(modifier: i64) -> String {
+    match modifier {
+        0 => String::new(),
+        m => format!("{m:+}"),
+    }
+}
+
+/// A roll as the command editor writes it: `3d6+2`.
+struct Notation {
+    count: u32,
+    sides: u32,
+    modifier: i64,
 }
 
 // ── helpers: an ordinary inherent impl the macro never looks at ──────────────
@@ -97,27 +118,63 @@ impl DiceRoller {
         results
     }
 
-    fn parse_notation(&self, notation: &str) -> (u32, u32) {
-        let notation = notation.trim().to_lowercase();
-        match notation.find('d') {
-            Some(pos) => {
-                let count: u32 = if pos == 0 {
-                    1
-                } else {
-                    notation[..pos].parse().unwrap_or(1)
-                };
-                let sides: u32 = notation[pos + 1..].parse().unwrap_or(self.default_sides());
-                (count.clamp(1, 100), sides.clamp(2, 1000))
-            }
-            None => (1, self.default_sides()),
+    /// `NdS`, `dS`, and either one with `+K` or `-K`; a capital D, spaces around
+    /// the parts and a typographic minus are fine. Anything else is refused: a
+    /// command that rolled some other dice than it was written for would look
+    /// like it worked.
+    fn parse_notation(&self, notation: &str) -> Result<Notation, ActionError> {
+        let refused = || {
+            ActionError::BadArguments(format!(
+                "{notation:?} is not dice notation; write it like 3d6, d20 or 2d8+1"
+            ))
+        };
+        // Two numbers with only a space between them are not one number: "1 2d6"
+        // must not roll twelve dice.
+        let words: Vec<&str> = notation.split_whitespace().collect();
+        let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+        if words.windows(2).any(|w| digit(w[0].chars().last()) && digit(w[1].chars().next())) {
+            return Err(refused());
         }
+        let text = words.concat().to_lowercase().replace(['\u{2212}', '\u{2013}'], "-");
+        // Digits only: `str::parse` would also take a leading `+`. A number too
+        // long for `u32` is still a number, and the clamp below answers it.
+        let number = |digits: &str| {
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(refused());
+            }
+            Ok(digits.parse().unwrap_or(u32::MAX))
+        };
+
+        let (count, rest) = text.split_once('d').ok_or_else(refused)?;
+        let (sides, modifier) = match rest.find(['+', '-']) {
+            Some(at) => (&rest[..at], Some(&rest[at..])),
+            None => (rest, None),
+        };
+        let count = if count.is_empty() { 1 } else { number(count)? };
+        let modifier = match modifier {
+            Some(signed) => {
+                let size = number(&signed[1..])?;
+                if size > MAX_MODIFIER {
+                    return Err(ActionError::BadArguments(format!(
+                        "the number added in {notation:?} is too large; the most is {MAX_MODIFIER}, as in 3d6+{MAX_MODIFIER}"
+                    )));
+                }
+                if signed.starts_with('-') { -i64::from(size) } else { i64::from(size) }
+            }
+            None => 0,
+        };
+        Ok(Notation {
+            count: count.clamp(1, 100),
+            sides: number(sides)?.clamp(2, 1000),
+            modifier,
+        })
     }
 
     /// Fire `on_roll_value` for each die, without blocking the caller. One `Arc`
     /// clone off the handler's context — this used to be a
     /// `Mutex<Option<Arc<Mutex<HostClient>>>>` and a `try_lock` that, when it
     /// lost, logged "host client not available yet" and fired nothing.
-    fn fire_roll_values(&self, ctx: &PluginContext, results: &[u32], sides: u32) {
+    fn fire_roll_values(&self, ctx: &PluginContext, results: &[u32], sides: u32, sum: i64) {
         let host = ctx.host().clone();
         let results = results.to_vec();
         tokio::spawn(async move {
@@ -125,7 +182,7 @@ impl DiceRoller {
                 let payload = json!({
                     "value": v.to_string(),
                     "roll": format!("1d{sides}"),
-                    "sum": v.to_string(),
+                    "sum": sum.to_string(),
                 });
                 if let Err(e) = host
                     .fire_trigger("on_roll_value", &payload.to_string())
@@ -144,18 +201,24 @@ impl DiceRoller {
 
 #[astra::plugin]
 impl DiceRoller {
-    /// Roll dice. Specify count and sides (e.g. 3d6).
+    /// Roll dice. Specify count, sides and modifier (e.g. 3d6+2 is 3, 6 and 2).
     #[tool]
     async fn roll_dice(&self, ctx: &PluginContext, a: RollArgs) -> Result<String, ToolError> {
         let sides = a.sides.unwrap_or_else(|| self.default_sides());
         if sides < 2 {
             return Err(ToolError::BadArguments("sides must be >= 2".into()));
         }
+        if a.modifier.unsigned_abs() > u64::from(MAX_MODIFIER) {
+            return Err(ToolError::BadArguments(format!(
+                "modifier must be between -{MAX_MODIFIER} and {MAX_MODIFIER}"
+            )));
+        }
         let (count, sides) = (a.count.clamp(1, 100), sides.min(1000));
         let results = self.roll(count, sides);
-        let sum: u32 = results.iter().sum();
-        self.fire_roll_values(ctx, &results, sides);
-        Ok(format!("Rolled {count}d{sides}: {results:?} = {sum}"))
+        let sum = i64::from(results.iter().sum::<u32>()) + a.modifier;
+        self.fire_roll_values(ctx, &results, sides, sum);
+        let added = signed(a.modifier);
+        Ok(format!("Rolled {count}d{sides}{added}: {results:?}{added} = {sum}"))
     }
 
     /// Roll dice and announce the result in the conversation that asked.
@@ -173,9 +236,12 @@ impl DiceRoller {
     async fn roll_and_announce(&self, ctx: &PluginContext, a: RollArgs) -> Result<String, ToolError> {
         let sides = a.sides.unwrap_or_else(|| self.default_sides()).max(2).min(1000);
         let count = a.count.clamp(1, 100);
+        let most = i64::from(MAX_MODIFIER);
+        let modifier = a.modifier.clamp(-most, most);
         let results = self.roll(count, sides);
-        let sum: u32 = results.iter().sum();
-        let line = format!("You rolled {count}d{sides}: {results:?} = {sum}");
+        let sum = i64::from(results.iter().sum::<u32>()) + modifier;
+        let added = signed(modifier);
+        let line = format!("You rolled {count}d{sides}{added}: {results:?}{added} = {sum}");
 
         // `None` is the ordinary answer, not an error: a trigger, a timer, this
         // plugin's own UI, a nested agent, or a daemon older than the field all
@@ -244,7 +310,7 @@ impl DiceRoller {
                 FieldDef::text("dice_notation", "Dice Notation")
                     .with_placeholder("3d6")
                     .with_default("1d6")
-                    .with_description("Dice notation like 2d10, d20, 4d6"),
+                    .with_description("Dice notation like 2d10, d20, 4d6 or 3d6+2"),
                 FieldDef::text("store_in", "Store Result In")
                     .with_placeholder("roll_result")
                     .with_description("Variable name to store the result")
@@ -281,10 +347,10 @@ impl DiceRoller {
             .and_then(|v| v.as_str())
             .unwrap_or("1d6");
 
-        let (count, sides) = self.parse_notation(notation);
+        let Notation { count, sides, modifier } = self.parse_notation(notation)?;
         let results = self.roll(count, sides);
-        let sum: u32 = results.iter().sum();
-        self.fire_roll_values(ctx, &results, sides);
+        let sum = i64::from(results.iter().sum::<u32>()) + modifier;
+        self.fire_roll_values(ctx, &results, sides, sum);
 
         // An action is told its conversation on exactly the same terms a tool
         // is — one field, one meaning, both arms. Logged rather than answered,
@@ -296,7 +362,8 @@ impl DiceRoller {
         };
         let _ = ctx.host().log_info(&told).await;
 
-        Ok(format!("{count}d{sides}: {results:?} = {sum}"))
+        let added = signed(modifier);
+        Ok(format!("{count}d{sides}{added}: {results:?}{added} = {sum}"))
     }
 
     #[hook]
