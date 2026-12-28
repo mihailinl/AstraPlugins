@@ -105,6 +105,7 @@ Why that is so, how the reply is streamed, and how to build the plugin yourself:
 
 1. **A Telegram bot token.** Talk to [@BotFather](https://t.me/BotFather),
    create a bot, copy the token into the plugin's settings.
+   The plugin's page in Astra says whether the bot runs, or what is missing.
 2. **Outbound network access** to `api.telegram.org`.
 3. **For `/new` to open a chat of its own**, one of two things:
    - **in your private chat with the bot** — *topic mode* on for the bot, which
