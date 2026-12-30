@@ -2220,6 +2220,473 @@
       "note": "every CC_* licenseName is Allowed (meta.rs)"
     },
     {
+      "name": "model-authors",
+      "file": "archives/valid/model-authors.astrachar",
+      "verdict": "accept",
+      "credits": [
+        {
+          "name": "藤山",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "Ann",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "ni\u200cma",
+          "role": "author",
+          "url": null
+        }
+      ],
+      "note": "VRM 1.0 authors: spaces around a name go (U+3000 too), an equal name is one row, a joiner inside a visible name stays"
+    },
+    {
+      "name": "model-vrm0-author",
+      "file": "archives/valid/model-vrm0-author.astrachar",
+      "verdict": "accept",
+      "credits": [
+        {
+          "name": "Ann, Bob, and Co.",
+          "role": "author",
+          "url": null
+        }
+      ],
+      "note": "VRM 0.x names one author, never split at a comma"
+    },
+    {
+      "name": "model-both-metas-authors",
+      "file": "archives/valid/model-both-metas-authors.astrachar",
+      "verdict": "accept",
+      "credits": [
+        {
+          "name": "One",
+          "role": "author",
+          "url": null
+        }
+      ],
+      "note": "a file with both metas is read by its 1.0 one"
+    },
+    {
+      "name": "model-credit-unnecessary",
+      "file": "archives/valid/model-credit-unnecessary.astrachar",
+      "verdict": "accept",
+      "credits": [
+        {
+          "name": "Ann",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A0",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A1",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A2",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A3",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A4",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A5",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A6",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A7",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A8",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A9",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A10",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A11",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A12",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A13",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A14",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A15",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A16",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A17",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A18",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A19",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A20",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A21",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A22",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A23",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A24",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A25",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A26",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A27",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A28",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A29",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A30",
+          "role": "author",
+          "url": null
+        }
+      ],
+      "note": "creditNotation unnecessary: names that are missing are left out, the first 32 are listed, nothing is held"
+    },
+    {
+      "name": "character-own-vrm",
+      "file": "archives/valid/character-own-vrm.astrachar",
+      "verdict": "accept",
+      "credits": [
+        {
+          "name": "Test Author",
+          "role": "author",
+          "url": "https://example.invalid/test-author"
+        },
+        {
+          "name": "test-author",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "Hat Author",
+          "role": "author",
+          "url": null
+        }
+      ],
+      "note": "her manifest's author, then her body's, then the hat's"
+    },
+    {
+      "name": "model-authors-none",
+      "file": "archives/hostile/model-authors-none.astrachar",
+      "verdict": "held",
+      "flags": [
+        "F_CONTENT_CREDIT_MISSING"
+      ],
+      "credits": [],
+      "note": "a credit is asked for and nobody is named"
+    },
+    {
+      "name": "model-authors-invisible",
+      "file": "archives/hostile/model-authors-invisible.astrachar",
+      "verdict": "held",
+      "flags": [
+        "F_CONTENT_CREDIT_MISSING"
+      ],
+      "credits": [],
+      "note": "a name of a space and format characters only (U+200B, U+2060) is missing"
+    },
+    {
+      "name": "model-authors-bidi",
+      "file": "archives/hostile/model-authors-bidi.astrachar",
+      "verdict": "held",
+      "flags": [
+        "F_CONTENT_CREDIT_MISSING"
+      ],
+      "credits": [],
+      "note": "a bidirectional control makes the name missing, it's never cut out of it"
+    },
+    {
+      "name": "model-authors-long",
+      "file": "archives/hostile/model-authors-long.astrachar",
+      "verdict": "held",
+      "flags": [
+        "F_CONTENT_CREDIT_MISSING"
+      ],
+      "credits": [],
+      "note": "129 characters"
+    },
+    {
+      "name": "model-authors-33",
+      "file": "archives/hostile/model-authors-33.astrachar",
+      "verdict": "held",
+      "flags": [
+        "F_CONTENT_CREDIT_MISSING"
+      ],
+      "credits": [
+        {
+          "name": "A0",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A1",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A2",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A3",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A4",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A5",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A6",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A7",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A8",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A9",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A10",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A11",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A12",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A13",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A14",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A15",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A16",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A17",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A18",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A19",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A20",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A21",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A22",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A23",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A24",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A25",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A26",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A27",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A28",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A29",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A30",
+          "role": "author",
+          "url": null
+        },
+        {
+          "name": "A31",
+          "role": "author",
+          "url": null
+        }
+      ],
+      "note": "33 different names are one more than an entry holds"
+    },
+    {
+      "name": "model-authors-half",
+      "file": "archives/hostile/model-authors-half.astrachar",
+      "verdict": "held",
+      "flags": [
+        "F_CONTENT_CREDIT_MISSING"
+      ],
+      "credits": [
+        {
+          "name": "Ann",
+          "role": "author",
+          "url": null
+        }
+      ],
+      "note": "one readable name of six (the others: invisible, bidirectional, too long, a line break, a number)"
+    },
+    {
       "name": "model-aiko-descriptor",
       "file": "archives/valid/model-aiko-descriptor.astrachar",
       "verdict": "accept",
@@ -4962,7 +5429,7 @@
     "E_PUBLISH_REGION_CLOSED": "a begin-door state (the request's region is not open to publishing), not a property of a file; the checker covers no doors",
     "E_CONTENT_HANDLE_REQUIRED": "door-level refusal from minice-id claims; the bundle checker covers no doors"
   },
-  "expected_checks": 550,
+  "expected_checks": 572,
   "declared_licence": {
     "code": "E_CONTENT_LICENCE_DECLARATION_INVALID",
     "valid": [

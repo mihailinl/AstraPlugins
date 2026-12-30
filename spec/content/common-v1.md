@@ -270,19 +270,43 @@ what the author chose to publish; VRM meta contact fields are NOT copied
 (§11a.4).
 
 **`[]` is valid, and it is what the publisher emits whenever the artefact
-declares no credits in a shape this section names.** In v1 there is one such
-shape:
+declares no credits in a shape this section names.** The shapes:
 
 | kind | the publisher emits |
 |---|---|
-| `character` | when `astrachar.json` carries a `credits` object (astra-companion `docs/character-files.md` §2: `{author, license, url, notes}`) whose `author` is a string of 1–128 characters: **exactly one row**, `{"name": <author>, "role": "author", "url": <url>}`, where `url` is the object's `url` when it is an `https://` URL the schema accepts and `null` otherwise. In every other case — no `credits`, `credits` not an object, no `author`, an empty or over-long one — `[]` |
-| `command`, `model`, `animset` | `[]` |
+| `character` | when `astrachar.json` carries a `credits` object (astra-companion `docs/character-files.md` §2: `{author, license, url, notes}`) whose `author` is a string of 1–128 characters: **exactly one row**, `{"name": <author>, "role": "author", "url": <url>}`, where `url` is the object's `url` when it is an `https://` URL the schema accepts and `null` otherwise. In every other case — no `credits`, `credits` not an object, no `author`, an empty or over-long one — `[]`. A VRM among her own files (her body, something she wears) adds its authors after that row, as for a `model`: her body's first, then the other files' in the order of their paths. The authors of the model she `requires` are NOT copied: they stand on that model's entry, and whoever shows her card reads them there. While she is listed, so is that model (§3.5) |
+| `model` | one row per author its VRM meta names, in the file's order: 1.0 `authors`, 0.x `author` (one name, never split): `{"name": <name>, "role": "author", "url": null}`. Always, whether or not the licence asks for a credit |
+| `command`, `animset` | `[]` |
+
+**An author's name out of a VRM.** Spaces around it are dropped; nothing else
+is changed. It is missing when nothing visible is left (only spaces and
+format characters such as U+200B), when it holds a control or a bidirectional
+formatting character, or when it is longer than 128 characters. A joiner inside
+a visible name stays, some scripts need it.
+Two equal names are one row, the first. When the licence asks for a credit
+(`credit_required: true`) and a name is missing, no author is named at all, or
+there are more than 32 rows, the version is held for a moderator
+(`F_CONTENT_CREDIT_MISSING`) instead of being listed without them. When it does
+not, missing names are left out and the first 32 are listed. A VRM asks for a
+credit unless it is 1.0 and its `creditNotation` is `unnecessary`; a file with
+both metas is read by its 1.0 one.
+
+**`credits` may change under the same `version`.** It is derived from the
+artefact and is no part of any digest, so an entry built again by this rule
+keeps its `artefact`, `parts` and `content_confirmed`; the document gets a new
+`serial` like any other. Entries published before this rule are built again
+once, without a new version from their author.
+
+**A client that installs a character or a model keeps the model's title,
+`credits` and `licence` with the installed copy**, as they were at the install
+or in a later index. When the entry has left the index they are shown from
+there. An empty `credits` says nothing about the file: a client shows no
+"author not given" for it.
 
 Nothing else is copied: not the manifest's `license` or `notes` (the entry's
-licence is §3.1.2's, and free text is not a credit), not a second row, and
-never a VRM meta's `author`, `authors`, `contactInformation`, `reference` or
-`references`. A name is published as written or not at all — it is never
-trimmed to fit. A client accepts any schema-valid `credits`, so a later
+licence is §3.1.2's, and free text is not a credit), and never a VRM meta's
+`contactInformation`, `reference` or `references`. A name is published as
+written or not at all — it is never cut to fit. A client accepts any schema-valid `credits`, so a later
 version of this contract can give the other kinds a source without changing
 the schema (`index/<kind>/valid.json` carries a free-form row on every kind
 for that reason).
@@ -433,6 +457,12 @@ until nothing listed pins anything unlisted. A dropped dependant is not
 withdrawn: it gets no row (§6.4 is for a member that was WITHDRAWN), an
 installed copy is untouched, and it is listed again when its pins are.
 
+**Not in force in the plugins service yet** (found 2026-12-24): it does not
+record which characters require a model, so a character stays listed, with her
+picture, when her model is withdrawn. Until it does, whoever withdraws a model
+withdraws those characters too, and a client must stand a listed character whose
+model is gone (`requires-unavailable`).
+
 A served set that breaks this is a publisher defect, **`pin-unlisted`**
 (scenarios `pins-*`). A `game-integration` member is outside the rule until
 `astra.games.index/1` is served ([`ingest-v1.md`](ingest-v1.md) §7), and a
@@ -454,7 +484,8 @@ the other does not have yet.
   integrity.
 - A thumbnail is fetched the same way, by its own sha256 (§3.3). A character's
   and a model's is served only while its version is published, not held and
-  not withdrawn (§3.3.1).
+  not withdrawn (§3.3.1). A character dropped only because of a pin
+  (§3.5) is not served hers either; it is served again when she is listed again.
 
 ## 5. Unknown values in an index (client)
 

@@ -57,7 +57,13 @@
             "antisocial": "prohibited"
           }
         },
-        "credits": [],
+        "credits": [
+          {
+            "name": "test-author",
+            "role": "author",
+            "url": null
+          }
+        ],
         "thumbnail": {
           "sha256": "2e5e100fc243c798f11bf5a6984823f7cb6e9bfa25a765c78c089b05db44fb17",
           "size": 28
@@ -68,7 +74,7 @@
   "signatures": [
     {
       "key_id": "astra-models-2026a",
-      "sig": "85I1W+3/4EbVpMuDyI8cbFwyhhE4zL2j3tB9LjfY8yvLAoBXgSo/1ImyIHOJlYeKPlcTRThDbQswvuKGTVrTAw=="
+      "sig": "3eCCOpw6jVOkDw4OWOYf+flxUvoOFhOZnoInwKNSb2LIO5QwKavaojvXguqbqDSzIHUwa4Cs7CSMNRCdB8NqAg=="
     }
   ]
 }

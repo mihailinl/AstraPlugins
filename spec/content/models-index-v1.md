@@ -26,7 +26,7 @@ A model is a VRM body or a body-only `.astrachar`. The base fields
 | `parts` | **exactly one**, `part_kind: character` — the body. A lone `.vrm` body is a single-file part: one pair, path `""` (part-digest-v1.md §2) |
 | `content_confirmed` | non-empty |
 | `licence` | its one part's facts (common-v1.md §3.1.2): the SERVER-read VRM verdict (`source: vrm`) of the body ([`ingest-v1.md`](ingest-v1.md) §4), so `spdx: null` and `license_url` the meta's own licence URL when it is `https://`, else `null` (rule `licence-vrm-spdx`); only an Allowed verdict is ever listed (rule `licence-allowed`) |
-| `credits` | `[]` in v1 (common-v1.md §3.2). A VRM meta's author and contact fields are never copied |
+| `credits` | the authors its VRM meta names (common-v1.md §3.2); its contact fields and references are never copied |
 | `thumbnail` | optional: the publisher's re-encoding (PNG or WebP, at most 256 px a side, at most 1 MiB) of, first, the preview image the author uploaded with the version (outside the artefact: not a part, never installed), else the picture the body's VRM meta names through a `bufferView`; absent when neither yields one (common-v1.md §3.3 and §3.3.1). A model's bundle may hold nothing but its body, so no loose picture is ever its thumbnail |
 | `min_astra` | derived, §4 |
 
