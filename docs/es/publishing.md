@@ -49,6 +49,10 @@ Antes de seguir, rellena `author`, `description` (en inglés) y `license` en
 `plugin.toml`. Los tres aparecen en tu ficha de la tienda, y la licencia tiene
 que estar en la lista de licencias de código abierto del registro.
 
+**Si tu plugin vende algo,** por ejemplo una suscripción, dilo en
+`description` o al principio del README, y no muestres la oferta en la versión
+de Astra de Steam: [cómo lo sabe un plugin](3-reference/environment.md#dónde-se-ejecuta-el-plugin).
+
 `init-ci` escribe `.github/workflows/release.yml`, un flujo que es tuyo y puedes
 editar: con una etiqueta de versión compila los paquetes y crea la Release de
 GitHub. **Cualquier otra CI, o un release a mano, sirve igual**, siempre que

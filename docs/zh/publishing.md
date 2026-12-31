@@ -45,6 +45,10 @@ astra-plugin init-ci
 继续之前，请在 `plugin.toml` 中填写 `author`、`description`（用英文）和
 `license`。这三项都会出现在商店卡片上，许可证必须在注册表的开源许可证白名单中。
 
+**如果你的插件要出售什么**，例如订阅，请在 `description` 或 README 开头写明，
+并且不要在 Steam 版的 Astra 里显示这项优惠：
+[插件如何得知](3-reference/environment.md#插件在哪里运行)。
+
 `init-ci` 会写入 `.github/workflows/release.yml`。这个工作流归你所有，可以随意
 修改：遇到版本标签时，它构建包并创建 GitHub Release。**使用任何其他 CI，或手动
 发布，效果完全一样**，只要每个文件按 `astra-plugin build` 的方式命名为

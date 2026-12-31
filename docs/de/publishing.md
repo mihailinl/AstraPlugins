@@ -49,6 +49,10 @@ Setze vorher `author`, `description` (auf Englisch) und `license` in
 `plugin.toml`. Alle drei landen auf deiner Store-Karte, und die Lizenz muss auf
 der Open-Source-Allowlist der Registry stehen.
 
+**Wenn dein Plugin etwas verkauft,** zum Beispiel ein Abo, sag es in der
+`description` oder am Anfang der README, und lass das Angebot in der
+Steam-Version von Astra weg: [woran ein Plugin sie erkennt](3-reference/environment.md#wo-das-plugin-läuft).
+
 `init-ci` schreibt `.github/workflows/release.yml`, einen Workflow, den du frei
 bearbeiten kannst: Bei einem Versions-Tag baut er die Bundles und erstellt das
 GitHub-Release. **Jede andere CI oder ein Release von Hand funktioniert genauso

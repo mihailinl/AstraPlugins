@@ -28,16 +28,17 @@ Per-SDK hook tables, rendered from the same spec:
 
 ## Written — reviewed by a person
 
-Three pages describe things no generator can read off a type: what a permission
+These pages describe things no generator can read off a type: what a permission
 *means* to the user who is asked to grant it, how the three different things
-called "config" fit together, and which process turns a plugin's string into the
-sentence a user reads.
+called "config" fit together, which process turns a plugin's string into the
+sentence a user reads, and what Astra tells a plugin about where it runs.
 
 | Page | |
 |---|---|
 | [Permissions](permissions.md) | Each id, what it grants, and how to write a `reason` |
 | [Config and settings fields](config-fields.md) | `[config]`, typed settings, and the TTS/STT field hooks |
 | [Localisation](localisation.md) | `locales/<code>.json`, the `$key` marker, and where the English gate fires |
+| [Environment](environment.md) | What Astra tells a plugin's process: where it runs, and which variables it gets |
 
 Every code sample on these pages is executed in CI by
 [`docs/tools/doctest.py`](../../tools/doctest.py).

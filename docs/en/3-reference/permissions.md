@@ -197,6 +197,11 @@ high-risk and not refused to a local import: it is the honest alternative to a
 machine serial, and pricing it high would push a plugin back to one. An Astra
 older than this call answers `UNIMPLEMENTED`.
 
+**`account_id` is a name, not a proof.** Astra works it out on the person's own
+computer, so a server of yours that receives one cannot tell it from an invented
+one. Use it to count and to remember; never unlock something paid by it alone.
+Tie that to something your server issued itself, such as a licence key.
+
 **`auth_changed` is narrowed to match** (Astra, 2026-11-12). A plugin granted
 the `auth_changed` event used to receive the account's own id, the person's
 display name and their plan. It now receives `authenticated`, `authorized`,
