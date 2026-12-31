@@ -198,7 +198,7 @@ CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$tmp/target}" \
 
 if ! cmp -s "$tmp/upstream-plugin.proto" "$REPO_ROOT/$PROTO_REL"; then
     printf 'gen-proto-lock: FAIL %s is not what the daemon'\''s proto slices to.\n' "$PROTO_REL" >&2
-    diff -u "$REPO_ROOT/$PROTO_REL" "$tmp/upstream-plugin.proto" | head -60 >&2 || true
+    bash "$REPO_ROOT/tools/show-drift.sh" "$REPO_ROOT/$PROTO_REL" "$tmp/upstream-plugin.proto" >&2
     cat >&2 <<'MSG'
 
 Fix in the Astra repo, never here:
