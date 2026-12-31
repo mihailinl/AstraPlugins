@@ -1020,7 +1020,7 @@ jobs:
             echo "::error::spec/content/schemas/portable-command-v1.schema.json has drifted from" >&2
             echo "::error::Astra's astra-core/schemas/portable-command.schema.json. Fix:" >&2
             echo "::error::tools/resync-astra.sh --astra-dir <path-to-Astra>" >&2
-            diff -u "$dst" "$src" >&2 || true
+            bash tools/show-drift.sh "$dst" "$src" >&2
             exit 1
           fi
           echo "ok   spec/content/schemas/portable-command-v1.schema.json matches Astra@$ASTRA_REF"
@@ -1288,7 +1288,17 @@ jobs:
       # cannot see its other half is worse than no rule.
       - name: parity R5, R6 (daemon_calls provenance, permission gates)
         if: env.MODE == 'full'
-        run: python3 tools/parity/check.py --rules R5,R6 --astra-dir "$ASTRA_ROOT"
+        # A finding of R6 can name a call the daemon guards and no released Astra
+        # has. This log is public, so it says how many there are.
+        run: |
+          set -euo pipefail
+          if ! out=$(python3 tools/parity/check.py --rules R5,R6 --astra-dir "$ASTRA_ROOT" 2>&1); then
+            n=$(grep -cE '^ +R[56] ' <<<"$out" || true)
+            echo "::error::spec/hooks.yaml does not agree with the daemon: $n finding(s). This log is public, so they are not shown." >&2
+            echo "::error::Run tools/parity/check.py --rules R5,R6 --astra-dir <path-to-Astra>" >&2
+            exit 1
+          fi
+          echo "$out"
 
       # `plugin.toml` has exactly one definition, and the CLI's copy of it is
       # byte-identical to Astra's.
@@ -4509,6 +4519,11 @@ jobs:
         run: python3 tools/check-publication-state.py --tree-only
       - name: C23b the check is red on entry 151's tree and green on this one
         run: python3 tools/test_publication_state.py
+
+      # Astra is private and this log is public: a difference to its main is
+      # counted here and never printed.
+      - name: a drift to Astra's main is counted, not printed
+        run: python3 tools/test_show_drift.py
 
       # C39 — what a release says the protocol gained is what it gained. Rust
       # 0.7.2's CHANGELOG said "37 fields … and 13 new messages", counted on
