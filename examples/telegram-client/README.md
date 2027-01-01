@@ -15,6 +15,28 @@ command; `/clear` starts over where you already are. **However it was opened,
 the first message written in it becomes its name** — the same name the
 conversation gets in Astra.
 
+## Photos and documents (opt-in)
+
+Turn on **Photos and documents** in Telegram Bot settings for private
+administrator chats. Guests and groups cannot use this transfer path.
+Incoming photos (largest available size) and documents up to 20 MB stay
+in `~/Astra-Telegram-Inbox` until you delete them. The plugin gives Astra
+the local path and caption as text. Opening the file requires a local
+file tool. Albums arrive one item at a time.
+
+Keep only files you intend to share in `~/Pictures/Astra`,
+`~/Documents/Astra-Telegram` or the equivalents under `~/Изображения`
+and `~/Документы`. Use unique names. The assistant can send files from
+these folders through `telegram_send_file` or a file reply. With a numeric
+administrator ID, a tool call from the linked Astra conversation on the
+desktop can send to Telegram too. A username grants that route only
+during a private administrator turn. Keep the setting off if you do not
+want model-driven uploads.
+
+Use `/file filename.ext` for the original (up to 48 MB). Automatic replies
+send JPEG and PNG files under 10 MB as photos. A temporary ellipsis
+indicates that an attachment request is being processed.
+
 ## Two things to check after updating
 
 - **English.** *The owner:* an update to 0.6.3 or earlier could make the bot forget its owner. This concerns you if "Allowed users" is empty in the plugin's settings. Write to your bot; if it does not answer as usual, do what its answer says. If it does not answer you at all, write your Telegram username or number into that field and save: from then on it listens only to you and to the people you let in. *The log:* after a network error, versions 0.2.0 to 0.6.1 could write the bot's token into the plugin's log, and since 0.6.0 a proxy password typed into the address field. If you gave such a log to somebody, make a new token with [@BotFather](https://t.me/BotFather) and change that password.

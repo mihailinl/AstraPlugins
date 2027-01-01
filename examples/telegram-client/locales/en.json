@@ -1,4 +1,8 @@
 {
+  "bot.file_unconfirmed": "Telegram did not confirm delivery. Do not retry automatically.",
+  "bot.file_missing": "File not sent. Check the name, folder and 48 MB limit.",
+  "bot.file_private": "Files are only available in private administrator chats.",
+  "bot.download_failed": "Download failed. Check your connection and the 20 MB file limit.",
   "bot.allow_already": "{who} is already on the list.",
   "bot.allow_in_settings": "{who} is already allowed in Astra's settings for this plugin.",
   "bot.allow_usage": "Who should be let in? Write /allow with their Telegram id or @username — or send /allow as a reply to one of their messages in a group.",
@@ -31,6 +35,8 @@
   "bot.who_private": "/who lists people by their ids, so it answers only in a private chat with the bot.",
   "bot.who_settings": "• from Astra's settings (they can also use /allow, /deny and /who): {list}",
   "bot.who_title": "Who can talk to Astra through this bot:",
+  "config.allow_files.description": "Save incoming files to ~/Astra-Telegram-Inbox and allow sending from Astra and Astra-Telegram folders in private admin chats. Use /file filename for the original.",
+  "config.allow_files.title": "Photos and documents",
   "config.allow_screenshot.description": "Let /screenshot send a picture of this machine's screen into the Telegram chat. Windows only: on other systems the command says so and nothing else changes. Off by default: everything else the bot does is a conversation with an AI, and this is a live view of the desktop. Set Allowed Usernames before turning it on.",
   "config.allow_screenshot.title": "Allow /screenshot",
   "config.allowed_usernames.description": "Who may use the bot, in any chat. Write to your bot in Telegram: it answers with the number to put here. Telegram usernames (without @) work too, but not group ids; separate several with commas. A number keeps working when someone changes their username. If this was always empty and your bot answers you, it can stay empty. Once filled in, keep yourself in it: with the field emptied, the bot answers nobody.",

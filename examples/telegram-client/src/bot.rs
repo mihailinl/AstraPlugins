@@ -692,7 +692,30 @@ async fn handle_message(
     // message, because it is the only thing that states the chat's kind and a
     // restart has nothing else to go on.
     drafts.saw(msg.chat.type_field);
+    let allow_files = config.read().await.allow_files;
+    let incoming;
+    let text = if crate::inbox::media(msg).is_some() {
+        if !allow_files || chat.chat_id <= 0 || !may_manage(state, config, msg).await {
+            return;
+        }
+        let Some(request) = telegram.receive(msg).await else {
+            let _ = telegram.send(chat, &i18n.t("bot.download_failed")).await;
+            return;
+        };
+        incoming = request;
+        incoming.as_str()
+    } else {
+        text
+    };
 
+    if allow_files && let Some(name) = text.strip_prefix("/file ") {
+        if may_manage(state, config, msg).await && chat.chat_id > 0 {
+            crate::files::send(telegram, i18n, chat, name.trim(), true).await;
+        } else {
+            let _ = telegram.send(chat, &i18n.t("bot.file_private")).await;
+        }
+        return;
+    }
     if let Some(command) = command_of(text) {
         match command {
             "start" | "help" => {
@@ -761,7 +784,16 @@ async fn handle_message(
 
     let guest = !may_manage(state, config, msg).await;
     forward(
-        chat, telegram, state, host, i18n, stop_rx, drafts, text, guest,
+        chat,
+        telegram,
+        state,
+        host,
+        i18n,
+        stop_rx,
+        drafts,
+        text,
+        guest,
+        allow_files,
     )
     .await;
 }
@@ -1041,6 +1073,7 @@ async fn forward(
     drafts: &mut Drafts,
     text: &str,
     guest: bool,
+    allow_files: bool,
 ) {
     // The id every frame of this reply is drawn under, and the clean slate for
     // stopping it: a press that arrived while the last reply was finishing is
@@ -1055,7 +1088,15 @@ async fn forward(
     // message that arrives while another turn is running in the same
     // conversation, so `open_reply` below can take as long as that turn does,
     // and the chat used to sit silent through all of it with nothing to press.
-    if drafts.ready()
+    let _permit = telegram.turns.begin(chat, guest || !allow_files);
+    let files = allow_files && crate::files::enabled(chat, guest, text);
+    let progress = if files {
+        telegram.progress(chat).await
+    } else {
+        None
+    };
+    if !files
+        && drafts.ready()
         && let Err(refusal) = telegram.send_draft(chat, draft_id, "").await
     {
         drafts.note(chat, &refusal);
@@ -1069,9 +1110,15 @@ async fn forward(
         name_topic(chat, telegram, state, text).await;
     }
 
-    let reply = match open_reply(host, state, chat, text, guest).await {
+    let request = if allow_files {
+        crate::files::prompt(text, files)
+    } else {
+        text.to_owned()
+    };
+    let reply = match open_reply(host, state, chat, &request, guest).await {
         Ok(reply) => reply,
         Err(e) => {
+            telegram.clear_progress(chat, progress).await;
             warn!("SendChatMessage failed for {chat}: {e:#}");
             // Told apart because the answers are opposite: a missing permission
             // is fixed once, in Astra's settings, and nothing the user types in
@@ -1090,13 +1137,14 @@ async fn forward(
     };
 
     if let Err(e) = render(
-        chat, telegram, state, i18n, stop_rx, drafts, reply, draft_id,
+        chat, telegram, state, i18n, stop_rx, drafts, reply, draft_id, files,
     )
     .await
     {
         warn!("Reply stream failed for {chat}: {e:#}");
         let _ = telegram.send(chat, &i18n.t("bot.send_failed")).await;
     }
+    telegram.clear_progress(chat, progress).await;
 }
 
 /// A reply stream, and whether the conversation id its chunks carry belongs to
@@ -1237,6 +1285,7 @@ async fn render(
     drafts: &mut Drafts,
     reply: Reply,
     draft_id: i32,
+    files: bool,
 ) -> Result<()> {
     let Reply {
         mut stream,
@@ -1249,6 +1298,7 @@ async fn render(
     let mut posted: Option<i32> = None;
     let mut shown = String::new();
     let mut next_frame = Instant::now();
+    let mut complete = false;
     let mut stopped = false;
 
     loop {
@@ -1278,7 +1328,7 @@ async fn render(
                 // events that name a tool travel on `ChatService`, which a
                 // plugin's token cannot reach. So the bridge cannot say *what*
                 // is happening, only keep the sign that something is.
-                if drafts.ready()
+                if !files && drafts.ready()
                     && let Err(refusal) = telegram.send_draft(chat, draft_id, &shown).await
                 {
                     drafts.note(chat, &refusal);
@@ -1304,7 +1354,7 @@ async fn render(
         match chunk.content {
             Some(Content::Text(delta)) => {
                 answer.push_str(&delta);
-                if Instant::now() >= next_frame {
+                if !files && Instant::now() >= next_frame {
                     show(
                         chat,
                         telegram,
@@ -1325,7 +1375,10 @@ async fn render(
                         };
                 }
             }
-            Some(Content::Done(_)) => break,
+            Some(Content::Done(done)) => {
+                complete = done;
+                break;
+            }
             Some(Content::Error(message)) => {
                 // The turn ended badly and the daemon named why: a parked
                 // message that was evicted, a deleted conversation, a locked
@@ -1379,6 +1432,16 @@ async fn render(
         answer
     };
 
+    if files && let Some(name) = crate::files::marker(&answer) {
+        if telegram.turns.sent(chat) {
+            return Ok(());
+        }
+        if complete && !stopped {
+            crate::files::send(telegram, i18n, chat, name, false).await;
+            return Ok(());
+        }
+        return deliver(chat, telegram, posted, &shown, "Вложение не отправлено.").await;
+    }
     deliver(chat, telegram, posted, &shown, &answer).await
 }
 

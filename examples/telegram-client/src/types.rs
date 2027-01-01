@@ -124,6 +124,8 @@ impl std::str::FromStr for ChatKey {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct BotConfig {
     #[serde(default)]
+    pub allow_files: bool,
+    #[serde(default)]
     pub bot_token: String,
     #[serde(default)]
     pub allowed_usernames: String,

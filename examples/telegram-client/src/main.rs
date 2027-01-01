@@ -1,9 +1,12 @@
 mod bot;
+mod files;
+mod inbox;
 mod proxy;
 mod screen;
 mod state;
 mod status;
 mod telegram;
+mod tools;
 mod types;
 
 use std::sync::Arc;
@@ -128,6 +131,17 @@ impl TelegramBotPlugin {
 #[async_trait]
 impl PluginCapability for TelegramBotPlugin {
     type Config = BotConfig;
+    async fn list_tools(&self) -> Vec<astra_plugin_sdk::ToolDef> {
+        tools::definitions()
+    }
+    async fn call_tool(
+        &self,
+        ctx: &PluginContext,
+        name: &str,
+        args: &str,
+    ) -> Result<String, ToolError> {
+        self.dispatch(ctx, name, args).await
+    }
 
     /// What this plugin is: a chat front-end. `spec/hooks.yaml` files
     /// `SendChatMessage` under the `client` capability, so the manifest

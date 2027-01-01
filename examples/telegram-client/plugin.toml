@@ -14,6 +14,7 @@ command = "target/release/telegram_client"
 # `spec/hooks.yaml` files `SendChatMessage` under `client`. The capability is
 # what this plugin IS; the permission below is what lets it call.
 client = true
+tools = true
 # The page that says whether the bot runs and what it is waiting for.
 ui_contributions = true
 
@@ -35,6 +36,12 @@ schema = """
       "type": "string",
       "title": "$config.allowed_usernames.title",
       "description": "$config.allowed_usernames.description"
+    },
+    "allow_files": {
+      "type": "boolean",
+      "default": false,
+      "title": "$config.allow_files.title",
+      "description": "$config.allow_files.description"
     },
     "allow_screenshot": {
       "type": "boolean",

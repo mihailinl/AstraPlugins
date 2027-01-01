@@ -5,8 +5,8 @@ use frankenstein::AsyncTelegramApi;
 use frankenstein::client_reqwest::Bot;
 use frankenstein::input_file::{FileUpload, InputFile};
 use frankenstein::methods::{
-    CreateForumTopicParams, EditForumTopicParams, EditMessageTextParams, SendMessageDraftParams,
-    SendMessageParams, SendPhotoParams,
+    CreateForumTopicParams, EditForumTopicParams, EditMessageTextParams, SendDocumentParams,
+    SendMessageDraftParams, SendMessageParams, SendPhotoParams,
 };
 use frankenstein::types::{ChatId, Message};
 use tracing::warn;
@@ -27,7 +27,10 @@ const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(1);
 pub enum Incoming {
     Said(Box<Message>),
     /// The stop button was pressed on a streaming draft.
-    Stopped { chat: ChatKey, draft_id: i32 },
+    Stopped {
+        chat: ChatKey,
+        draft_id: i32,
+    },
 }
 
 /// Why a poll brought nothing: what Telegram answered, or that it could not be asked.
@@ -133,9 +136,15 @@ impl Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Settled { code, description } => write!(f, "Telegram refused ({code}): {description}"),
+            Self::Settled { code, description } => {
+                write!(f, "Telegram refused ({code}): {description}")
+            }
             Self::TooFast { retry_after } => {
-                write!(f, "Telegram says too fast; retry after {}s", retry_after.as_secs())
+                write!(
+                    f,
+                    "Telegram says too fast; retry after {}s",
+                    retry_after.as_secs()
+                )
             }
             Self::Hiccup(why) => write!(f, "{why}"),
         }
@@ -180,9 +189,56 @@ pub struct TelegramApi {
     /// number that is unique everywhere cannot be confused with another chat's
     /// when a stop arrives naming it.
     draft_seq: AtomicI32,
+    pub turns: crate::tools::Turns,
 }
 
 impl TelegramApi {
+    pub async fn progress(&self, chat: ChatKey) -> Option<i32> {
+        let mut body =
+            serde_json::json!({"chat_id":chat.chat_id,"text":"…","disable_notification":true});
+        if let Some(topic) = chat.thread() {
+            body["message_thread_id"] = topic.into();
+        }
+        let reply: serde_json::Value = self
+            .http
+            .post(format!("{}/sendMessage", self.api_url))
+            .json(&body)
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+            .ok()?
+            .json()
+            .await
+            .ok()?;
+        if reply["ok"] != true {
+            return None;
+        }
+        i32::try_from(reply["result"]["message_id"].as_i64()?)
+            .ok()
+            .filter(|n| *n > 0)
+    }
+    pub async fn clear_progress(&self, chat: ChatKey, id: Option<i32>) {
+        let Some(id) = id else { return };
+        for _ in 0..2 {
+            if let Ok(resp) = self
+                .http
+                .post(format!("{}/deleteMessage", self.api_url))
+                .json(&serde_json::json!({"chat_id":chat.chat_id,"message_id":id}))
+                .timeout(Duration::from_secs(5))
+                .send()
+                .await
+                && (resp.status().is_success() || resp.status().as_u16() == 400)
+            {
+                return;
+            }
+        }
+        let _ = self.edit(chat, id, "Ожидание завершено").await;
+    }
+
+    pub async fn receive(&self, msg: &Message) -> Option<String> {
+        crate::inbox::receive(&self.http, &self.api_url, &crate::inbox::home()?, msg).await
+    }
+
     /// The client for `token`, through `proxy` when one is set. One `reqwest::Client` serves
     /// both halves — frankenstein's sends and this file's long poll — so no request can leave
     /// by another route than the one the settings name.
@@ -196,6 +252,7 @@ impl TelegramApi {
         // frankenstein's own defaults (`client_reqwest::default_client`); the long poll sets its
         // own, longer, timeout per request.
         let mut builder = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(500));
         if let Some(proxy) = proxy {
@@ -211,6 +268,7 @@ impl TelegramApi {
             http,
             api_url,
             draft_seq: AtomicI32::new(0),
+            turns: Default::default(),
         })
     }
 
@@ -219,7 +277,11 @@ impl TelegramApi {
     /// replies would animate the new answer out of the old one's text. Zero is
     /// not a valid id, which is what the wrapping skips.
     pub fn next_draft_id(&self) -> i32 {
-        match self.draft_seq.fetch_add(1, Ordering::Relaxed).wrapping_add(1) {
+        match self
+            .draft_seq
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1)
+        {
             0 => 1,
             id => id,
         }
@@ -269,6 +331,28 @@ impl TelegramApi {
         let resp = self
             .bot
             .send_photo(&params)
+            .await
+            .map_err(|e| Refusal::of(&e))?;
+        Ok(resp.result)
+    }
+
+    pub async fn send_document(
+        &self,
+        chat: ChatKey,
+        path: &std::path::Path,
+    ) -> Result<Message, Refusal> {
+        let mut params = SendDocumentParams::builder()
+            .chat_id(ChatId::Integer(chat.chat_id))
+            .document(FileUpload::InputFile(InputFile {
+                path: path.to_path_buf(),
+            }))
+            .build();
+
+        params.message_thread_id = chat.thread();
+
+        let resp = self
+            .bot
+            .send_document(&params)
             .await
             .map_err(|e| Refusal::of(&e))?;
         Ok(resp.result)
@@ -557,7 +641,11 @@ mod tests {
         let fast = Refusal::of(&api_error(429, "Too Many Requests", Some(7)));
         assert!(matches!(fast, Refusal::TooFast { .. }));
         assert!(fast.certainly_refused(), "the one refusal safe to retry");
-        assert_eq!(fast.retry_after(), Duration::from_secs(7), "Telegram said 7");
+        assert_eq!(
+            fast.retry_after(),
+            Duration::from_secs(7),
+            "Telegram said 7"
+        );
 
         // 429 with no `parameters` still means wait, not "this cannot work".
         let bare = Refusal::of(&api_error(429, "Too Many Requests", None));
@@ -594,13 +682,25 @@ mod tests {
 
         let (next_offset, updates) = digest_updates(batch);
 
-        assert_eq!(next_offset, Some(556763403), "the batch must be acknowledged");
+        assert_eq!(
+            next_offset,
+            Some(556763403),
+            "the batch must be acknowledged"
+        );
         assert_eq!(updates.len(), 2, "neither update is lost to the other");
         assert!(matches!(
             updates[0],
-            Incoming::Stopped { chat: ChatKey { chat_id: 811091354, thread_id: None }, draft_id: 1 }
+            Incoming::Stopped {
+                chat: ChatKey {
+                    chat_id: 811091354,
+                    thread_id: None
+                },
+                draft_id: 1
+            }
         ));
-        assert!(matches!(&updates[1], Incoming::Said(m) if m.text.as_deref() == Some("что делаешь")));
+        assert!(
+            matches!(&updates[1], Incoming::Said(m) if m.text.as_deref() == Some("что делаешь"))
+        );
     }
 
     /// A stop pressed inside a forum topic names that topic, and the bridge
@@ -619,7 +719,10 @@ mod tests {
         assert!(matches!(
             updates[0],
             Incoming::Stopped {
-                chat: ChatKey { chat_id: -1002, thread_id: Some(57) },
+                chat: ChatKey {
+                    chat_id: -1002,
+                    thread_id: Some(57)
+                },
                 draft_id: 9
             }
         ));
@@ -679,7 +782,9 @@ mod tests {
         let proxy = tokio::spawn(async move {
             use tokio::io::AsyncReadExt;
             loop {
-                let Ok((mut socket, _)) = listener.accept().await else { return };
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
                 let mut first = [0u8; 1];
                 if socket.read_exact(&mut first).await.is_ok() {
                     seen.lock().unwrap().push(first[0]);
@@ -687,15 +792,29 @@ mod tests {
             }
         });
         let url = format!("socks5h://127.0.0.1:{port}");
-        let settings = crate::proxy::ProxySettings { url: &url, username: "", password: "" };
+        let settings = crate::proxy::ProxySettings {
+            url: &url,
+            username: "",
+            password: "",
+        };
         let api = TelegramApi::new("test:token", settings.proxy().unwrap()).unwrap();
 
-        assert!(api.poll_updates(0, 0).await.is_err(), "the poll got past a proxy that answers nothing");
-        assert!(api.send(ChatKey::new(1, None), "hi").await.is_err(), "the send got past it too");
+        assert!(
+            api.poll_updates(0, 0).await.is_err(),
+            "the poll got past a proxy that answers nothing"
+        );
+        assert!(
+            api.send(ChatKey::new(1, None), "hi").await.is_err(),
+            "the send got past it too"
+        );
         proxy.abort();
 
         let greetings = greetings.lock().unwrap().clone();
-        assert_eq!(greetings, vec![5, 5], "one SOCKS5 greeting from the poll and one from the send");
+        assert_eq!(
+            greetings,
+            vec![5, 5],
+            "one SOCKS5 greeting from the poll and one from the send"
+        );
     }
 
     /// Shaped like a bot token and belonging to nobody, so a test can look for it.
@@ -870,4 +989,116 @@ mod tests {
         api.draft_seq.store(i32::MAX, Ordering::Relaxed);
         assert_eq!(api.next_draft_id(), i32::MIN);
     }
+}
+
+#[tokio::test]
+async fn uploads_to_original_topic() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = TelegramApi::at(
+        &format!("http://{}/bot", listener.local_addr().unwrap()),
+        "fake",
+        None,
+    )
+    .unwrap();
+    let task = tokio::spawn(async move {
+        for method in ["sendPhoto", "sendDocument"] {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut data = Vec::new();
+            loop {
+                let mut buf = [0; 4096];
+                let n = socket.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                data.extend_from_slice(&buf[..n]);
+                let raw = String::from_utf8_lossy(&data);
+                if let Some((head, body)) = raw.split_once("\r\n\r\n") {
+                    if !body.ends_with("0\r\n\r\n") && !body.ends_with("--\r\n") {
+                        continue;
+                    }
+                    assert!(head.contains(method));
+                    assert!(
+                        body.contains("payload")
+                            && body.contains("message_thread_id")
+                            && body.contains("734")
+                            && body.contains("123456")
+                    );
+                    break;
+                }
+            }
+            let json = r#"{"ok":true,"result":{"message_id":1,"date":123,"chat":{"type":"private","id":123456}}}"#;
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        json.len(),
+                        json
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+        }
+    });
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("test.png");
+    std::fs::write(&path, "payload").unwrap();
+    let chat = ChatKey::new(123456, Some(734));
+    api.send_photo(chat, &path, "").await.unwrap();
+    api.send_document(chat, &path).await.unwrap();
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn progress_is_silent_and_removed_in_same_chat() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = TelegramApi::at(
+        &format!("http://{}/bot", tcp.local_addr().unwrap()),
+        "fake",
+        None,
+    )
+    .unwrap();
+    let task = tokio::spawn(async move {
+        for action in ["sendMessage", "deleteMessage"] {
+            let (mut socket, _) = tcp.accept().await.unwrap();
+            let mut raw = Vec::new();
+            loop {
+                let mut buf = [0; 2048];
+                let n = socket.read(&mut buf).await.unwrap();
+                assert_ne!(n, 0);
+                raw.extend_from_slice(&buf[..n]);
+                let request = String::from_utf8_lossy(&raw);
+                if let Some((header, body)) = request.split_once("\r\n\r\n")
+                    && let Ok(v) = serde_json::from_str::<serde_json::Value>(body)
+                {
+                    assert!(header.contains(action));
+                    assert_eq!(v["chat_id"], 123);
+                    if action == "sendMessage" {
+                        assert_eq!(v["message_thread_id"], 52);
+                        assert_eq!(v["text"], "…");
+                        assert_eq!(v["disable_notification"], true);
+                    } else {
+                        assert_eq!(v["message_id"], 789);
+                    }
+                    break;
+                }
+            }
+            let body = r#"{"ok":true,"result":{"message_id":789}}"#;
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+        }
+    });
+    let chat = ChatKey::new(123, Some(52));
+    let id = api.progress(chat).await;
+    assert_eq!(id, Some(789));
+    api.clear_progress(chat, id).await;
+    task.await.unwrap();
 }
