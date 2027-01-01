@@ -25,6 +25,7 @@ const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(1);
 /// Deliberately not `frankenstein::updates::Update`. See
 /// [`TelegramApi::poll_updates`] for why the bridge reads the envelope itself.
 pub enum Incoming {
+    Callback(serde_json::Value),
     Said(Box<Message>),
     /// The stop button was pressed on a streaming draft.
     Stopped {
@@ -180,10 +181,11 @@ pub struct TelegramApi {
     bot: Bot,
     /// `getUpdates` is read through this rather than through `bot`. Everything
     /// else — sending, editing, drafts, photos — goes through frankenstein.
-    http: reqwest::Client,
+    pub(crate) http: reqwest::Client,
+    pub(crate) buttons: crate::tasks::Buttons,
     /// Where the Bot API is, **with the token in its path** — so no URL built from this may
     /// reach an error or a log line.
-    api_url: String,
+    pub(crate) api_url: String,
     /// Shared by every chat, so two chats never show a draft under the same id.
     /// Telegram scopes a draft id to a chat, so it need not be global — but a
     /// number that is unique everywhere cannot be confused with another chat's
@@ -269,6 +271,7 @@ impl TelegramApi {
             api_url,
             draft_seq: AtomicI32::new(0),
             turns: Default::default(),
+            buttons: Default::default(),
         })
     }
 
@@ -510,7 +513,7 @@ impl TelegramApi {
             .json(&serde_json::json!({
                 "offset": offset,
                 "timeout": timeout,
-                "allowed_updates": ["message", "stopped_message_generation"],
+                "allowed_updates": ["message", "stopped_message_generation","callback_query"],
             }))
             // Long polling holds the request open for `timeout` seconds by
             // design; the margin is for the round trip, not the wait.
@@ -567,6 +570,10 @@ fn digest_updates(values: Vec<serde_json::Value>) -> (Option<i64>, Vec<Incoming>
             continue;
         }
 
+        if let Some(cb) = value.get("callback_query") {
+            updates.push(Incoming::Callback(cb.clone()));
+            continue;
+        }
         if let Some(stopped) = value.get("stopped_message_generation") {
             // The thread is read too, so a stop inside a forum topic reaches the
             // reply running in THAT topic rather than the group's other one.
@@ -1101,4 +1108,76 @@ async fn progress_is_silent_and_removed_in_same_chat() {
     assert_eq!(id, Some(789));
     api.clear_progress(chat, id).await;
     task.await.unwrap();
+}
+
+#[tokio::test]
+async fn confirmation_round_trip() {
+    use serde_json::json;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = TelegramApi::at(
+        &format!("http://{}/bot", listener.local_addr().unwrap()),
+        "fake",
+        None,
+    )
+    .unwrap();
+    let server = async {
+        for method in ["sendMessage", "editMessageReplyMarkup"] {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut raw = Vec::new();
+            loop {
+                let mut buf = [0; 2048];
+                let n = socket.read(&mut buf).await.unwrap();
+                assert_ne!(n, 0);
+                raw.extend_from_slice(&buf[..n]);
+                let request = String::from_utf8_lossy(&raw);
+                if let Some((head, body)) = request.split_once("\r\n\r\n")
+                    && let Ok(v) = serde_json::from_str::<serde_json::Value>(body)
+                {
+                    assert!(head.contains(method));
+                    if method == "sendMessage" {
+                        assert_eq!(
+                            v["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+                            "yes"
+                        );
+                        assert_eq!(
+                            v["reply_markup"]["inline_keyboard"][0][1]["callback_data"],
+                            "no"
+                        );
+                    }
+                    break;
+                }
+            }
+            let body = r#"{"ok":true,"result":{"message_id":77}}"#;
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+        }
+    };
+    let click = async {
+        let (_, events) = digest_updates(vec![
+            json!({"update_id":123,"callback_query":{"id":"abc","from":{"id":9},"message":{"chat":{"type":"private","id":9},"message_id":77},"data":"yes"}}),
+        ]);
+        let Incoming::Callback(v) = events.into_iter().next().unwrap() else {
+            panic!()
+        };
+        while !api.buttons.take(&v) {
+            tokio::task::yield_now().await
+        }
+        assert!(!api.buttons.take(&v));
+    };
+    let round = async {
+        let (_, _, ok) = tokio::join!(server, click, api.confirm(ChatKey::new(9, None), "confirm"));
+        assert!(ok);
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), round)
+        .await
+        .unwrap();
 }

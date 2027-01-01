@@ -5,6 +5,7 @@ mod proxy;
 mod screen;
 mod state;
 mod status;
+mod tasks;
 mod telegram;
 mod tools;
 mod types;

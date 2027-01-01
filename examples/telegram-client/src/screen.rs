@@ -9,19 +9,7 @@
 //! (`docs/en/1-orientation/security.md`), and it is the reason the command is
 //! off until it is switched on.
 //!
-//! # Why this is a Windows command
-//!
-//! [`SUPPORTED`] is `false` everywhere else, and `Cargo.toml` does not even
-//! compile `xcap` in. The short version: on Linux `xcap` needs PipeWire and
-//! libxcb, both as `-sys` crates, and a plugin that links them does not start
-//! at all on a machine without those shared objects — turning a Telegram
-//! bridge that needs no display into one that cannot load on a headless box,
-//! for the sake of a command that ships switched off. The long version is the
-//! comment over the dependency in `Cargo.toml`.
-//!
-//! This is a limit worth removing later, and removing it means capturing on
-//! Linux without a `-sys` crate — X11's `GetImage` through a pure-Rust
-//! connection — rather than adding the system packages.
+//! Linux uses grim on supported Wayland compositors. Windows uses xcap.
 
 use std::path::{Path, PathBuf};
 
@@ -32,7 +20,7 @@ use anyhow::Result;
 /// A `const` and not a `cfg!` at the call site, so the caller reads as one
 /// branch on a fact rather than as conditional compilation spread through the
 /// command handler.
-pub const SUPPORTED: bool = cfg!(windows);
+pub const SUPPORTED: bool = cfg!(any(windows, target_os = "linux"));
 
 /// Capture the primary monitor to a PNG inside `dir`, and say which monitor it
 /// was so the caller can put a name on the picture.
@@ -86,7 +74,17 @@ pub fn capture(dir: &Path) -> Result<(PathBuf, String)> {
 /// It exists so the rest of the plugin compiles unchanged and the command has
 /// exactly one implementation to call; [`SUPPORTED`] is what the caller asks
 /// first, so in practice this is never reached.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn capture(dir: &Path) -> Result<(PathBuf, String)> {
+    let path = dir.join("screen.png");
+    let status = std::process::Command::new("/usr/bin/timeout")
+        .args(["15", "/usr/bin/grim"])
+        .arg(&path)
+        .status()?;
+    anyhow::ensure!(status.success(), "grim failed");
+    Ok((path, "Wayland".into()))
+}
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn capture(_dir: &Path) -> Result<(PathBuf, String)> {
     anyhow::bail!(
         "this build cannot capture a screen: the capture backend is compiled in on \
@@ -102,7 +100,7 @@ mod tests {
     /// calls into a backend that was never compiled.
     #[test]
     fn supported_says_what_cargo_toml_compiled() {
-        assert_eq!(super::SUPPORTED, cfg!(windows));
+        assert_eq!(super::SUPPORTED, cfg!(any(windows, target_os = "linux")));
         #[cfg(windows)]
         {
             // Names the crate, so removing it from `[target.'cfg(windows)']`

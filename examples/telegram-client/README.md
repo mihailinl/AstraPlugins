@@ -37,6 +37,38 @@ Use `/file filename.ext` for the original (up to 48 MB). Automatic replies
 send JPEG and PNG files under 10 MB as photos. A temporary ellipsis
 indicates that an attachment request is being processed.
 
+## Developer controls
+
+In a private administrator chat, use `/dev` for the inline menu. Each
+confirmation is tied to one user, topic and message and expires after 90
+seconds. Answer with the buttons. Other requests in that chat wait for
+the current operation. Other chats continue independently.
+
+Project jobs are disabled until you set a numeric administrator ID and an
+absolute directory for a **trusted** Rust project on Linux. Only that ID
+can request these jobs. No chat argument becomes a command or a path.
+
+- `/tests` and `/build` run Cargo with a locked dependency graph and offline
+  resolution. They execute project code with your account's permissions.
+  Offline resolution does not sandbox tests or build scripts.
+- `/diff` compares tracked files against HEAD. Untracked files are excluded.
+- Jobs use Git, Cargo and GNU timeout under /usr/bin. The limit is 15
+  minutes. Results include a short status, error tail on failure and
+  output as a document up to 4 MB. Logs and diffs may contain secrets.
+- With file transfers enabled, long assistant answers and diffs are sent
+  as documents with a preview. The assistant stream exposes text, not
+  independent job exit codes.
+- A keyword check asks before forwarding likely delete, overwrite or push
+  requests. This can miss requests or flag harmless ones. Keep Astra's own
+  approvals enabled. Plugins cannot answer those approval dialogs.
+
+## Screenshots
+
+Disabled by default. After confirmation in a private administrator chat,
+Windows captures the primary monitor. Linux uses /usr/bin/grim on supported
+Wayland compositors and captures all outputs. The screenshot goes to
+Telegram. The temporary directory is removed after the upload attempt.
+
 ## Two things to check after updating
 
 - **English.** *The owner:* an update to 0.6.3 or earlier could make the bot forget its owner. This concerns you if "Allowed users" is empty in the plugin's settings. Write to your bot; if it does not answer as usual, do what its answer says. If it does not answer you at all, write your Telegram username or number into that field and save: from then on it listens only to you and to the people you let in. *The log:* after a network error, versions 0.2.0 to 0.6.1 could write the bot's token into the plugin's log, and since 0.6.0 a proxy password typed into the address field. If you gave such a log to somebody, make a new token with [@BotFather](https://t.me/BotFather) and change that password.
@@ -104,7 +136,7 @@ indicates that an attachment request is being processed.
   daemon drops the work or finishes it unheard is the daemon's call about a
   cancelled stream.
 - **`/screenshot`** sends a picture of this machine's screen into the chat.
-  **Windows only**, and **off until you switch it on** — see below for both.
+  **Windows or supported Wayland desktops**, and **off until you switch it on** — see below for both.
 - **`/help`** repeats the short version of this page inside the chat.
 - A long answer is **split** across as many messages as it takes, at a line
   break where there is one.
@@ -221,29 +253,8 @@ beside the plugin binary in Astra's plugin directory.
 |---|---|---|
 | Bot Token | yes | The token from @BotFather |
 | Allowed users | no — read *Who can talk to it* above | Comma-separated Telegram usernames and/or numeric user ids permitted to use the bot, in any chat. Empty means its owner alone, and a new bot has none yet: write to it and it tells you what to put here |
-| Allow `/screenshot` | no, **off by default** | Whether `/screenshot` works at all. Windows only. Read the section below before turning it on |
+| Allow `/screenshot` | no, **off by default** | Whether `/screenshot` works at all. Windows or Wayland with grim. Read the section below before turning it on |
 | Proxy | no (under *Advanced*) | Reach Telegram through a proxy where it is blocked or slow: `socks5h://host:port` (the proxy also resolves `api.telegram.org`), `socks5://`, `http://` or `https://`. Empty = direct |
 | Proxy username / password | no | Only when the proxy asks for a login. They sit beside the address, never inside it, so the password is masked like the token |
 
 **Every request goes through the proxy** — the long poll, every message, the screenshot upload: one HTTP client serves them all. **A proxy that cannot be read stops the bot** instead of connecting directly, and the plugin's log says why. **MTProto proxies cannot be used** (`mtproto://`, `tg://proxy`): they work for the Telegram apps, not for bots.
-
-## `/screenshot`, why it is off, and why it is Windows only
-
-Everything else this bridge does is a conversation with an AI. This is a live
-picture of the desktop — whatever is on screen at the moment the command
-arrives, sent to Telegram's servers and to everyone who can see that chat.
-Anyone who may talk to the bot may run it, except guests let in with `/allow`, so fill in **Allowed users**
-first, or know that the one account the bot bound itself to is the whole of the
-protection; the two settings are meant to be read together.
-
-The plugin is a native process running as you, with no sandbox (Astra's
-[security page](../../docs/en/1-orientation/security.md) says so under *what is
-not defended against*), so the switch here is the whole of the protection. That
-is why it defaults to off.
-
-Only the primary monitor is captured. The file is written to the system
-temporary directory and deleted once Telegram has it, whether the upload
-succeeded or not.
-
-**Windows only, for now.** On Linux the command answers that it is unavailable
-and nothing else about the bridge changes.

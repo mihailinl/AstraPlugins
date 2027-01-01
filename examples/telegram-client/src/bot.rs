@@ -210,6 +210,12 @@ pub async fn run_polling_loop(
 
         for update in updates {
             match update {
+                Incoming::Callback(value) => {
+                    let api = telegram.clone();
+                    tokio::spawn(async move {
+                        api.callback(value).await;
+                    });
+                }
                 // The stop button on a streaming draft. It names the chat and
                 // the draft it was shown on, so a press that arrives late —
                 // after the reply it belonged to already finished — cannot stop
@@ -708,6 +714,80 @@ async fn handle_message(
         text
     };
 
+    let cfg = config.read().await.clone();
+    let admin = chat.chat_id > 0 && may_manage(state, config, msg).await;
+    if matches!(text, "/dev" | "/tests" | "/build" | "/diff" | "/screenshot") {
+        if !admin {
+            let _ = telegram
+                .send(chat, "Только в личном чате администратора.")
+                .await;
+            return;
+        }
+        let action = if text == "/dev" {
+            telegram
+                .ask(chat, "Выбери действие · 90 с", crate::tasks::MENU)
+                .await
+                .unwrap_or_default()
+        } else {
+            text[1..].to_string()
+        };
+        if action.is_empty() || action == "cancel" {
+            return;
+        }
+        if action == "screenshot" {
+            if !cfg.allow_screenshot || !crate::screen::SUPPORTED {
+                let _ = telegram
+                    .send(
+                        chat,
+                        "Снимок недоступен. Проверь настройки и наличие grim в Linux.",
+                    )
+                    .await;
+                return;
+            }
+            if telegram
+                .confirm(chat, "Снять экран и отправить изображение в этот чат?")
+                .await
+                && config.read().await.allow_screenshot
+                && may_manage(state, config, msg).await
+            {
+                screenshot(chat, telegram, i18n).await;
+            }
+            return;
+        }
+        let Some((program, args)) = crate::tasks::command(&action) else {
+            return;
+        };
+        if !crate::tasks::owner(&cfg, chat)
+            || !std::path::Path::new(&cfg.dev_project).is_absolute()
+            || !cfg!(target_os = "linux")
+        {
+            let _=telegram.send(chat,"Нужны Linux, числовой ID и абсолютный путь к доверенному проекту в настройках.").await;
+            return;
+        }
+        let prompt = format!(
+            "Запустить {} {} в {}? Вывод будет отправлен в Telegram и может содержать секреты.",
+            program,
+            args.join(" "),
+            cfg.dev_project
+        );
+        if !telegram.confirm(chat, &prompt).await {
+            return;
+        }
+        let now = config.read().await.clone();
+        if crate::tasks::owner(&now, chat)
+            && now.dev_project == cfg.dev_project
+            && may_manage(state, config, msg).await
+        {
+            crate::tasks::run(
+                telegram,
+                chat,
+                &action,
+                std::path::Path::new(&now.dev_project),
+            )
+            .await;
+        }
+        return;
+    }
     if allow_files && let Some(name) = text.strip_prefix("/file ") {
         if may_manage(state, config, msg).await && chat.chat_id > 0 {
             crate::files::send(telegram, i18n, chat, name.trim(), true).await;
@@ -723,35 +803,10 @@ async fn handle_message(
                     warn!("/start error: {e}");
                 }
             }
-            "screenshot" => {
-                if !config.read().await.allow_screenshot {
-                    if let Err(e) = telegram.send(chat, &i18n.t("bot.screenshot_off")).await {
-                        warn!("/screenshot error: {e}");
-                    }
-                    return;
-                }
-                // Asked before the capture rather than reported after it: on a
-                // build with no backend the answer is a property of the build,
-                // not a failure, and "it could not be captured, see the log"
-                // would send the user looking for a fault that is not there.
-                if !crate::screen::SUPPORTED {
-                    let said = telegram
-                        .send(chat, &i18n.t("bot.screenshot_unsupported"))
-                        .await;
-                    if let Err(e) = said {
-                        warn!("/screenshot error: {e}");
-                    }
-                    return;
-                }
-                // A live picture of the desktop is the owner's, not a guest's: letting
-                // somebody talk to Astra from Telegram is not letting them watch the screen.
-                if !may_manage(state, config, msg).await {
-                    if let Err(e) = telegram.send(chat, &i18n.t("bot.owner_only")).await {
-                        warn!("/screenshot error: {e}");
-                    }
-                    return;
-                }
-                screenshot(chat, telegram, i18n).await;
+            "screenshot" | "dev" | "tests" | "build" | "diff" => {
+                let _ = telegram
+                    .send(chat, "Отправь команду без аргументов в личном чате.")
+                    .await;
             }
             "allow" | "deny" | "who" => {
                 let said = manage(command, text, state, config, i18n, msg).await;
@@ -782,6 +837,27 @@ async fn handle_message(
         return;
     }
 
+    if crate::tasks::risky(text) {
+        if !admin {
+            let _ = telegram
+                .send(chat, "Этот запрос требует личного чата администратора.")
+                .await;
+            return;
+        }
+        let prompt = format!(
+            "Передать Астре потенциально опасный запрос?\n{}",
+            text.chars().take(1800).collect::<String>()
+        );
+        if text.chars().count() > 1800 {
+            let _ = telegram
+                .send(chat, "Сократи запрос для подтверждения.")
+                .await;
+            return;
+        }
+        if !telegram.confirm(chat, &prompt).await || !may_manage(state, config, msg).await {
+            return;
+        }
+    }
     let guest = !may_manage(state, config, msg).await;
     forward(
         chat,
@@ -1036,7 +1112,12 @@ fn topic_name(text: &str) -> String {
 /// and removed once Telegram has it, whether or not the upload worked. Nothing
 /// keeps a picture of the user's desktop lying around because a send failed.
 async fn screenshot(chat: ChatKey, telegram: &Arc<TelegramApi>, i18n: &SharedI18n) {
-    let taken = tokio::task::spawn_blocking(|| crate::screen::capture(&std::env::temp_dir())).await;
+    let Ok(dir) = tempfile::tempdir() else {
+        let _ = telegram.send(chat, &i18n.t("bot.screenshot_failed")).await;
+        return;
+    };
+    let root = dir.path().to_owned();
+    let taken = tokio::task::spawn_blocking(move || crate::screen::capture(&root)).await;
 
     let (path, monitor) = match taken {
         Ok(Ok(captured)) => captured,
@@ -1137,7 +1218,16 @@ async fn forward(
     };
 
     if let Err(e) = render(
-        chat, telegram, state, i18n, stop_rx, drafts, reply, draft_id, files,
+        chat,
+        telegram,
+        state,
+        i18n,
+        stop_rx,
+        drafts,
+        reply,
+        draft_id,
+        files,
+        allow_files && !guest && chat.chat_id > 0,
     )
     .await
     {
@@ -1286,6 +1376,7 @@ async fn render(
     reply: Reply,
     draft_id: i32,
     files: bool,
+    compact: bool,
 ) -> Result<()> {
     let Reply {
         mut stream,
@@ -1298,6 +1389,7 @@ async fn render(
     let mut posted: Option<i32> = None;
     let mut shown = String::new();
     let mut next_frame = Instant::now();
+    let started = Instant::now();
     let mut complete = false;
     let mut stopped = false;
 
@@ -1354,7 +1446,7 @@ async fn render(
         match chunk.content {
             Some(Content::Text(delta)) => {
                 answer.push_str(&delta);
-                if !files && Instant::now() >= next_frame {
+                if !files && (!compact || answer.len() < 1200) && Instant::now() >= next_frame {
                     show(
                         chat,
                         telegram,
@@ -1441,6 +1533,33 @@ async fn render(
             return Ok(());
         }
         return deliver(chat, telegram, posted, &shown, "Вложение не отправлено.").await;
+    }
+    if compact
+        && let Some(name) = crate::tasks::attachment(&answer).or_else(|| {
+            (started.elapsed().as_secs() >= 30 && answer.chars().count() > 500)
+                .then_some("answer.txt")
+        })
+        && crate::tasks::document(telegram, chat, name, answer.as_bytes()).await
+    {
+        let preview = answer
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or_default()
+            .chars()
+            .take(200)
+            .collect::<String>();
+        let summary = format!(
+            "{} · {} с · {}\n{}",
+            if complete && !stopped {
+                "Ответ готов"
+            } else {
+                "Неполный ответ"
+            },
+            started.elapsed().as_secs(),
+            name,
+            preview
+        );
+        return deliver(chat, telegram, posted, &shown, &summary).await;
     }
     deliver(chat, telegram, posted, &shown, &answer).await
 }

@@ -37,6 +37,8 @@ schema = """
       "title": "$config.allowed_usernames.title",
       "description": "$config.allowed_usernames.description"
     },
+    "dev_user_id":{"type":"string","title":"$config.dev_user_id.title","description":"$config.dev_user_id.description","default":""},
+    "dev_project":{"type":"string","title":"$config.dev_project.title","description":"$config.dev_project.description","default":""},
     "allow_files": {
       "type": "boolean",
       "default": false,
